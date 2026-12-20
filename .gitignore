@@ -3,3 +3,4 @@ node_modules/
 .internal/inbox.md
 .internal/orchestrator-state.md
 .internal/pipeline-log.md
+.playwright-cli/
