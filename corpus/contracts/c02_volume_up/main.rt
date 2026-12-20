@@ -1,0 +1,17 @@
+#[total]
+pub fn turn_up(vol: &mut u32, step: u32) -> u32
+    requires { vol.old + step ≤ 100 }
+    ensures { result ≡ vol.old + step }
+    ensures { vol.new ≡ result }
+{
+    *vol += step;
+    *vol
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 42 }
+{
+    let mut vol = 30;
+    turn_up(&mut vol, 12) as u8
+}

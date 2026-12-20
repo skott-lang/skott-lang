@@ -19,7 +19,7 @@ const repoRoot = join(here, "..", "..", "..");
 const contractsDir = join(repoRoot, "corpus", "contracts");
 
 // Constructs the subset marks rejected in .skott surface syntax.
-const REJECTED = new Set(["c06_quantifier", "c11_model_tally"]);
+const REJECTED = new Set(["c06_quantifier", "c11_model_score"]);
 
 const ids = readdirSync(contractsDir, { withFileTypes: true })
   .filter((d) => d.isDirectory())
@@ -32,7 +32,10 @@ test("contracts corpus has at least 10 programs", () => {
 
 let equalCount = 0;
 for (const id of ids) {
-  test(`contract golden: ${id} twin lowers token-equal to hand-written .rt`, () => {
+  const relation = REJECTED.has(id)
+    ? "rejected surface: twin asserted NOT token-equal to hand-written .rt"
+    : "twin lowers token-equal to hand-written .rt";
+  test(`contract golden: ${id} ${relation}`, () => {
     const base = join(contractsDir, id);
     const { code } = transpile(readFileSync(join(base, "main.skott"), "utf8"), `corpus/contracts/${id}/main.skott`);
     const expected = readFileSync(join(base, "main.rt"), "utf8");

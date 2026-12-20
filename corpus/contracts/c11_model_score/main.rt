@@ -1,0 +1,45 @@
+use core::marker::Model;
+
+#[derive(Drop)]
+pub struct Score {
+    points: u32,
+    fouls: u32,
+}
+
+impl Model for Score {
+    ghost Value = { ℕ };
+    ghost Score = { λ points fouls. points };
+}
+
+impl Score {
+    #[total]
+    pub fn start(points: u32, fouls: u32) -> Score
+        ensures { result ≡ points }
+    {
+        Score { points, fouls }
+    }
+
+    #[total]
+    pub fn points(&self) -> u32
+        ensures { result ≡ self.now }
+    {
+        self.points
+    }
+
+    #[total]
+    pub fn award(&mut self, pts: u32)
+        requires { self.old + pts < 256 }
+        ensures { self.new ≡ self.old + pts }
+    {
+        self.points += pts;
+    }
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 15 }
+{
+    let mut s = Score::start(10, 1);
+    s.award(5);
+    s.points() as u8
+}

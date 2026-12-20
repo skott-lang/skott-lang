@@ -1,0 +1,15 @@
+pub total fn TurnUp(vol: ref u32, step: u32): u32
+  requires old(vol) + step <= 100;
+  ensures result == old(vol) + step;
+  ensures new(vol) == result;
+{
+    *vol += step;
+    *vol
+}
+
+total fn main(): u8
+  ensures result == 42;
+{
+    let mut vol = 30;
+    TurnUp(&mut vol, 12) as u8
+}

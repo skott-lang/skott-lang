@@ -1,0 +1,37 @@
+// Twin deliberately without the Model: the Skott subset has no `impl Model` /
+// ghost syntax yet, so `result ≡ self.now` (model meaning of self.field) is
+// written here as the plain field read `this.Points` and does NOT lower
+// token-equal to main.rt (see docs/contract-subset.md, self.field row).
+record Score {
+    Points: u32,
+    Fouls: u32,
+}
+
+impl Score {
+    pub total static fn Start(points: u32, fouls: u32): Score
+      ensures result == points;
+    {
+        Score { Points: points, Fouls: fouls }
+    }
+
+    total fn Points(): u32
+      ensures result == this.Points;
+    {
+        this.Points
+    }
+
+    total mut fn Award(pts: u32)
+      requires old(this) + pts < 256;
+      ensures new(this) == old(this) + pts;
+    {
+        this.Points += pts;
+    }
+}
+
+total fn main(): u8
+  ensures result == 15;
+{
+    let mut s = Score::Start(10, 1);
+    s.Award(5);
+    s.Points() as u8
+}
