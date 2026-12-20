@@ -45,7 +45,7 @@ const tierCls = 'inline-flex items-center gap-1.5 whitespace-nowrap font-sans te
       </tbody>
     </table>
   </div>
-  <ul class="flex flex-col gap-2 lg:hidden">
+  <ul data-plain class="flex flex-col gap-2 lg:hidden">
     {tools.map((t) => {
       const Icon = tierIcon[t.tier];
       return (

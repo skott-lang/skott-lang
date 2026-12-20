@@ -5,7 +5,7 @@ interface Props { tools: { name: string; purpose: string }[] }
 const { tools } = Astro.props;
 const nameCol = `${Math.max(0, ...tools.map((t) => t.name.length)) + 1}ch`;
 ---
-<ul class="flex flex-col gap-2">
+<ul data-plain class="flex flex-col gap-2">
   {tools.map((t) => (
     <li style={`--toolname:${nameCol}`} class="grid gap-0.5 rounded-sm border border-line bg-fill-rest px-4 py-3 shadow-none-edge sm:grid-cols-[var(--toolname)_minmax(0,1fr)] sm:items-baseline sm:gap-4">
       <code class="shrink-0 whitespace-nowrap font-mono text-small text-ink-100">{t.name}</code>

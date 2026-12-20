@@ -45,7 +45,7 @@
 {#snippet tipContent()}
   <span class="block font-semibold">Proved: <code class="font-mono">{statement}</code> holds for every call.</span>
   <span class="mt-2 block text-caption text-ink-300">Checked by Rattle on the generated .rt · proved with Rattle 3f9a2c1, 2026-12-20</span>
-  <a href="#proof-popover-spec" class="mt-2 inline-flex min-h-[44px] items-center text-ink-100 underline underline-offset-[3px] decoration-white/45 transition-colors duration-150 hover:decoration-white" onclick={(e) => e.stopPropagation()}>View generated .rt</a>
+  <a href="#proof-popover-spec" class="mt-2 inline-flex min-h-[44px] items-center text-ink-100 underline underline-offset-[3px] decoration-focus/45 transition-colors duration-150 hover:decoration-focus" onclick={(e) => e.stopPropagation()}>View generated .rt</a>
 {/snippet}
 
 <svelte:window onkeydown={onKey} onclick={onDocClick} onresize={onResize} onscroll={() => { if (interacted && open) requestAnimationFrame(place); }} />

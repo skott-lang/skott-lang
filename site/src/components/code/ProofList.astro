@@ -6,7 +6,7 @@ const { statements, nojs = false } = Astro.props;
 ---
 {
   nojs ? (
-    <ul class="flex flex-col gap-3" data-nojs>
+    <ul data-plain class="flex flex-col gap-3" data-nojs>
       {statements.map((s) => (
         <li class="flex items-start gap-3 rounded-sm border border-line bg-fill-rest p-4 shadow-none-edge">
           <p class="min-w-0 flex-1 font-mono text-small text-ink-100">Proved: <code>{s}</code> holds for every call.</p>
@@ -14,7 +14,7 @@ const { statements, nojs = false } = Astro.props;
       ))}
     </ul>
   ) : (
-    <ul class="flex flex-col gap-3">
+    <ul data-plain class="flex flex-col gap-3">
       {statements.map((s) => (
         <li class="flex items-start gap-3 rounded-sm border border-line bg-fill-rest p-4 shadow-none-edge">
           <p class="min-w-0 flex-1 font-mono text-small text-ink-100">{s}</p>

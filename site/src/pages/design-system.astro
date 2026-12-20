@@ -792,10 +792,10 @@ const sections = [
                 <StaticTable label="Grammar coverage (article)" heads={['Construct', 'Status']} rows={[{ cells: [{ text: 'fn' }, { status: 'lowered' }] }, { cells: [{ text: 'namespace' }, { status: 'rejected' }] }]} />
               </ArticleSurface>
               <div class="glass-panel flex flex-wrap gap-5 rounded-md p-4">
-                <StateCell caption="link default"><a href="#article" class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45">a link</a></StateCell>
-                <StateCell caption="link hover"><a href="#article" class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
-                <StateCell caption="link focus"><a href="#article" class={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45 ${focusCls}`}>a link</a></StateCell>
-                <StateCell caption="link active"><a href="#article" class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center bg-fill-ghost px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
+                <StateCell caption="link default"><a href="#article" class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-focus/45">a link</a></StateCell>
+                <StateCell caption="link hover"><a href="#article" class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-focus">a link</a></StateCell>
+                <StateCell caption="link focus"><a href="#article" class={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-focus/45 ${focusCls}`}>a link</a></StateCell>
+                <StateCell caption="link active"><a href="#article" class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center bg-fill-ghost px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-focus">a link</a></StateCell>
               </div>
             </div>
           </Section>

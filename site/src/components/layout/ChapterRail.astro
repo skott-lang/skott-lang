@@ -35,7 +35,7 @@ const norm = items.map((it) => typeof it === 'string'
       aria-current={i === current ? 'true' : undefined}
       class={`group relative grid size-11 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-focus ${i === focusIndex ? 'outline-2 outline-focus' : ''}`}
     >
-      <span class={`size-[7px] rounded-full bg-white/55 transition duration-200 group-hover:bg-focus group-aria-[current=true]:scale-150 group-aria-[current=true]:bg-focus ${i === hoverIndex ? 'bg-focus' : ''}`} aria-hidden="true" />
+      <span class={`size-[7px] rounded-full bg-focus/55 transition duration-200 group-hover:bg-focus group-focus-visible:bg-focus group-aria-[current=true]:scale-150 group-aria-[current=true]:bg-focus ${i === hoverIndex ? 'bg-focus' : ''}`} aria-hidden="true" />
       <span class={`glass-popover absolute right-[calc(100%+.625rem)] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-sm px-2.5 py-1 font-sans text-caption font-semibold uppercase tracking-[.12em] text-ink-100 transition-opacity duration-150 ${i === hoverIndex || i === focusIndex ? 'opacity-100' : 'opacity-0'} group-hover:opacity-100 group-focus-visible:opacity-100`}>{item.label}</span>
       <span class="sr-only">{item.label}</span>
     </a>

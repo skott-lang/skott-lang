@@ -18,7 +18,7 @@ const posts = getPosts();
         </div>
       </PageHeader>
 
-      <ul class="flex flex-col gap-5">
+      <ul data-plain class="flex flex-col gap-5">
         {posts.map((post) => (
           <li><PostCard title={post.title} date={post.date} badge={post.type} excerpt={post.excerpt} href={withBase(`/blog/${post.slug}/`)} /></li>
         ))}
