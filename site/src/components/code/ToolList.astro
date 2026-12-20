@@ -5,7 +5,7 @@ const { tools } = Astro.props;
 ---
 <ul class="flex flex-col gap-2">
   {tools.map((t) => (
-    <li class="flex items-baseline gap-4 rounded-sm border border-line bg-fill-rest px-4 py-3 shadow-none-edge max-sm:flex-col max-sm:gap-0.5">
+    <li class="grid gap-0.5 rounded-sm border border-line bg-fill-rest px-4 py-3 shadow-none-edge sm:grid-cols-[8.5rem_minmax(0,1fr)] sm:items-baseline sm:gap-4">
       <code class="shrink-0 whitespace-nowrap font-mono text-small text-ink-100">{t.name}</code>
       <span class="min-w-0 font-sans text-small text-ink-200">{t.purpose}</span>
     </li>

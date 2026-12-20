@@ -24,22 +24,26 @@ const lineHtml = lines.map((line) => {
 });
 ---
 <figure class={`glass-code overflow-hidden rounded-md ${cls}`}>
-  <div class="flex h-11 items-center justify-between gap-3 border-b border-line pl-4 pr-1.5">
-    <span class="font-mono text-caption text-ink-300">{label}</span>
+  <div class="flex h-13 items-center justify-between gap-3 border-b border-line pl-5 pr-3">
+    <span class="min-w-0 truncate font-mono text-caption text-ink-300" title={label}>{label}</span>
     <CopyButton text={code.trim()} size="header" />
   </div>
-  <div class="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus" tabindex="0" aria-label={`Code: ${label}`} role="group">
+  <div data-bleed class="overflow-x-auto pb-1 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus" tabindex="0" aria-label={`Code: ${label}`} role="group">
     <div class="min-w-max font-mono text-code leading-7 text-syn-default [tab-size:2]">
       {lines.map((line, i) => (
         <div class={`grid grid-cols-[1fr_2.75rem] items-center sm:grid-cols-[1fr_7rem] ${ticks[i] !== undefined || failedLines.includes(i) ? 'max-sm:min-h-11' : ''}`}>
-          <span class="whitespace-pre py-0 pl-4 sm:pl-5" set:html={lineHtml[i]} />
-          <span class="sticky right-0 flex items-center justify-center border-l border-line bg-void-2 py-0.5">
-            {failedLines.includes(i) ? (
+          <span class="whitespace-pre py-0 pl-5" set:html={lineHtml[i]} />
+          {failedLines.includes(i) ? (
+            <span class="sticky right-0 flex items-center justify-center self-center rounded-[20px] border border-line bg-void-2 px-2 py-0.5">
               <ProofTick statement="" ariaLabel={`Failed: ${line.trim()}`} failed static />
-            ) : ticks[i] !== undefined ? (
+            </span>
+          ) : ticks[i] !== undefined ? (
+            <span class="sticky right-0 flex items-center justify-center self-center rounded-[20px] border border-line bg-void-2 px-2 py-0.5">
               <ProofTick statement={ticks[i]} ariaLabel={`Proved: ${ticks[i]}`} />
-            ) : null}
-          </span>
+            </span>
+          ) : (
+            <span class="sticky right-0 border-l border-line bg-void-2/60" />
+          )}
         </div>
       ))}
     </div>

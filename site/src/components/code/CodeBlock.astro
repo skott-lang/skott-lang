@@ -15,15 +15,16 @@ const html = highlighter.codeToHtml(code.trimEnd(), { lang: useLang, theme: 'sko
 <figure
   class={`${nested ? 'rounded-sm border border-line bg-code-nested shadow-none-edge' : 'glass-code rounded-md'} overflow-hidden ${cls}`}
 >
-  <div class="flex h-11 items-center justify-between gap-3 border-b border-line pl-4 pr-1.5">
-    <span class="font-mono text-caption text-ink-300">{label ?? lang}</span>
+  <div class="flex h-13 items-center justify-between gap-3 border-b border-line pl-5 pr-3">
+    <span class="min-w-0 truncate font-mono text-caption text-ink-300" title={label ?? lang}>{label ?? lang}</span>
     {copy && <CopyButton text={code.trim()} size="header" />}
     <slot name="action" />
   </div>
   <div
     role="group"
     aria-label={label ? `Code: ${label}` : 'Code'}
-    class="shiki-host overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
+    data-bleed
+    class="shiki-host overflow-x-auto pb-1 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
     tabindex="0"
     set:html={html}
   />

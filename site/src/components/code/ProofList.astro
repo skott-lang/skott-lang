@@ -18,7 +18,7 @@ const { statements, nojs = false } = Astro.props;
       {statements.map((s) => (
         <li class="flex items-start gap-3 rounded-sm border border-line bg-fill-rest p-4 shadow-none-edge">
           <p class="min-w-0 flex-1 font-mono text-small text-ink-100">{s}</p>
-          <span class="-my-2.5 shrink-0"><ProofTick statement={s} ariaLabel={`Proved: ${s}`} /></span>
+          <span class="shrink-0 self-center"><ProofTick statement={s} ariaLabel={`Proved: ${s}`} /></span>
         </li>
       ))}
     </ul>

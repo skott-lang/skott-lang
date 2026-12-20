@@ -1,11 +1,17 @@
 ---
-/** Skip to #main; forcedVisible renders it permanently (gallery specimen only). */
+/** Skip to #main. forcedVisible renders a non-interactive visual specimen only (gallery; a second live skip link would trap focus mid-page). */
 interface Props { forcedVisible?: boolean }
 const { forcedVisible = false } = Astro.props;
 ---
-<a
-  href="#main"
-  class={forcedVisible
-    ? 'inline-flex rounded-full bg-ink-100 px-4 py-2.5 font-sans text-small font-semibold text-void-1 outline-2 outline-offset-2 outline-focus'
-    : 'sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-24 focus:z-skipLink focus:inline-flex focus:rounded-full focus:bg-ink-100 focus:px-4 focus:py-2.5 focus:font-sans focus:text-small focus:font-semibold focus:text-void-1 focus:outline-2 focus:outline-offset-2 focus:outline-focus'}
->Skip to content</a>
+{
+  forcedVisible ? (
+    <span class="inline-flex min-h-[44px] items-center rounded-full bg-ink-100 px-4 py-2.5 font-sans text-small font-semibold text-void-1 outline-2 outline-offset-2 outline-focus">Skip to content</span>
+  ) : (
+    <a
+      href="#main"
+      class="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-24 focus:z-skipLink focus:inline-flex focus:min-h-[44px] focus:items-center focus:rounded-full focus:bg-ink-100 focus:px-4 focus:py-2.5 focus:font-sans focus:text-small focus:font-semibold focus:text-void-1 focus:outline-2 focus:outline-offset-2 focus:outline-focus"
+    >
+      Skip to content
+    </a>
+  )
+}

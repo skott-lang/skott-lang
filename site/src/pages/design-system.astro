@@ -110,7 +110,7 @@ const btnStates = (hover: string, active: string) => [
   { caption: 'default', cls: '', disabled: false },
   { caption: 'hover', cls: hover, disabled: false },
   { caption: 'focus', cls: focusCls, disabled: false },
-  { caption: 'active', cls: `${active} scale-[.98]`, disabled: false },
+  { caption: 'active', cls: active, disabled: false },
   { caption: 'disabled', cls: '', disabled: true },
 ];
 const primaryStates = btnStates('bg-bright-hover', 'bg-bright-active');
@@ -129,12 +129,13 @@ const sections = [
 ---
 <Base title="Component gallery — Skott design system">
   <meta slot="head" name="robots" content="noindex" />
+  <style is:global>html{scroll-behavior:auto!important}</style>
   <Stage variant={backdrop === 'still' ? 'still' : 'live'} />
   <main id="main" class="relative z-docked">
     <PageContainer class="pb-10 pt-28 sm:pb-12 lg:pb-16">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <SegmentedControl form="links" label="Backdrop" items={['Live stage', 'Brightest still']} selected={backdrop === 'still' ? 1 : 0} hrefs={['/design-system?backdrop=live', '/design-system?backdrop=still']} />
-        <p class="font-sans text-caption text-ink-300">Backdrop: {backdrop === 'still' ? 'still-L04 (brightest, mean luma 203), no scrim' : 'live WebGL stage'} · also ?backdrop=live|still</p>
+        <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Backdrop: {backdrop === 'still' ? 'still-L04 (brightest, mean luma 203), no scrim' : 'live WebGL stage'} · also ?backdrop=live|still</p>
       </div>
 
       <div class="mt-8">
@@ -146,7 +147,7 @@ const sections = [
       <div class="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1fr)_13rem]">
         <div class="flex min-w-0 flex-col gap-16">
 
-          <Section id="tokens" title="§T Tokens">
+          <Section id="tokens" title="Tokens">
             <GlassPanel>
               <h3 class="font-sans text-h3 font-semibold text-ink-100">Colour</h3>
               <p class="mt-2 font-mono text-caption text-ink-300">No accent, warning, error or success colour exists.</p>
@@ -177,7 +178,7 @@ const sections = [
                   ['syn-punct', '#A3AEC6', 'text-syn-punct', '{ } ( ) ;'],
                   ['syn-default / syn-fn', '#EDEFF5', 'text-syn-default', 'next balance'],
                 ].map(([tok, hex, cls, sample]) => (
-                  <li class="flex items-baseline gap-3 font-mono text-caption"><span class="text-ink-100">{tok}</span><span class="text-ink-300">{hex}</span><span class={cls}>{sample}</span></li>
+                  <li class="grid grid-cols-[7rem_4.5rem_minmax(0,1fr)] items-baseline gap-3 font-mono text-caption"><span class="text-ink-100">{tok}</span><span class="text-ink-300">{hex}</span><span class={cls}>{sample}</span></li>
                 ))}
               </ul>
             </GlassPanel>
@@ -203,19 +204,19 @@ const sections = [
               <h3 class="font-sans text-h3 font-semibold text-ink-100">Spacing</h3>
               <ul class="mt-4 flex flex-col gap-2">
                 {[1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24].map((s) => (
-                  <li class="flex items-center gap-3">
-                    <span class="w-10 font-mono text-caption text-ink-300">{s}</span>
-                    <span class="h-3 rounded-xs bg-bright" style={`width:calc(var(--spacing) * ${s})`} aria-hidden="true"></span>
-                    <span class="font-mono text-caption text-ink-300">--spacing × {s}</span>
+                  <li class="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-3">
+                    <span class="font-mono text-caption text-ink-300">{s}</span>
+                    <span class="min-w-0"><span class="block h-3 rounded-xs bg-bright" style={`width:calc(var(--spacing) * ${s})`} aria-hidden="true"></span></span>
+                    <span class="whitespace-nowrap font-mono text-caption text-ink-300">--spacing × {s}</span>
                   </li>
                 ))}
               </ul>
               <div class="mt-6 overflow-x-auto rounded-sm border border-line" tabindex="0" role="region" aria-label="Spacing rhythm">
                 <table class="w-full min-w-[28rem] border-collapse font-sans text-small">
-                  <thead><tr><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Role</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">≤640</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">641–1024</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">≥1025</th></tr></thead>
+                  <thead><tr><th scope="col" class="h-11 whitespace-nowrap px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Role</th><th scope="col" class="h-11 whitespace-nowrap px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">≤640</th><th scope="col" class="h-11 whitespace-nowrap px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">641–1024</th><th scope="col" class="h-11 whitespace-nowrap px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">≥1025</th></tr></thead>
                   <tbody>
                     {[['Page gutter', 'px-5 (20)', 'px-8 (32)', 'px-8 (32)'], ['Standard panel padding', 'p-5 (20)', 'p-6 (24)', 'p-8 (32)'], ['Hero / statement padding', 'p-6 (24)', 'p-8 (32)', 'p-10 (40)'], ['Code body padding', 'px-4 py-4', 'px-5 py-4', 'px-5 py-5'], ['Stack inside panel', 'gap-4', 'gap-4', 'gap-5'], ['Sibling panels / columns', 'gap-5', 'gap-6', 'gap-6 (docs gap-8)'], ['Marketing rhythm', 'py-16', 'py-20', 'py-24'], ['Long-form rhythm', 'py-10', 'py-12', 'py-16']].map((r) => (
-                      <tr>{r.map((c, i) => <td class={`border-t border-line px-4 py-3 align-top ${i === 0 ? 'font-semibold text-ink-100' : 'text-ink-200'}`}>{c}</td>)}</tr>
+                      <tr>{r.map((c, i) => <td class={`whitespace-nowrap border-t border-line px-4 py-3 align-top ${i === 0 ? 'font-semibold text-ink-100' : 'text-ink-200'}`}>{c}</td>)}</tr>
                     ))}
                   </tbody>
                 </table>
@@ -238,7 +239,7 @@ const sections = [
                   <span class="inline-flex h-11 flex-1 items-center justify-center rounded-xs bg-bright px-4 font-sans text-small font-semibold text-bright-foreground">10 track, 4px inset → 6 item</span>
                 </div>
                 <div class="flex flex-wrap items-center gap-3">
-                  <span class="inline-flex h-10 items-center rounded-full border border-line glass-nav px-4 font-sans text-small text-ink-100">pill nav</span>
+                  <span class="inline-flex h-10 items-center rounded-[20px] border border-line glass-nav px-4 font-sans text-small text-ink-100">pill nav</span>
                   <Button variant="nav">pill Install</Button>
                 </div>
                 <div class="overflow-hidden rounded-md border border-line">
@@ -248,15 +249,15 @@ const sections = [
             </GlassPanel>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">Glass tiers</h3>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">Glass tiers</h3></div>
               <Specimen on="still" title="Five tiers + nested + solid fallback, on still-L04">
                 <div class="flex flex-col gap-5">
                   {[
-                    ['glass-nav', 'glass-nav rounded-full px-5 py-3', 'nav · floor .80 · blur 24 · pill'],
-                    ['glass-panel', 'glass-panel rounded-md p-5', 'panel · floor .72 · blur 24 · radius 16'],
-                    ['glass-code', 'glass-code rounded-md p-5', 'code · floor .82 · blur 20 · radius 16'],
-                    ['glass-popover', 'glass-popover rounded-md p-5', 'popover · floor .90 · blur 28 · radius 16'],
-                    ['glass-chip', 'glass-chip inline-flex rounded-full px-4 py-2', 'chip · floor .78 · blur 20 · pill'],
+                    ['glass-nav', 'glass-nav rounded-[28px] px-5 py-3', 'nav · floor .86 · blur 24 · pill'],
+                    ['glass-panel', 'glass-panel rounded-md p-5', 'panel · floor .78 · blur 24 · radius 16'],
+                    ['glass-code', 'glass-code rounded-md p-5', 'code · floor .88 · blur 20 · radius 16'],
+                    ['glass-popover', 'glass-popover rounded-md p-5', 'popover · floor .94 · blur 28 · radius 16'],
+                    ['glass-chip', 'glass-chip inline-flex rounded-[20px] px-4 py-2', 'chip · floor .84 · blur 20 · pill'],
                   ].map(([name, cls, meta]) => (
                     <div class={cls}>
                       <p class="font-sans text-small font-semibold text-ink-100">{name}</p>
@@ -274,12 +275,12 @@ const sections = [
               </Specimen>
               <div class="mt-5" data-glass="solid">
                 <div class="flex flex-col gap-3">
-                  <p class="font-mono text-caption text-ink-300">Fallback — data-glass=&quot;solid&quot; (solid fills, blur off)</p>
-                  <div class="glass-nav rounded-full px-5 py-3"><p class="font-sans text-small font-semibold text-ink-100">glass-nav solid</p></div>
+                  <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-mono text-caption text-ink-100">Fallback — data-glass=&quot;solid&quot; (solid fills, blur off)</p>
+                  <div class="glass-nav rounded-[28px] px-5 py-3"><p class="font-sans text-small font-semibold text-ink-100">glass-nav solid</p></div>
                   <div class="glass-panel rounded-md p-5"><p class="font-sans text-small font-semibold text-ink-100">glass-panel solid</p></div>
                   <div class="glass-code rounded-md p-5"><p class="font-sans text-small font-semibold text-ink-100">glass-code solid</p></div>
                   <div class="glass-popover rounded-md p-5"><p class="font-sans text-small font-semibold text-ink-100">glass-popover solid</p></div>
-                  <div class="glass-chip inline-flex rounded-full px-4 py-2"><p class="font-sans text-small font-semibold text-ink-100">glass-chip solid</p></div>
+                  <div class="glass-chip inline-flex rounded-[20px] px-4 py-2"><p class="font-sans text-small font-semibold text-ink-100">glass-chip solid</p></div>
                 </div>
               </div>
             </div>
@@ -303,7 +304,7 @@ const sections = [
               <p class="mt-3 font-sans text-caption text-ink-300">Reduced motion drops movement to a short opacity fade; tiles show instantly.</p>
             </GlassPanel>
           </Section>
-<Section id="primitives" title="§P Primitives">
+<Section id="primitives" title="Primitives">
             <GlassPanel>
               <h3 class="font-sans text-h3 font-semibold text-ink-100">Button</h3>
               <p class="mt-1 font-mono text-caption text-ink-300">Button · variant: primary|secondary|ghost|nav · href? · icon? · disabled? — loading: N/A (no async buttons)</p>
@@ -408,7 +409,7 @@ const sections = [
                     <StateCell caption="selected + hover"><SegmentedControl form="links" label="States sel hover" items={['Tokens', 'Time']} selected={0} stateClass="bg-bright-hover" stateTarget="selected" /></StateCell>
                     <StateCell caption="selected + active"><SegmentedControl form="links" label="States sel active" items={['Tokens', 'Time']} selected={0} stateClass="bg-bright-active" stateTarget="selected" /></StateCell>
                   </div>
-                  <p class="mt-2 font-sans text-caption text-ink-300">Disabled item: see live toggle with a disabled index in §B Bench.</p>
+                  <p class="mt-2 font-sans text-caption text-ink-300">Disabled item: see live toggle with a disabled index in Bench and tools.</p>
                 </div>
               </div>
             </GlassPanel>
@@ -436,11 +437,11 @@ const sections = [
             </GlassPanel>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">Logo · GlassPanel · SkipLink</h3>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">Logo · GlassPanel · SkipLink</h3></div>
               <div class="mt-4 flex flex-col gap-5">
                 <Specimen on="still" title="Logo on glass-nav / glass-panel / favicon tile">
                   <div class="flex flex-wrap items-center gap-5">
-                    <span class="glass-nav inline-flex rounded-full p-3 text-ink-100"><Logo size={28} maskId="ma-gal-nav" /></span>
+                    <span class="glass-nav inline-flex rounded-[28px] p-3 text-ink-100"><Logo size={28} maskId="ma-gal-nav" /></span>
                     <span class="glass-panel inline-flex rounded-md p-3 text-ink-100"><Logo size={28} maskId="ma-gal-panel" /></span>
                     <span class="inline-flex size-12 items-center justify-center rounded-lg bg-void-1 text-ink-100"><Logo size={28} maskId="ma-gal-fav" /></span>
                   </div>
@@ -467,10 +468,10 @@ const sections = [
               </div>
             </div>
           </Section>
-<Section id="layout" title="§L Layout">
+<Section id="layout" title="Layout">
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">Nav</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">Nav · static? (gallery positioning only) · shrunk? · current?</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">Nav</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Nav · static? (gallery positioning only) · shrunk? · current?</p></div>
               <div class="mt-4 flex flex-col gap-5">
                 <Specimen on="still" title="Nav default (h-16) — Home current, Docs hover forced by live hover">
                   <Nav static current="Home" />
@@ -478,41 +479,41 @@ const sections = [
                 <Specimen on="still" title="Nav shrunk (data-shrunk=true, h-13)">
                   <Nav static shrunk current="Docs" />
                 </Specimen>
-                <p class="font-sans text-caption text-ink-300">Mobile bar ≤640: resize to 375 — links collapse to the burger. Trigger: burger IconButton (aria-controls=&quot;mobile-sheet&quot;). The real fixed Nav also stays mounted at the top of this page via Base.</p>
+                <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Mobile bar ≤640: resize to 375 — links collapse to the burger. Trigger: burger IconButton (aria-controls=&quot;mobile-sheet&quot;). The real fixed Nav also stays mounted at the top of this page via Base.</p>
               </div>
             </div>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">MobileMenu / MobileSheet</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">MobileSheet · static? · open? · current? — selector #mobile-sheet</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">MobileMenu / MobileSheet</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">MobileSheet · static? · open? · current? — selector #mobile-sheet</p></div>
               <Specimen on="still" title="Sheet open (375 behaviour within the specimen)" class="mt-4">
                 <div class="flex items-center justify-between gap-3">
                   <span class="font-sans text-small font-semibold text-ink-100">Burger opens the sheet below</span>
                   <IconButton icon="x" label="Close menu" expanded={true} controls="mobile-sheet" />
                 </div>
                 <div class="mt-3"><MobileSheet static open current="Docs" /></div>
-                <p class="mt-3 font-sans text-caption text-ink-300">Close: burger, Esc, link tap. Focus trapped inside, returns to the burger.</p>
+                <p class="mt-3 glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Close: burger, Esc, link tap. Focus trapped inside, returns to the burger.</p>
               </Specimen>
             </div>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">Footer</h3>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">Footer</h3></div>
               <Specimen on="still" class="mt-4"><Footer /></Specimen>
             </div>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">ChapterRail</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">ChapterRail · items · current? · static? · hiddenState?</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">ChapterRail</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">ChapterRail · items · current? · static? · hiddenState?</p></div>
               <Specimen on="still" class="mt-4" caption="Hidden below 1025 and while the footer is in view. At 375/768: not rendered below 1025.">
                 <div class="hidden lg:block"><ChapterRail static current={1} hoverIndex={2} focusIndex={3} /></div>
                 <p class="font-sans text-caption text-ink-300 lg:hidden">Not rendered below 1025</p>
               </Specimen>
-              <p class="mt-2 font-sans text-caption text-ink-300">States: idle · current (Syntax) · hover label open (MCP) · focus label open (Jeeves) · hidden (data-hidden=true, caption only).</p>
+              <p class="mt-2 glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">States: idle · current (Syntax) · hover label open (MCP) · focus label open (Jeeves) · hidden (data-hidden=true, caption only).</p>
             </div>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">Stage</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">Stage · variant: live|calm|still — toggle at the top of this page</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">Stage</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Stage · variant: live|calm|still — toggle at the top of this page</p></div>
               <div class="mt-4 grid gap-5 sm:grid-cols-2">
                 <figure class="overflow-hidden rounded-md border border-line">
                   <img src="/stills/still-L02.jpg" alt="Calm stage still" class="aspect-video w-full object-cover" />
@@ -540,8 +541,8 @@ const sections = [
 
             <div class="flex flex-col gap-5">
               <div>
-                <h3 class="font-sans text-h3 font-semibold text-ink-100">PageHeader</h3>
-                <p class="mt-1 font-mono text-caption text-ink-300">PageHeader · kicker · title · lede? · inside? — right slot</p>
+                <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">PageHeader</h3>
+                <p class="mt-1 font-mono text-caption text-ink-300">PageHeader · kicker · title · lede? · inside? — right slot</p></div>
               </div>
               <PageHeader kicker="Benchmark" title="Benchmark" lede="Tokens and wall time for an AI-written verified CLI, with the method and how to rerun it.">
                 <StatusLabel slot="right" variant="pending" />
@@ -553,8 +554,8 @@ const sections = [
             </div>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">DocsShell</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">DocsShell · slots: sidebar · mobileMenu · toc · default (article)</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">DocsShell</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">DocsShell · slots: sidebar · mobileMenu · toc · default (article)</p></div>
               <div class="-mx-10 -mb-14 -mt-10 mt-4 max-h-[1180px] overflow-y-auto px-10 pb-14 pt-10">
                 <DocsShell>
                   <div slot="sidebar" class="flex flex-col gap-4">
@@ -567,7 +568,7 @@ const sections = [
                   </div>
                   <nav slot="mobileMenu" aria-label="Docs sections mobile" class="flex flex-col">
                     {['Requirements', 'Install', 'First project', 'Check it', 'Hover a proof', 'Next steps'].map((l, i) => (
-                      <a href="#docsshell" aria-current={i === 1 ? 'page' : undefined} class={`flex min-h-11 items-center rounded-sm px-3 font-sans text-small text-ink-200 aria-[current=page]:bg-fill-current aria-[current=page]:font-semibold aria-[current=page]:text-ink-100 ${i === 2 ? 'bg-fill-ghost text-ink-100' : ''}`}>{l}</a>
+                      <a href="#docsshell" aria-current={i === 1 ? 'page' : undefined} class={`flex min-h-11 items-center rounded-sm px-3 font-sans text-small text-ink-200 transition-colors duration-150 hover:bg-fill-ghost hover:text-ink-100 active:bg-fill-active aria-[current=page]:bg-fill-current aria-[current=page]:font-semibold aria-[current=page]:text-ink-100 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${i === 2 ? 'bg-fill-ghost text-ink-100' : ''}`}>{l}</a>
                     ))}
                   </nav>
                   <div slot="toc"><Toc items={[{ href: '#requirements', label: 'Requirements', current: true }, { href: '#install', label: 'Install' }, { href: '#first-project', label: 'First project' }]} /></div>
@@ -580,10 +581,10 @@ const sections = [
               </div>
             </div>
           </Section>
-<Section id="code-proof" title="§C Code and proof">
+<Section id="code-proof" title="Code and proof">
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">CodeBlock</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">CodeBlock · code · lang: skott|bash|json|toml · nested? — Copy always in the header row</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">CodeBlock</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">CodeBlock · code · lang: skott|bash|json|toml · nested? — Copy always in the header row</p></div>
               <div class="mt-4 flex flex-col gap-5">
                 <Specimen on="still" title="Standalone on glass-code (still-L04 band)">
                   <CodeBlock code={heroCode} lang="skott" label="payments.skott" />
@@ -599,17 +600,17 @@ const sections = [
                   <CodeBlock code={'[tool.skott]\ncompiler = "rattle-3f9a2c1"'} lang="toml" label="toml" />
                   <CodeBlock code="skott init --compiler-lock compiler.lock && skott check --json ./src/payments.skott --remote ci-runner-01" lang="bash" label="long line (inner scroll)" />
                 </div>
-                <p class="font-sans text-caption text-ink-300">Scrolled state: the long-line block scrolls inside its own pre (focus ring inset); the page never scrolls sideways. No-header variant N/A by rule — Copy still sits in a header row.</p>
+                <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Scrolled state: the long-line block scrolls inside its own pre (focus ring inset); the page never scrolls sideways. No-header variant N/A by rule — Copy still sits in a header row.</p>
               </div>
             </div>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">ProofCode + ProofTick</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">ProofCode · code · ticks (line → statement) · failedLines? — 1280 shows “proved”, 375 glyph-only, 44px gutter</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">ProofCode + ProofTick</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">ProofCode · code · ticks (line → statement) · failedLines? — 1280 shows “proved”, 375 glyph-only, 44px gutter</p></div>
               <div class="mt-4 flex flex-col gap-5">
                 <ProofCode code={heroCode} ticks={{ 1: 'requires amount > 0', 2: 'requires amount <= balance', 3: 'ensures result == old(balance) - amount' }} />
                 <div>
-                  <p class="mb-2 font-sans text-caption text-ink-300">Failed state</p>
+                  <p class="glass-chip mb-2 inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Failed state</p>
                   <ProofCode code={failedCode} ticks={{ 1: 'requires amount > 0' }} failedLines={[2]} label="Failed line sample" />
                 </div>
                 <div class="flex flex-wrap gap-5">
@@ -617,13 +618,13 @@ const sections = [
                   <StateCell caption="failed (static)"><ProofTick statement="" ariaLabel="Failed: ensures result >= 0" failed static /></StateCell>
                   <StateCell caption="live tick"><ProofTick statement="requires amount > 0" ariaLabel="Proved: requires amount > 0" /></StateCell>
                 </div>
-                <p class="font-sans text-caption text-ink-300">Tick states: proved default/hover/focus/active live on the tick above; failed = circle-x + “failed”, dashed border, no claim. Appear animation replays via the rise/tick-pop tiles in §T.</p>
+                <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Tick states: proved default/hover/focus/active live on the tick above; failed = circle-x + “failed”, dashed border, no claim. Appear animation replays via the rise/tick-pop tiles in Tokens.</p>
               </div>
             </div>
 
             <div id="proof-popover-spec">
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">ProofPopover</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">ProofPopover (island) · statement · ariaLabel · failed? — trigger [data-tick], selector [role=tooltip], close Esc / leave / outside</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">ProofPopover</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">ProofPopover (island) · statement · ariaLabel · failed? — trigger [data-tick], selector [role=tooltip], close Esc / leave / outside</p></div>
               <div class="mt-4 flex flex-col gap-5">
                 <GlassPanel>
                   <p class="font-sans text-small text-ink-200">Hover, focus or tap the tick. Content: “Proved: <code class="font-mono">requires amount &gt; 0</code> holds for every call.” / “Checked by Rattle on the generated .rt · proved with Rattle 3f9a2c1, 2026-12-20” / link “View generated .rt”.</p>
@@ -654,8 +655,8 @@ const sections = [
             </GlassPanel>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">ProofList</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">ProofList · statements — JS-on rows, then the JS-off static list</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">ProofList</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">ProofList · statements — JS-on rows, then the JS-off static list</p></div>
               <div class="mt-4 flex flex-col gap-5">
                 <GlassPanel>
                   <ProofList statements={['requires amount > 0', 'ensures balance == old(balance) - amount', 'ensures result.len() <= input.len()']} />
@@ -683,10 +684,10 @@ const sections = [
               </div>
             </GlassPanel>
           </Section>
-<Section id="bench-tools" title="§B Bench and tools">
+<Section id="bench-tools" title="Bench and tools">
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">BenchStrip / BenchBar</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">BenchStrip · mode: pending|sample — sample exists only in this dev gallery (data-sample)</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">BenchStrip / BenchBar</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">BenchStrip · mode: pending|sample — sample exists only in this dev gallery (data-sample)</p></div>
               <div class="mt-4 flex flex-col gap-5">
                 <BenchStrip mode="pending" />
                 <Specimen on="still" title="Measured layout (design sample)">
@@ -734,19 +735,19 @@ const sections = [
             </GlassPanel>
           </Section>
 
-          <Section id="docs-content" title="§D Docs and content">
+          <Section id="docs-content" title="Docs and content">
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">Toc</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">Toc · items — ≥1025 only</p>
-              <GlassPanel class="mt-4 max-w-popover">
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">Toc</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Toc · items — ≥1025 only</p></div>
+              <div class="mt-4 max-w-popover">
                 <Toc items={[{ href: '#toc', label: 'Install', current: true }, { href: '#toc', label: 'First project' }, { href: '#toc', label: 'Requires', depth: 1 }, { href: '#toc', label: 'Check it' }, { href: '#toc', label: 'Next steps' }]} hoverIndex={1} focusIndex={2} />
-              </GlassPanel>
-              <p class="mt-2 font-sans text-caption text-ink-300">States: default · hover · focus · active · current. Below 1025: caption “Not rendered below 1025” (the sticky rail nav at the right of this page behaves the same).</p>
+              </div>
+              <p class="mt-2 glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">States: default · hover · focus · active · current. Below 1025: caption “Not rendered below 1025” (the sticky rail nav at the right of this page behaves the same).</p>
             </div>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">Search</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">Search · state: idle|results|loading|empty|error|nojs · static? (dropdown)</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">Search</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Search · state: idle|results|loading|empty|error|nojs · static? (dropdown)</p></div>
               <div class="mt-4 flex flex-col gap-5">
                 <Specimen on="still" title="Idle (field only)"><div class="max-w-narrow"><Search state="idle" label="Search the docs" static /></div></Specimen>
                 <Specimen on="still" title="Results — 3 results, one aria-selected" ><div class="max-w-narrow"><Search state="results" label="Search the docs (results)" static /></div></Specimen>
@@ -754,7 +755,7 @@ const sections = [
                 <Specimen on="still" title="Empty"><div class="max-w-narrow"><Search state="empty" query="zzz" label="Search the docs (empty)" static /></div></Specimen>
                 <Specimen on="still" title="Error"><div class="max-w-narrow"><Search state="error" label="Search the docs (error)" static /></div></Specimen>
                 <Specimen on="still" title="JS off"><div class="max-w-narrow"><Search state="nojs" label="Search the docs (nojs)" static /></div></Specimen>
-                <p class="font-sans text-caption text-ink-300">At 375 the dropdown is the full-width sheet variant. Close: Esc / outside / blur. `/` focuses the field.</p>
+                <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">At 375 the dropdown is the full-width sheet variant. Close: Esc / outside / blur. `/` focuses the field.</p>
               </div>
             </div>
 
@@ -777,8 +778,8 @@ const sections = [
 
             <div class="flex flex-col gap-5">
               <div>
-                <h3 class="font-sans text-h3 font-semibold text-ink-100">ArticleSurface + Callout</h3>
-                <p class="mt-1 font-mono text-caption text-ink-300">ArticleSurface (PROSE) · Callout · title</p>
+                <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">ArticleSurface + Callout</h3>
+                <p class="mt-1 font-mono text-caption text-ink-300">ArticleSurface (PROSE) · Callout · title</p></div>
               </div>
               <ArticleSurface class="max-w-read">
                 <h2>Contracts</h2>
@@ -791,17 +792,17 @@ const sections = [
                 <StaticTable label="Grammar coverage (article)" heads={['Construct', 'Status']} rows={[{ cells: [{ text: 'fn' }, { status: 'lowered' }] }, { cells: [{ text: 'namespace' }, { status: 'rejected' }] }]} />
               </ArticleSurface>
               <div class="flex flex-wrap gap-5">
-                <StateCell caption="link default"><a href="#article" class="font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45">a link</a></StateCell>
-                <StateCell caption="link hover"><a href="#article" class="font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
-                <StateCell caption="link focus"><a href="#article" class={`font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45 ${focusCls}`}>a link</a></StateCell>
-                <StateCell caption="link active"><a href="#article" class="bg-fill-ghost font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
+                <StateCell caption="link default"><a href="#article" class="inline-flex min-h-[44px] items-center font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45">a link</a></StateCell>
+                <StateCell caption="link hover"><a href="#article" class="inline-flex min-h-[44px] items-center font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
+                <StateCell caption="link focus"><a href="#article" class={`inline-flex min-h-[44px] items-center font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45 ${focusCls}`}>a link</a></StateCell>
+                <StateCell caption="link active"><a href="#article" class="inline-flex min-h-[44px] items-center bg-fill-ghost font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
               </div>
             </div>
           </Section>
-<Section id="page-samples" title="§S Page-level samples">
+<Section id="page-samples" title="Page-level samples">
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">Marketing sample</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">Home composition: statement hero + ProofCode (Hero is single-route inline, shown only here)</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">Marketing sample</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Home composition: statement hero + ProofCode (Hero is single-route inline, shown only here)</p></div>
               <Specimen on="still" class="mt-4">
                 <GlassPanel variant="statement" class="mx-auto max-w-wide text-center">
                   <p class="font-display text-kicker uppercase tracking-[.24em] text-ink-300">Skott</p>
@@ -824,8 +825,8 @@ const sections = [
             </div>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">Long-form sample</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">PageHeader panel + ArticleSurface + Toc (DocsShell variant is in §L)</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">Long-form sample</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">PageHeader panel + ArticleSurface + Toc (DocsShell variant is in Layout)</p></div>
               <Specimen on="still" class="mt-4">
                 <div class="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_13rem]">
                   <div class="flex min-w-0 flex-col gap-5">
@@ -844,8 +845,8 @@ const sections = [
             </div>
 
             <div>
-              <h3 class="font-sans text-h3 font-semibold text-ink-100">System / 404 sample</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">NotFoundPanel · statement panel, max-w-narrow</p>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">System / 404 sample</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">NotFoundPanel · statement panel, max-w-narrow</p></div>
               <Specimen on="still" class="mt-4">
                 <NotFoundPanel />
               </Specimen>
@@ -860,4 +861,17 @@ const sections = [
       </div>
     </PageContainer>
   </main>
+  <script is:inline>
+    // Gallery wiring: every burger/close specimen button drives the static MobileSheet specimen.
+    (() => {
+      const sheet = document.getElementById('mobile-sheet');
+      if (!sheet) return;
+      const buttons = [...document.querySelectorAll('[aria-controls="mobile-sheet"]')];
+      let last = null;
+      const set = (v) => { sheet.hidden = !v; buttons.forEach((b) => b.setAttribute('aria-expanded', String(v))); };
+      buttons.forEach((b) => b.addEventListener('click', () => { last = b; set(sheet.hidden); }));
+      document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) { set(false); (last || buttons[0])?.focus(); } });
+      sheet.addEventListener('click', (e) => { if (e.target.closest('a')) set(false); });
+    })();
+  </script>
 </Base>

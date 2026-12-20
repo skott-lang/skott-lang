@@ -6,12 +6,12 @@ interface Props { text: string; size?: 'header' | 'inline'; forced?: 'copied' | 
 const { text, size = 'header', forced } = Astro.props;
 const cls =
   size === 'header'
-    ? 'relative inline-flex h-8 min-w-[8rem] items-center justify-center gap-1.5 rounded-sm border border-line-strong bg-fill-rest px-3 font-sans text-small font-semibold text-ink-100 transition-colors duration-150 hover:bg-fill-hover active:bg-fill-active after:absolute after:-inset-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
-    : 'relative inline-flex h-10 min-w-[8.25rem] items-center justify-center gap-1.5 rounded-xs border border-line-strong bg-fill-rest px-3 font-sans text-small font-semibold text-ink-100 transition-colors duration-150 hover:bg-fill-hover active:bg-fill-active after:absolute after:-inset-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus';
+    ? 'relative inline-flex h-11 min-w-[9rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-[5px] border border-line-strong bg-fill-rest px-3 font-sans text-small font-semibold text-ink-100 transition-colors duration-150 hover:bg-fill-hover active:bg-fill-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60'
+    : 'relative inline-flex min-h-[44px] min-w-[9rem] items-center justify-center gap-1.5 whitespace-nowrap rounded-xs border border-line-strong bg-fill-rest px-3 font-sans text-small font-semibold text-ink-100 transition-colors duration-150 hover:bg-fill-hover active:bg-fill-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60';
 ---
 {
   forced === 'copied' ? (
-    <button type="button" class={cls} aria-disabled="true">
+    <button type="button" class={cls} disabled>
       <Check size={14} stroke-width={2.5} aria-hidden="true" />Copied
     </button>
   ) : forced === 'failure' ? (

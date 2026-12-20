@@ -5,7 +5,7 @@ interface Props { title: string; open?: boolean; class?: string }
 const { title, open = false, class: cls = '' } = Astro.props;
 ---
 <details open={open || undefined} class={`group rounded-sm border border-line bg-fill-rest ${cls}`}>
-  <summary class="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-[inherit] px-4 font-sans text-small font-semibold text-ink-100 transition-colors duration-150 hover:bg-fill-ghost active:bg-fill-active focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus">
+  <summary class="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 rounded-[inherit] px-4 font-sans text-small font-semibold text-ink-100 transition-colors duration-150 hover:bg-fill-ghost active:bg-fill-active focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus">
     {title}
     <ChevronDown size={16} stroke-width={1.75} aria-hidden="true" class="shrink-0 transition-transform duration-150 group-open:rotate-180" />
   </summary>

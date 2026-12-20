@@ -8,7 +8,7 @@ interface Props {
 }
 const { items, hoverIndex, focusIndex, class: cls = '' } = Astro.props;
 ---
-<nav aria-label="On this page" class={cls}>
+<nav aria-label="On this page" class={`glass-panel rounded-md p-4 ${cls}`}>
   <h3 class="text-caption font-medium uppercase tracking-[.12em] text-ink-300">On this page</h3>
   <ul class="mt-3 flex flex-col gap-0.5">
     {items.map((item, i) => (
@@ -16,7 +16,7 @@ const { items, hoverIndex, focusIndex, class: cls = '' } = Astro.props;
         <a
           href={item.href}
           aria-current={item.current ? 'location' : undefined}
-          class={`relative flex min-h-9 items-center gap-2 rounded-sm px-3 font-sans text-small text-ink-200 transition-colors duration-150 after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-fill-ghost hover:text-ink-100 active:bg-fill-active aria-[current=location]:bg-fill-current aria-[current=location]:font-semibold aria-[current=location]:text-ink-100 focus-visible:outline-2 focus-visible:outline-focus ${item.depth ? 'pl-6' : ''} ${i === hoverIndex ? 'bg-fill-ghost text-ink-100' : ''} ${i === focusIndex ? 'outline-2 outline-focus' : ''}`}
+          class={`relative flex min-h-11 items-center gap-2 rounded-sm px-3 font-sans text-small text-ink-200 transition-colors duration-150 after:absolute after:inset-x-0 after:-inset-y-1 hover:bg-fill-ghost hover:text-ink-100 active:bg-fill-active aria-[current=location]:bg-fill-current aria-[current=location]:font-semibold aria-[current=location]:text-ink-100 focus-visible:outline-2 focus-visible:outline-focus ${item.depth ? 'pl-6' : ''} ${i === hoverIndex ? 'bg-fill-ghost text-ink-100' : ''} ${i === focusIndex ? 'outline-2 outline-focus' : ''}`}
         >
           <span class={`size-1.5 shrink-0 rounded-full ${item.current ? 'bg-focus' : 'bg-ink-300'}`} aria-hidden="true" />
           {item.label}
@@ -25,3 +25,7 @@ const { items, hoverIndex, focusIndex, class: cls = '' } = Astro.props;
     ))}
   </ul>
 </nav>
+<style>
+  /* Flat edge shadow only: the panel drop shadow is clipped by sticky scrollers (DocsShell toc column, gallery rail). */
+  nav { box-shadow: var(--shadow-none-edge); }
+</style>

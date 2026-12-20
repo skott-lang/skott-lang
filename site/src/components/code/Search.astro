@@ -20,14 +20,16 @@ const results = [
   <Input label={label} id={undefined} value={query || undefined} placeholder="Search the docs" />
   {
     state === 'results' && (
-      <div class={`glass-popover animate-pop-in z-dropdown mt-2 max-h-[26rem] overflow-y-auto rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`} role="listbox" aria-label="Search results">
+      <div class={`glass-popover animate-pop-in z-dropdown mt-2 max-h-[26rem] overflow-y-auto rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`}>
         <p class="px-3 py-1.5 font-sans text-caption text-ink-300" role="status">{results.length} results</p>
-        {results.map((r, i) => (
-          <a href={r.href} role="option" aria-selected={i === 0 ? 'true' : 'false'} class={`block min-h-11 rounded-sm px-3 py-2.5 transition-colors duration-150 hover:bg-fill-ghost focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${i === 0 ? 'bg-fill-current' : ''}`}>
-            <span class="block font-sans text-small font-semibold text-ink-100">{r.title}</span>
-            <span class="mt-0.5 line-clamp-2 block font-sans text-caption text-ink-300">{r.excerpt}</span>
-          </a>
-        ))}
+        <div role="listbox" aria-label="Search results">
+          {results.map((r, i) => (
+            <a href={r.href} role="option" aria-selected={i === 0 ? 'true' : 'false'} class={`block min-h-11 rounded-sm px-3 py-2.5 transition-colors duration-150 hover:bg-fill-ghost focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${i === 0 ? 'bg-fill-current' : ''}`}>
+              <span class="block font-sans text-small font-semibold text-ink-100">{r.title}</span>
+              <span class="mt-0.5 line-clamp-2 block font-sans text-caption text-ink-300">{r.excerpt}</span>
+            </a>
+          ))}
+        </div>
       </div>
     )
   }

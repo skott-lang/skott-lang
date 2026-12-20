@@ -19,7 +19,7 @@ const Icon = icon === 'x' ? X : Menu;
   aria-expanded={expanded}
   aria-controls={controls}
   disabled={disabled || undefined}
-  class={`inline-flex size-11 items-center justify-center rounded-sm border border-line-strong bg-fill-rest font-sans text-ink-200 transition-colors duration-150 hover:bg-fill-hover hover:text-ink-100 active:bg-fill-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:border-dashed disabled:border-line disabled:bg-fill-rest disabled:text-ink-disabled ${stateClass} ${cls}`}
+  class={`inline-flex size-11 items-center justify-center rounded-sm border border-line-strong bg-fill-rest font-sans text-ink-200 transition-colors duration-150 hover:bg-fill-hover hover:text-ink-100 active:bg-fill-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:opacity-60 disabled:border-dashed disabled:border-line disabled:bg-fill-rest disabled:text-ink-disabled ${stateClass} ${cls}`}
 >
   <Icon size={20} stroke-width={1.75} aria-hidden="true" />
 </button>

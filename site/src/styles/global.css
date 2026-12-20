@@ -174,9 +174,9 @@ html[data-glass="solid"] { --glass-boost: .22; }
   --navpill: var(--color-fill-current);
   --grain-stage: var(--stage-grain);
   /* floors .72 / .82 / .80 + boost; the prototype JS-set --glass-alpha can only raise them */
-  --panel-fill: rgb(5 7 11 / min(.94, max(calc(.72 + var(--glass-boost)), var(--glass-alpha, 0))));
-  --code-glass: rgb(5 7 11 / min(.94, max(calc(.82 + var(--glass-boost)), calc(var(--glass-alpha, 0) + .1))));
-  --nav-fill: rgb(5 7 11 / min(.94, max(calc(.80 + var(--glass-boost)), calc(var(--glass-alpha, 0) + .12))));
+  --panel-fill: rgb(5 7 11 / min(.94, max(calc(.78 + var(--glass-boost)), var(--glass-alpha, 0))));
+  --code-glass: rgb(5 7 11 / min(.94, max(calc(.88 + var(--glass-boost)), calc(var(--glass-alpha, 0) + .1))));
+  --nav-fill: rgb(5 7 11 / min(.94, max(calc(.86 + var(--glass-boost)), calc(var(--glass-alpha, 0) + .12))));
   --shadow: 0 12px 40px rgb(3 5 8 / .50);
   /* no frozen equivalent: kept at prototype values until the consuming rules are rebuilt */
   --glass-grad: rgba(255,255,255,.10);
@@ -192,12 +192,13 @@ html[data-glass="solid"] { --glass-boost: .22; }
   html { scroll-padding-top: 6.5rem; }
   @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
   [hidden] { display: none !important; }
+  a, summary, [tabindex] { transition: color .15s ease, background-color .15s ease, border-color .15s ease, outline-color .15s ease; }
   * { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .28) transparent; }
 }
 
 /* ---- frozen glass tiers (§4): one definition each; nested glass is FLAT (shadow-none-edge, no blur) ---- */
 @utility glass-nav {
-  background-color: rgb(5 7 11 / min(.94, calc(.80 + var(--glass-boost))));
+  background-color: rgb(5 7 11 / min(.94, max(calc(.86 + var(--glass-boost)), calc(var(--glass-alpha, 0) + .12))));
   border: 1px solid var(--color-line);
   box-shadow: var(--shadow-glass-nav);
   backdrop-filter: blur(var(--blur-glass-nav)) saturate(120%);
@@ -207,7 +208,7 @@ html[data-glass="solid"] { --glass-boost: .22; }
   html[data-glass="solid"] & { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 @utility glass-panel {
-  background-color: rgb(5 7 11 / min(.94, calc(.72 + var(--glass-boost))));
+  background-color: rgb(5 7 11 / min(.94, max(calc(.78 + var(--glass-boost)), var(--glass-alpha, 0))));
   border: 1px solid var(--color-line);
   box-shadow: var(--shadow-glass-panel);
   backdrop-filter: blur(var(--blur-glass-panel)) saturate(120%);
@@ -217,7 +218,7 @@ html[data-glass="solid"] { --glass-boost: .22; }
   html[data-glass="solid"] & { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 @utility glass-code {
-  background-color: rgb(5 7 11 / min(.94, calc(.82 + var(--glass-boost))));
+  background-color: rgb(5 7 11 / min(.94, max(calc(.88 + var(--glass-boost)), calc(var(--glass-alpha, 0) + .1))));
   border: 1px solid var(--color-line);
   box-shadow: var(--shadow-glass-panel);
   backdrop-filter: blur(var(--blur-glass-code)) saturate(120%);
@@ -227,7 +228,7 @@ html[data-glass="solid"] { --glass-boost: .22; }
   html[data-glass="solid"] & { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 @utility glass-popover {
-  background-color: rgb(5 7 11 / min(.94, calc(.90 + var(--glass-boost))));
+  background-color: rgb(5 7 11 / min(.94, max(calc(.94 + var(--glass-boost)), calc(var(--glass-alpha, 0) + .18))));
   border: 1px solid var(--color-line);
   box-shadow: var(--shadow-glass-popover);
   backdrop-filter: blur(var(--blur-glass-popover)) saturate(120%);
@@ -237,7 +238,7 @@ html[data-glass="solid"] { --glass-boost: .22; }
   html[data-glass="solid"] & { backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 @utility glass-chip {
-  background-color: rgb(5 7 11 / min(.94, calc(.78 + var(--glass-boost))));
+  background-color: rgb(5 7 11 / min(.94, max(calc(.84 + var(--glass-boost)), calc(var(--glass-alpha, 0) + .06))));
   border: 1px solid var(--color-line-strong);
   box-shadow: var(--shadow-glass-panel);
   backdrop-filter: blur(var(--blur-glass-chip)) saturate(120%);
@@ -354,14 +355,14 @@ h2.display{font-size:clamp(1.7rem,3.4vw,2.6rem);text-wrap:balance}
 .tube-val{font-family:var(--font-mono);font-size:.85rem;white-space:nowrap}
 /* chapter rail */
 /* nav */
-nav.top{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:100;width:min(1080px,calc(100% - 24px));height:64px;background:linear-gradient(180deg,var(--top-hi),transparent 40%),var(--glass-tint);border:1px solid var(--line);border-radius:999px;box-shadow:inset 0 1px 0 var(--top-hi),var(--shadow);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);overflow:visible;transition:height .3s ease}
+nav.top{position:fixed;top:16px;left:50%;transform:translateX(-50%);z-index:100;width:min(1080px,calc(100% - 24px));height:64px;background:linear-gradient(180deg,var(--top-hi),transparent 40%),var(--glass-tint);border:1px solid var(--line);border-radius:32px;box-shadow:inset 0 1px 0 var(--top-hi),var(--shadow);backdrop-filter:blur(24px) saturate(180%);-webkit-backdrop-filter:blur(24px) saturate(180%);overflow:visible;transition:height .3s ease}
 nav.top.shrunk{height:52px}
 @media (prefers-reduced-transparency:reduce){nav.top,.panel,.pop,.cmd,.btn-g{backdrop-filter:none;-webkit-backdrop-filter:none;background:var(--glass-tint)}}
 .nav-in{position:relative;height:100%;padding:0 10px 0 18px;display:flex;align-items:center;gap:14px}
-.nav-sheen{position:absolute;inset:0;border-radius:999px;pointer-events:none;background:linear-gradient(105deg,transparent 40%,var(--glass-grad) 50%,transparent 60%);background-size:250% 100%;animation:sheen-move 8s ease-in-out infinite}
+.nav-sheen{position:absolute;inset:0;border-radius:32px;pointer-events:none;background:linear-gradient(105deg,transparent 40%,var(--glass-grad) 50%,transparent 60%);background-size:250% 100%;animation:sheen-move 8s ease-in-out infinite}
 @keyframes sheen-move{0%{background-position:120% 0}100%{background-position:-120% 0}}
-#navPill{position:absolute;top:50%;transform:translateY(-50%);height:40px;border-radius:999px;background:var(--navpill);box-shadow:inset 0 1px 0 var(--top-hi);transition:left .35s cubic-bezier(.2,.8,.2,1),width .35s cubic-bezier(.2,.8,.2,1),opacity .2s;z-index:0;pointer-events:none}
-.wordmark{display:inline-flex;align-items:center;gap:8px;font-family:var(--font-display);font-weight:700;font-size:1.15rem;color:var(--ink-100);text-decoration:none;letter-spacing:-.03em;white-space:nowrap;position:relative;z-index:1}
+#navPill{position:absolute;top:50%;transform:translateY(-50%);height:40px;border-radius:20px;background:var(--navpill);box-shadow:inset 0 1px 0 var(--top-hi);transition:left .35s cubic-bezier(.2,.8,.2,1),width .35s cubic-bezier(.2,.8,.2,1),opacity .2s;z-index:0;pointer-events:none}
+.wordmark{display:inline-flex;align-items:center;min-height:44px;transition:color .15s ease,background-color .15s ease;gap:8px;font-family:var(--font-display);font-weight:700;font-size:1.15rem;color:var(--ink-100);text-decoration:none;letter-spacing:-.03em;white-space:nowrap;position:relative;z-index:1}
 .wordmark small{font-size:.55rem;letter-spacing:.14em;text-transform:uppercase;color:var(--ink-300);display:block;line-height:1}
 nav.top.shrunk .wordmark small{display:none}
 .nav-links{display:flex;gap:2px;margin-left:6px;position:relative;z-index:1}
@@ -383,12 +384,12 @@ nav.top.shrunk .wordmark small{display:none}
 .exit-band .cmd code{color:var(--stage-ink-100)}
 .exit-band .copy-btn{background:var(--void-3);color:var(--stage-ink-100);border-color:var(--stage-ink-300)}
 .exit-band .copy-btn:hover{background:var(--void-4)}
-footer{background:transparent;color:var(--ink-200);max-width:1280px;margin:0 auto;padding:44px 24px 90px;font-size:.88rem;border-top:1px solid var(--line)}
-footer a{color:var(--link);text-decoration:underline;text-underline-offset:3px;font-weight:600;padding:8px 10px;border-radius:8px;display:inline-block}
-footer a:hover{text-decoration:underline}
-footer details{margin-top:18px;border:1px solid var(--line);border-radius:12px;padding:12px 16px}
-footer summary{cursor:pointer;font-weight:600;color:var(--stage-ink-200);padding:6px 0}
-footer pre{white-space:pre-wrap;word-break:break-word;font-family:var(--font-mono);font-size:.72rem;line-height:1.5;color:var(--stage-ink-300);max-height:320px;overflow:auto}
+.footer-wrap footer{background:transparent;color:var(--ink-200);max-width:1280px;margin:0 auto;padding:44px 24px 90px;font-size:.88rem;border-top:1px solid var(--line)}
+.footer-wrap footer a{color:var(--link);text-decoration:underline;text-underline-offset:3px;font-weight:600;padding:8px 10px;border-radius:8px;display:inline-flex;align-items:center;min-height:44px;transition:color .15s ease,background-color .15s ease}
+.footer-wrap footer a:hover{text-decoration:underline}
+.footer-wrap footer details{margin-top:18px;border:1px solid var(--line);border-radius:12px;padding:12px 16px}
+.footer-wrap footer summary{cursor:pointer;font-weight:600;color:var(--stage-ink-200);padding:6px 0;min-height:44px;display:flex;align-items:center;transition:color .15s ease}
+.footer-wrap footer pre{white-space:pre-wrap;word-break:break-word;font-family:var(--font-mono);font-size:.72rem;line-height:1.5;color:var(--stage-ink-300);max-height:320px;overflow:auto}
 .reveal{opacity:0;transform:translateY(26px);transition:opacity .6s ease,transform .6s ease}
 .reveal.in{opacity:1;transform:none}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
@@ -495,7 +496,7 @@ nav.top .nav-in{background:var(--nav-fill);border:1px solid var(--line);backdrop
    below the nav pill (17.5:1 in the revealed state). Page CSS files must not
    re-define .skip — this single definition governs all 3 pages. */
 .skip{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);clip-path:inset(50%);white-space:nowrap}
-.skip:focus,.skip:focus-visible{position:fixed;left:16px;top:88px;width:auto;height:auto;overflow:visible;clip:auto;clip-path:none;background:var(--ink-100);color:var(--void-1);border:1px solid var(--ink-100);padding:8px 14px;border-radius:999px;font-weight:600;white-space:nowrap;z-index:120;outline:2px solid var(--ink-100);outline-offset:2px}
+.skip:focus,.skip:focus-visible{position:fixed;left:16px;top:88px;width:auto;height:auto;min-height:44px;display:inline-flex;align-items:center;overflow:visible;clip:auto;clip-path:none;background:var(--ink-100);color:var(--void-1);border:1px solid var(--ink-100);padding:8px 14px;border-radius:999px;font-weight:600;white-space:nowrap;z-index:120;outline:2px solid var(--ink-100);outline-offset:2px}
 /* round 3: centred boxed layout — hero stack + every chapter panel centred, none hugging an edge */
 .chapter-centre{width:100%;max-width:840px;margin-inline:auto}
 .chapter-centre .panel{width:100%}
@@ -505,7 +506,8 @@ nav.top .nav-in{background:var(--nav-fill);border:1px solid var(--line);backdrop
 .hero-glass .install{margin-inline:auto;text-align:left}
 .hero-glass .cta-row{justify-content:center}
 #screenWrap{width:100%;max-width:880px;margin-inline:auto}
-nav.top .nav-in{border-radius:999px}
+nav.top .nav-in{border-radius:31px}
+@media (min-width:769px){.icon-btn{width:40px;height:40px;min-height:40px}}
 @media(max-width:900px){.hero-glass{padding:24px 18px}}
 /* DS cascade fix: the legacy unlayered `a{color}` above would otherwise beat layered
    Tailwind text utilities on anchor buttons/links (bright fills, skip chip). */
