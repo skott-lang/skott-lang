@@ -1,0 +1,19 @@
+pub total fn Split(n: u32): (u32, u32)
+  ensures sum: result.0 + result.1 == n;
+  ensures first: result.0 == n;
+{
+    (n, 0)
+}
+
+pub total fn TotalOf(n: u32): u32
+  ensures result == n;
+{
+    let p = Split(n);
+    p.0 + p.1
+}
+
+total fn main(): u8
+  ensures result == 9;
+{
+    TotalOf(9) as u8
+}

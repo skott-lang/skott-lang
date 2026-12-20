@@ -1,0 +1,11 @@
+pub total fn LenOf(xs: in [u32]): usize
+  ensures result == length(now(xs));
+{
+    xs.Len()
+}
+
+total fn main(): u8
+  ensures result == 3;
+{
+    LenOf(&[1, 2, 3]) as u8
+}

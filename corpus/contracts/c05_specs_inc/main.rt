@@ -1,0 +1,14 @@
+#[total]
+pub fn inc(x: u32) -> u32
+    requires { x < 255 }
+    ensures { result ≡ specs.inc x }
+{
+    x + 1
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 3 }
+{
+    inc(2) as u8
+}

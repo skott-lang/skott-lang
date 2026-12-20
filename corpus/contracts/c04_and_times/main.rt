@@ -1,0 +1,14 @@
+#[total]
+pub fn add_small(x: u32, y: u32) -> u32
+    requires { x ≤ 10 × y ≤ 10 }
+    ensures { result ≡ x + y }
+{
+    x + y
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 5 }
+{
+    add_small(2, 3) as u8
+}

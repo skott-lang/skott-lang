@@ -1,0 +1,12 @@
+pub total fn AddBounded(x: u32, y: u32): u32
+  requires x + y < 256;
+  ensures result == x + y;
+{
+    x + y
+}
+
+total fn main(): u8
+  ensures result == 7;
+{
+    AddBounded(3, 4) as u8
+}

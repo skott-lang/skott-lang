@@ -140,6 +140,10 @@ export function lex(src: string): Token[] {
     }
     if (matched) { push("punct", matched, startLine); i += matched.length; continue; }
     if (SINGLES.has(c)) { push("punct", c, startLine); i++; continue; }
+    // Unicode AnTT contract operators (in hand-written .rt clauses): lexed as
+    // single punct tokens so token-equality can compare them. `ℕ`/`ℤ` are
+    // type names in clauses but tokenise identically on both sides.
+    if ("\u2261\u2262\u00d7\u228e\u2192\u2264\u2265\u2228\u2227\u2115\u2124\u22a4\u22a5\u2194\u03bb".includes(c)) { push("punct", c, startLine); i++; continue; }
     throw new LexError(`unexpected character ${JSON.stringify(c)}`, startLine);
   }
   toks.push({ t: "eof", v: "", line });

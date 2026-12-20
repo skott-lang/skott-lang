@@ -1,0 +1,4 @@
+from Prim.Native.Nat use ℕ, ◌+◌
+
+abbrev pub inc : ℕ → ℕ
+inc n = n + 1

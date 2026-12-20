@@ -1,0 +1,36 @@
+// Twin deliberately without the Model: the Skott subset has no `impl Model` /
+// ghost syntax yet, so `result ≡ self.now` (model meaning of self.field) is
+// written here as the plain field read `this.Count` and does NOT lower
+// token-equal to main.rt (see docs/contract-subset.md, self.field row).
+record Tally {
+    Count: u32,
+}
+
+impl Tally {
+    pub total static fn NewTally(count: u32): Tally
+      ensures result == count;
+    {
+        Tally { Count: count }
+    }
+
+    total fn Count(): u32
+      ensures result == this.Count;
+    {
+        this.Count
+    }
+
+    total mut fn Inc()
+      requires old(this) < 255;
+      ensures new(this) == old(this) + 1;
+    {
+        this.Count += 1;
+    }
+}
+
+total fn main(): u8
+  ensures result == 3;
+{
+    let mut t = Tally::NewTally(2);
+    t.Inc();
+    t.Count() as u8
+}

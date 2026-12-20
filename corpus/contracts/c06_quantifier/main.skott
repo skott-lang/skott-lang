@@ -1,0 +1,15 @@
+// Twin deliberately weaker: the Skott subset has no quantifier syntax, so the
+// ((j : ℕ) → j < result → j ≤ 2) conjunct of the .rt original is rejected
+// surface syntax here (see docs/contract-subset.md, quantifiers row).
+pub total fn Bound3(n: u32): u32
+  requires n == 3;
+  ensures result == 3;
+{
+    3
+}
+
+total fn main(): u8
+  ensures result == 3;
+{
+    Bound3(3) as u8
+}

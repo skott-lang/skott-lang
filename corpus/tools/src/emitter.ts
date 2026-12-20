@@ -392,7 +392,9 @@ class Emitter {
       case "binary": {
         let op = e.op;
         if (spec) {
-          op = { "==": "≡", "!=": "≢", "&&": "×", "||": "∨", "<=": "≤", ">=": "≥" }[op] ?? op;
+          // Rattle/AnTT: ≡ eq, ≢ ne, × and, ⊎ or, ≤, ≥. (∨ is not the /
+          // operator AnTT clauses use for or; × is conjunction.)
+          op = { "==": "≡", "!=": "≢", "&&": "×", "||": "⊎", "<=": "≤", ">=": "≥" }[op] ?? op;
         }
         return `${this.exprStr(e.left, ind, spec)} ${op} ${this.exprStr(e.right, ind, spec)}`;
       }
@@ -404,13 +406,27 @@ class Emitter {
       case "cast":
         return `${this.exprStr(e.expr, ind, spec)} as ${this.typeStr(e.ty)}`;
       case "call": {
-        if (spec && e.callee.k === "ident" && e.callee.name === "old" && e.args.length === 1) {
-          return `${this.exprStr(e.args[0], ind, true)}.old`;
+        if (spec && e.callee.k === "ident" && e.args.length === 1 && ["old", "new", "now"].includes(e.callee.name)) {
+          // Readable contract views: old(x)/new(x)/now(x) mean the Rattle
+          // views x.old / x.new / x.now (&mut: old/new; &: now).
+          return `${this.exprStr(e.args[0], ind, true)}.${e.callee.name}`;
+        }
+        if (spec) {
+          // AnTT application is juxtaposition: f(a, b) lowers to `f a b`
+          // (binary args keep parens so precedence survives).
+          const args = e.args.map((a) => { const s = this.exprStr(a, ind, true); return a.k === "binary" ? `(${s})` : s; });
+          return `${this.calleeStr(e.callee, ind)}${args.length ? " " + args.join(" ") : ""}`;
         }
         return `${this.calleeStr(e.callee, ind)}(${e.args.map((a) => this.exprStr(a, ind, spec)).join(", ")})`;
       }
       case "methodCall": {
         const tf = e.turbofish ? `::<${e.turbofish}>` : "";
+        if (spec) {
+          // specs.X(a)/types.X(a) spellings lower to AnTT application
+          // `specs.X a` (see call case).
+          const args = e.args.map((a) => { const s = this.exprStr(a, ind, true); return a.k === "binary" ? `(${s})` : s; });
+          return `${this.exprStr(e.obj, ind, true)}.${fieldName(e.name)}${tf}${args.length ? " " + args.join(" ") : ""}`;
+        }
         return `${this.exprStr(e.obj, ind, spec)}.${fieldName(e.name)}${tf}(${e.args.map((a) => this.exprStr(a, ind, spec)).join(", ")})`;
       }
       case "field":

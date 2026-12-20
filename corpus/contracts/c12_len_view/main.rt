@@ -1,0 +1,13 @@
+#[total]
+pub fn len_of(xs: &[u32]) -> usize
+    ensures { result ≡ length xs.now }
+{
+    xs.len()
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 3 }
+{
+    len_of(&[1, 2, 3]) as u8
+}

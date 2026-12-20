@@ -1,0 +1,16 @@
+pub total fn DownToZero(n: u32): u32
+  requires n <= 10;
+  ensures result == 0;
+{
+    let mut k = n;
+    while k > 0 {
+        k -= 1;
+    }
+    k
+}
+
+total fn main(): u8
+  ensures result == 0;
+{
+    DownToZero(4) as u8
+}

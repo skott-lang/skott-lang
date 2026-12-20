@@ -1,0 +1,18 @@
+#[total]
+pub fn down_to_zero(n: u32) -> u32
+    requires { n ≤ 10 }
+    ensures { result ≡ 0 }
+{
+    let mut k = n;
+    while k > 0 {
+        k -= 1;
+    }
+    k
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 0 }
+{
+    down_to_zero(4) as u8
+}

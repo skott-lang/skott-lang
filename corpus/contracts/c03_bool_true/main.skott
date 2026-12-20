@@ -1,0 +1,12 @@
+pub total fn Ready(x: u32): bool
+  requires 1 <= x;
+  ensures result == true;
+{
+    x != 0
+}
+
+total fn main(): u8
+  ensures result == 7;
+{
+    if Ready(3) { 7 } else { 0 }
+}

@@ -1,0 +1,14 @@
+#[total]
+pub fn bound3(n: u32) -> u32
+    requires { n ≡ 3 }
+    ensures { result ≡ 3 × ((j : ℕ) → j < result → j ≤ 2) }
+{
+    3
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 3 }
+{
+    bound3(3) as u8
+}

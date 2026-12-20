@@ -1,0 +1,16 @@
+#[total]
+pub fn bump(n: &mut u32)
+    requires { n.old < 255 }
+    ensures { n.new ≡ n.old + 1 }
+{
+    *n += 1;
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 5 }
+{
+    let mut n = 4;
+    bump(&mut n);
+    n as u8
+}
