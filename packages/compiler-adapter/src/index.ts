@@ -28,8 +28,10 @@ export {
   type CompilerAdapter,
 } from "./adapter.ts";
 export {
+  buildCheckSandboxArgv,
   buildSource,
   checkSources,
+  DEFAULT_CHECK_TIMEOUT_MS,
   generateCrateFiles,
   sanitizedCrateName,
   sourceKindOf,

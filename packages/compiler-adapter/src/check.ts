@@ -3,6 +3,7 @@ import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Actor, AuditRecord, Diagnostic } from "@skott-lang/protocol";
 import {
   authorize,
+  buildSandboxArgv,
   defaultGateSeams,
   runSandboxed,
   type GateSeams,
@@ -70,6 +71,14 @@ export interface CheckOptions {
   seams?: GateSeams;
   runner?: SandboxRunner;
   env?: Record<string, string>;
+  /** Read-only compiler cache bind inside the sandbox (AC2). */
+  compilerCacheDir?: string;
+  /** Wall-clock limit passed to the sandbox `timeout` wrapper. */
+  timeoutMs?: number;
+  /** `[remote].cpuset` / taskset affinity; undefined = host default. */
+  cpuset?: string | null;
+  /** Bazelisk home env name forwarded through the env allow-list extension. */
+  bazeliskHome?: string;
 }
 
 export function sourceKindOf(path: string): SourceKind {
@@ -149,17 +158,41 @@ function columnOf(rev: string, ran: { exitCode: number; stdout: string; stderr: 
   };
 }
 
+/** Default sandbox wall-clock for a Bazel check/build (4 h cold-build allowance). */
+export const DEFAULT_CHECK_TIMEOUT_MS = 4 * 60 * 60 * 1000;
+
 function specFor(opts: CheckOptions, target: string): RunSpec {
+  // AC2 binds: compiler tree (generated crate + Bazel symlinks) and
+  // the Bazel output_base RW; project `.skott/out` RW; the per-rev
+  // compiler cache RO when the caller supplies it. Bazelisk home, when
+  // supplied, rides the env allow-list + a read-only bind.
+  const readOnlyBinds: string[] = [];
+  if (opts.compilerCacheDir !== undefined) readOnlyBinds.push(opts.compilerCacheDir);
+  if (opts.bazeliskHome !== undefined) readOnlyBinds.push(opts.bazeliskHome);
+  const envAllowlist: string[] = [];
+  if (opts.bazeliskHome !== undefined) envAllowlist.push("BAZELISK_HOME");
+  const env: Record<string, string> = { ...(opts.env ?? {}) };
+  if (opts.bazeliskHome !== undefined) env.BAZELISK_HOME = opts.bazeliskHome;
   return {
     command: "check",
     argv: [opts.bazelPath, `--output_user_root=${opts.outputUserRoot}`, "build", target],
     cwd: opts.compilerTree,
     projectRoot: opts.projectRoot,
     actor: opts.actor,
+    readOnlyBinds,
+    readWriteBinds: [opts.compilerTree, opts.outputUserRoot, join(opts.projectRoot, ".skott", "out")],
+    timeoutMs: opts.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
+    ...(opts.cpuset !== undefined ? { cpuset: opts.cpuset } : {}),
+    ...(envAllowlist.length > 0 ? { envAllowlist } : {}),
     ...(opts.unsafeNoSandbox !== undefined ? { unsafeNoSandbox: opts.unsafeNoSandbox } : {}),
     ...(opts.remote !== undefined ? { remote: opts.remote } : {}),
-    ...(opts.env !== undefined ? { env: opts.env } : {}),
+    ...(Object.keys(env).length > 0 ? { env } : {}),
   };
+}
+
+/** `--dry-run` argv for one check/build target (AC2): the exact sandbox command, spawned nothing. */
+export function buildCheckSandboxArgv(opts: CheckOptions, target: string): string[] {
+  return buildSandboxArgv(specFor(opts, target));
 }
 
 /**

@@ -6,6 +6,7 @@ export function renderDoctor(result: DoctorResult): string {
     const head = `${c.ok ? "ok  " : "fail"}  ${c.label}: ${c.detail}`;
     return !c.ok && c.hint !== undefined ? `${head} — hint: ${c.hint}` : head;
   });
+  lines.push(`unsandboxed mode available: ${result.unsandboxedAvailable === true ? "yes" : "no"}`);
   lines.push(result.ok ? "doctor: all checks ok" : "doctor: failures above (exit 3) — fix hints shown");
   return lines.join("\n");
 }

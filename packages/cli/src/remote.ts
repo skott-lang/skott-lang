@@ -71,8 +71,45 @@ function run(binary: string, args: readonly string[]): Promise<RemoteRunResult> 
   });
 }
 
-export function runSsh(host: string, remoteArgv: readonly string[]): Promise<RemoteRunResult> {
-  return run("ssh", buildSshArgs(host, remoteArgv));
+/**
+ * AC6 limits for a job-starting remote command: `nice -n 15 taskset
+ * -c 0-23 <argv…>` by default on r38, configurable via `[remote].
+ * cpuset` (null cpuset omits taskset; null nice omits nice).
+ */
+export function wrapRemoteLimits(
+  remoteArgv: readonly string[],
+  limits: { nice?: number | null; cpuset?: string | null } = {},
+): string[] {
+  assertArgv(remoteArgv, "ssh");
+  const nice = limits.nice === undefined ? 15 : limits.nice;
+  const cpuset = limits.cpuset === undefined ? "0-23" : limits.cpuset;
+  if (cpuset !== null && !/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(cpuset)) {
+    throw new TypeError(`remote wrapper: unsafe cpuset ${JSON.stringify(cpuset)}`);
+  }
+  if (nice !== null && (!Number.isInteger(nice) || nice < -20 || nice > 19)) {
+    throw new TypeError(`remote wrapper: unsafe nice ${String(nice)}`);
+  }
+  const out: string[] = [];
+  if (nice !== null) out.push("nice", "-n", String(nice));
+  if (cpuset !== null) out.push("taskset", "-c", cpuset);
+  out.push(...remoteArgv);
+  return out;
+}
+
+export function buildSshArgsWithLimits(
+  host: string,
+  remoteArgv: readonly string[],
+  limits: { nice?: number | null; cpuset?: string | null } = {},
+): string[] {
+  return buildSshArgs(host, wrapRemoteLimits(remoteArgv, limits));
+}
+
+export function runSsh(
+  host: string,
+  remoteArgv: readonly string[],
+  limits: { nice?: number | null; cpuset?: string | null } = {},
+): Promise<RemoteRunResult> {
+  return run("ssh", buildSshArgsWithLimits(host, remoteArgv, limits));
 }
 
 export function runRsync(localPaths: readonly string[], host: string, remoteDir: string): Promise<RemoteRunResult> {

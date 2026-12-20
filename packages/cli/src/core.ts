@@ -1,3 +1,4 @@
+import { join } from "node:path";
 import type { Actor } from "@skott-lang/protocol";
 import {
   FIRST_BUILD_MESSAGE,
@@ -11,6 +12,7 @@ import {
   type SourceInput,
 } from "@skott-lang/compiler-adapter";
 import {
+  auditAllowRecord,
   auditRefusalRecord,
   defaultGateSeams,
   runSandboxed,
@@ -101,5 +103,57 @@ export async function coreSetup(args: {
       "compiler setup needs its own human confirmation on a TTY (stdin+stdout TTY and openable /dev/tty); --unsafe-no-sandbox does not cover setup",
     );
   }
-  return ensureCompiler(args.pin, args.opts);
+  // E03-S03 AC1 two-phase setup: when a working sandbox exists, the
+  // setup action (seed/fetch-build step) runs INSIDE bwrap with the
+  // network namespace shared (network on for fetch/toolchain
+  // bootstrap), $HOME hidden, and writes only to the cache dir. The
+  // sandboxed spawn writes the allow audit record (tier ask-first).
+  // Without a sandbox the phase stays unsandboxed behind this same
+  // ask-first confirmation, with a printed warning (AC1 otherwise).
+  const sandboxOk = seams.sandboxAvailable();
+  let spawnAudited = false;
+  let opts = args.opts;
+  if (sandboxOk && opts.buildCompiler === undefined) {
+    const seedSource =
+      opts.seedBinaryFrom ?? (opts.treeDir !== undefined ? join(opts.treeDir, "rattle", "build", "rattle") : undefined);
+    if (seedSource !== undefined) {
+      const treeDir = opts.treeDir;
+      opts = {
+        ...opts,
+        buildCompiler: async (cacheDir: string) => {
+          const dest = join(cacheDir, "rattle");
+          const ran = await runSandboxed(
+            {
+              command: "setup",
+              argv: ["/bin/cp", seedSource, dest],
+              projectRoot: args.projectRoot,
+              actor: "cli",
+              network: true,
+              cacheDir,
+              yes: true,
+              readOnlyBinds: [...new Set([treeDir, join(seedSource, "..", "..")].filter((p): p is string => p !== undefined))],
+            },
+            seams,
+          );
+          spawnAudited = true;
+          if (ran.exitCode !== 0) {
+            throw new SandboxRefusal(3, `sandboxed setup seed copy failed (exit ${ran.exitCode}): ${ran.stderr.slice(0, 200)}`);
+          }
+          return dest;
+        },
+      };
+    }
+  }
+  if (!sandboxOk) {
+    seams.writeStderr(
+      "WARNING: no working sandbox on this host — compiler setup (network on) runs UNSANDBOXED behind this ask-first confirmation\n",
+    );
+  }
+  const result = await ensureCompiler(args.pin, opts);
+  if (!spawnAudited) {
+    // Cache-hit / host-seed paths spawn nothing sandboxed; the ask-first
+    // allow decision is still audited exactly once (AC1).
+    auditAllowRecord(spec, seams, true);
+  }
+  return result;
 }

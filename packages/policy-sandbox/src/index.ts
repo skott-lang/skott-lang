@@ -8,12 +8,13 @@ import {
   fsyncSync,
   mkdirSync,
   openSync,
+  readdirSync,
   readSync,
   realpathSync,
   statSync,
   writeSync,
 } from "node:fs";
-import { hostname as osHostname } from "node:os";
+import { cpus as osCpus, homedir as osHomedir, hostname as osHostname, release as osRelease } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   AUDIT_RECORD_PROVISIONAL,
@@ -62,6 +63,30 @@ export interface RunSpec {
   remote?: boolean;
   writesOutsideProject?: boolean;
   env?: Record<string, string>;
+  /** Text fed to the child's stdin (the `cat` .rt smoke). */
+  stdin?: string;
+  /** Read-only bind mounts inside the sandbox (absolute paths). */
+  readOnlyBinds?: readonly string[];
+  /** Read-write bind mounts inside the sandbox (absolute paths; never `/`). */
+  readWriteBinds?: readonly string[];
+  /** Setup phase only: network namespace shared (no `--unshare-net`). */
+  network?: boolean;
+  /** Setup phase only: the sole read-write bind (the compiler cache dir). */
+  cacheDir?: string;
+  /** Wall-clock limit for the sandboxed command (ms); wrapped with `timeout`. */
+  timeoutMs?: number;
+  /** CPU affinity for `taskset -c`; undefined = host default, null = omit. */
+  cpuset?: string | null;
+  /** `nice -n` value; undefined = 15 (r38 default), null = omit nice. */
+  nice?: number | null;
+  /** Extra env-var names the adapter may pass, beyond the base allow-list. */
+  envAllowlist?: readonly string[];
+  /** `--yes` confirmation for the ask-first setup phase (never implies unsafe). */
+  yes?: boolean;
+  /** Explicit bwrap binary path; default PATH lookup, then `bwrap`. */
+  bwrapPath?: string;
+  /** Home dir to hide with a tmpfs; default `os.homedir()`. */
+  homeDir?: string;
 }
 
 export interface RunResult {
@@ -81,8 +106,12 @@ export interface GateSeams {
   promptYes: () => string;
   getEuid: () => number;
   hostname: () => string;
-  /** M1: no working sandbox exists; default false. */
+  /** Real bwrap probe by default (E03-S03); tests inject false/true. */
   sandboxAvailable: () => boolean;
+  /** Home dir hidden inside the sandbox; default real homedir. */
+  homeDir?: string;
+  /** Explicit bwrap binary path; default PATH lookup. */
+  bwrapPath?: string;
   now: () => string;
   writeStderr: (text: string) => void;
 }
@@ -113,7 +142,7 @@ export function defaultGateSeams(): GateSeams {
     },
     getEuid: () => (typeof process.geteuid === "function" ? process.geteuid() : -1),
     hostname: () => osHostname(),
-    sandboxAvailable: () => false,
+    sandboxAvailable: () => probeSandbox().ok,
     now: () => new Date().toISOString(),
     writeStderr: (text) => process.stderr.write(text),
   };
@@ -236,6 +265,9 @@ export function authorize(spec: RunSpec, seams: GateSeams): AuditRecord {
   ) {
     throw new SandboxRefusal(2, "runSandboxed: command and a non-empty string argv are required");
   }
+  if (spec.network === true && spec.command !== "setup") {
+    refuse(spec, seams, 4, "network inside the runner is the approved setup phase only; never for " + spec.command);
+  }
   const unsafe = spec.unsafeNoSandbox === true;
   if (unsafe && !UNSAFE_COMMANDS.has(spec.command)) {
     refuse(
@@ -252,6 +284,38 @@ export function authorize(spec: RunSpec, seams: GateSeams): AuditRecord {
       4,
       "--unsafe-no-sandbox never covers a remote host or writes outside the project (INTERIM-UNSAFE scope)",
     );
+  }
+  // E03-S03: a working sandbox is the normal path. The unsandboxed
+  // branch below survives ONLY as the probe-fallback (doctor failed
+  // the sandbox probe on this host), under every INTERIM-UNSAFE rule.
+  if (seams.sandboxAvailable()) {
+    if (seams.getEuid() === 0) {
+      refuse(spec, seams, 4, "refusing to run the compiler as root (euid 0); use an unprivileged account");
+    }
+    let userConfirmed = false;
+    if (spec.command === "setup") {
+      if (spec.actor !== "cli") {
+        refuse(spec, seams, 4, `compiler setup is honoured only for actor "cli", not "${spec.actor}"`);
+      }
+      userConfirmed =
+        spec.yes === true || (seams.stdinIsTTY && seams.stdoutIsTTY && seams.openDevTty());
+      if (!userConfirmed) {
+        refuse(
+          spec,
+          seams,
+          3,
+          "compiler setup is an ask-first action: it needs a human confirmation on a TTY or --yes (fail closed)",
+        );
+      }
+    }
+    const record = buildRecord(spec, "allow", userConfirmed, seams);
+    try {
+      appendAuditRecord(spec.projectRoot, record);
+    } catch (error) {
+      console.error("[policy-sandbox.audit allow] append failed; nothing spawns", error);
+      throw new SandboxRefusal(3, "audit append failed (.skott/audit.log); refusing to spawn the compiler");
+    }
+    return mintAuthorization(record, spec);
   }
   if (!unsafe) {
     if (spec.command === "setup") {
@@ -329,6 +393,14 @@ function specKeyFor(spec: RunSpec): string {
         spec.unsafeNoSandbox === true,
         spec.remote === true,
         spec.writesOutsideProject === true,
+        spec.network === true,
+        spec.readOnlyBinds ?? null,
+        spec.readWriteBinds ?? null,
+        spec.cacheDir ?? null,
+        spec.timeoutMs ?? null,
+        spec.cpuset ?? null,
+        spec.nice ?? null,
+        spec.yes === true,
       ]),
       "utf8",
     )
@@ -376,6 +448,10 @@ function runUnsandboxed(spec: RunSpec): Promise<{ exitCode: number; stdout: stri
     };
     child.stdout?.on("data", collect(out));
     child.stderr?.on("data", collect(err));
+    if (spec.stdin !== undefined) {
+      child.stdin?.on("error", (error) => console.error(`[policy-sandbox.runUnsandboxed ${spec.command}] stdin write failed`, error));
+      child.stdin?.end(spec.stdin);
+    }
     child.on("error", (error) => {
       console.error(`[policy-sandbox.runUnsandboxed ${spec.command}] spawn failed`, error);
       reject(new SandboxRefusal(3, `failed to spawn ${argv0}: ${error.message}`));
@@ -405,16 +481,25 @@ export interface RunSandboxedOptions {
 }
 
 /**
- * The single call site for every compiler/Bazel spawn. At M1 its only
- * branch is `runUnsandboxed`, reachable only via INTERIM-UNSAFE.
+ * The single call site for every compiler/Bazel spawn. Normal path:
+ * bwrap (E03-S03). `runUnsandboxed` survives ONLY as the
+ * probe-fallback branch, reached when authorize() minted an
+ * `allow-unsafe` record (no working sandbox + human TTY rules).
  */
 export async function runSandboxed(spec: RunSpec, seams: GateSeams = defaultGateSeams(), opts: RunSandboxedOptions = {}): Promise<RunResult> {
   const audit =
     opts.authorization !== undefined && consumeAuthorization(opts.authorization, spec)
       ? opts.authorization
       : authorize(spec, seams);
-  const ran = await runUnsandboxed(spec);
+  const ran = audit.decision === "allow-unsafe" ? await runUnsandboxed(spec) : await runBwrapSandboxed(spec, seams);
   return { ...ran, audit };
+}
+
+/** Append an `allow` audit record for a decision made by a caller that already verified its confirmation (setup success paths). */
+export function auditAllowRecord(spec: RunSpec, seams: GateSeams = defaultGateSeams(), userConfirmed = false): AuditRecord {
+  const record = buildRecord(spec, "allow", userConfirmed, seams);
+  appendAuditRecord(spec.projectRoot, record);
+  return record;
 }
 
 /** Read-only PATH lookup for `skott doctor` probes (no spawn). */
@@ -445,6 +530,430 @@ export function captureReadonly(
     return { exitCode: 127, stdout: "" };
   }
   return { exitCode: res.status ?? 1, stdout: res.stdout ?? "" };
+}
+
+// ---------------------------------------------------------------------------
+// E03-S03: bwrap argv builder + host probe. The argv is built here and
+// nowhere else; callers keep passing the same RunSpec they passed to
+// the M1 unsandboxed branch (implementation swapped, callers unchanged).
+// ---------------------------------------------------------------------------
+
+/** Env vars allowed into the sandbox (base allow-list, E03-S03 AC2). */
+export const SANDBOX_ENV_ALLOWLIST: readonly string[] = [
+  "PATH",
+  "RUSTUP_HOME",
+  "CARGO_HOME",
+  "LANG",
+  "TMPDIR",
+  "BAZELISK_HOME",
+  "SKOTT_OUTPUT_USER_ROOT",
+  "BAZEL_OUTPUT_USER_ROOT",
+];
+
+/** Names that must NEVER enter via an adapter envAllowlist extension. */
+const SANDBOX_ENV_DENYLIST: ReadonlySet<string> = new Set(["SSH_AUTH_SOCK", "HOME"]);
+const ENV_NAME_RE = /^[A-Za-z_][A-Za-z0-9_]*$/;
+const CPUSET_RE = /^\d+(-\d+)?(,\d+(-\d+)?)*$/;
+
+/** Which optional bwrap flags this host's bwrap understands (`bwrap --help`). */
+export interface BwrapFeatures {
+  unshareUser: boolean;
+  capDrop: boolean;
+  clearenv: boolean;
+  dieWithParent: boolean;
+  newSession: boolean;
+  unshareNet: boolean;
+  unsharePid: boolean;
+  unshareIpc: boolean;
+}
+
+export const ALL_BWRAP_FEATURES: BwrapFeatures = {
+  unshareUser: true,
+  capDrop: true,
+  clearenv: true,
+  dieWithParent: true,
+  newSession: true,
+  unshareNet: true,
+  unsharePid: true,
+  unshareIpc: true,
+};
+
+/** Flags without which the sandbox is refused outright (probe-ok false). */
+export const REQUIRED_BWRAP_FLAGS: readonly string[] = [
+  "--unshare-net",
+  "--unshare-pid",
+  "--unshare-ipc",
+  "--die-with-parent",
+  "--new-session",
+  "--clearenv",
+  "--cap-drop",
+  "--proc",
+  "--tmpfs",
+  "--ro-bind",
+  "--bind",
+  "--setenv",
+  "--dev",
+];
+
+export function detectBwrapFeatures(bwrapPath: string): BwrapFeatures {
+  const res = captureReadonly([bwrapPath, "--help"]);
+  const text = res.exitCode === 0 ? res.stdout : "";
+  return {
+    unshareUser: text.includes("--unshare-user"),
+    capDrop: text.includes("--cap-drop"),
+    clearenv: text.includes("--clearenv"),
+    dieWithParent: text.includes("--die-with-parent"),
+    newSession: text.includes("--new-session"),
+    unshareNet: text.includes("--unshare-net"),
+    unsharePid: text.includes("--unshare-pid"),
+    unshareIpc: text.includes("--unshare-ipc"),
+  };
+}
+
+/** Host default affinity (AC6): `0-23` on >=24-core hosts (r38), else all cores. */
+export function defaultCpusetForCoreCount(coreCount: number): string {
+  const n = Math.max(1, Math.floor(coreCount));
+  return n >= 24 ? "0-23" : `0-${n - 1}`;
+}
+
+export interface SandboxArgvOptions {
+  bwrapPath?: string;
+  features?: BwrapFeatures;
+  /** Env source for the allow-list filter; default spec.env ?? process.env. */
+  env?: Record<string, string | undefined>;
+  homeDir?: string;
+  /** Wrapper binaries: undefined = assume present (dry-run), null = absent, string = path. */
+  prlimitPath?: string | null;
+  timeoutPath?: string | null;
+  nicePath?: string | null;
+  tasksetPath?: string | null;
+  defaultCpuset?: string;
+}
+
+function assertAbsoluteBind(path: string, kind: string): void {
+  if (typeof path !== "string" || !isAbsolute(path)) {
+    throw new SandboxRefusal(2, `sandbox ${kind} bind must be an absolute path, got ${JSON.stringify(path)}`);
+  }
+}
+
+/**
+ * Build the full sandboxed command argv for `spec` (pure; spawns
+ * nothing). Shape: `nice -n 15 taskset -c 0-23 prlimit --core=0 --
+ * timeout …s bwrap <flags> -- <spec.argv…>`. AC2 flags: namespace
+ * unshares, `--die-with-parent`, `--new-session`, `--cap-drop ALL`,
+ * `--clearenv` + allow-list `--setenv`s only (never `$SSH_AUTH_SOCK`),
+ * fresh `--proc /proc`, tmpfs `/tmp`, `$HOME` tmpfs-hidden with
+ * `HOME=/nonexistent-home`, compiler cache read-only binds, project
+ * `.skott/out` + Bazel `output_base` read-write binds, `prlimit`/
+ * `timeout` limits. Setup phase (`network:true`): no `--unshare-net`,
+ * `$HOME` hidden, writes ONLY to `cacheDir` when given.
+ */
+export function buildSandboxArgv(spec: RunSpec, opts: SandboxArgvOptions = {}): string[] {
+  const features = opts.features ?? ALL_BWRAP_FEATURES;
+  const bwrapPath = opts.bwrapPath ?? spec.bwrapPath ?? "bwrap";
+  const homeDir = opts.homeDir ?? spec.homeDir ?? osHomedir();
+  const argv: string[] = [bwrapPath];
+  if (spec.network !== true && features.unshareNet) argv.push("--unshare-net");
+  if (features.unsharePid) argv.push("--unshare-pid");
+  if (features.unshareIpc) argv.push("--unshare-ipc");
+  if (features.unshareUser) argv.push("--unshare-user");
+  if (features.dieWithParent) argv.push("--die-with-parent");
+  if (features.newSession) argv.push("--new-session");
+  if (features.clearenv) argv.push("--clearenv");
+  if (features.capDrop) argv.push("--cap-drop", "ALL");
+  argv.push("--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/dev/shm");
+  const hideHome = typeof homeDir === "string" && homeDir.length > 1 && isAbsolute(homeDir);
+  if (hideHome) argv.push("--tmpfs", homeDir);
+  const seenRo = new Set<string>();
+  for (const p of spec.readOnlyBinds ?? []) {
+    assertAbsoluteBind(p, "read-only");
+    if (seenRo.has(p)) continue;
+    seenRo.add(p);
+    argv.push("--ro-bind", p, p);
+  }
+  const seenRw = new Set<string>();
+  const addRw = (p: string): void => {
+    assertAbsoluteBind(p, "read-write");
+    if (p === "/") throw new SandboxRefusal(2, "sandbox read-write bind of / is refused");
+    if (seenRw.has(p)) return;
+    seenRw.add(p);
+    argv.push("--bind", p, p);
+  };
+  for (const p of spec.readWriteBinds ?? []) addRw(p);
+  if (spec.cacheDir !== undefined) addRw(spec.cacheDir);
+  // Env: allow-list only, rebuilt after --clearenv. Never SSH_AUTH_SOCK/HOME.
+  const sourceEnv: Record<string, string | undefined> =
+    opts.env ?? { ...process.env, ...(spec.env ?? {}) };
+  const extra = (spec.envAllowlist ?? []).filter((n) => ENV_NAME_RE.test(n) && !SANDBOX_ENV_DENYLIST.has(n));
+  const names = [...SANDBOX_ENV_ALLOWLIST, ...extra];
+  const set = (name: string, value: string): void => {
+    argv.push("--setenv", name, value);
+  };
+  let pathSet = false;
+  let tmpdirSet = false;
+  for (const name of names) {
+    const value = sourceEnv[name];
+    if (typeof value !== "string" || value.length === 0) continue;
+    set(name, name === "TMPDIR" ? "/tmp" : value);
+    if (name === "PATH") pathSet = true;
+    if (name === "TMPDIR") tmpdirSet = true;
+  }
+  if (!pathSet) set("PATH", "/usr/local/bin:/usr/bin:/bin");
+  if (!tmpdirSet) set("TMPDIR", "/tmp");
+  if (hideHome) set("HOME", "/nonexistent-home");
+  argv.push("--", ...spec.argv);
+  let full = argv;
+  const timeoutMs = spec.timeoutMs ?? 0;
+  if (timeoutMs > 0) {
+    const secs = Math.max(1, Math.ceil(timeoutMs / 1000));
+    const timeoutBin = opts.timeoutPath === undefined ? "timeout" : opts.timeoutPath;
+    // GNU timeout takes no `--` separator before COMMAND (verified on r38).
+    if (timeoutBin !== null) full = [timeoutBin, "--signal=TERM", "--kill-after=10s", `${secs}s`, ...full];
+  }
+  const prlimitBin = opts.prlimitPath === undefined ? "prlimit" : opts.prlimitPath;
+  if (prlimitBin !== null) full = [prlimitBin, "--core=0", "--", ...full];
+  const cpuset =
+    spec.cpuset === null ? null : spec.cpuset !== undefined ? spec.cpuset : (opts.defaultCpuset ?? defaultCpusetForCoreCount(osCpus().length));
+  if (cpuset !== null && !CPUSET_RE.test(cpuset)) {
+    throw new SandboxRefusal(2, `sandbox cpuset ${JSON.stringify(cpuset)} is not a valid taskset list`);
+  }
+  const tasksetBin = opts.tasksetPath === undefined ? "taskset" : opts.tasksetPath;
+  if (cpuset !== null && tasksetBin !== null) full = [tasksetBin, "-c", cpuset, ...full];
+  const nice = spec.nice === undefined ? 15 : spec.nice;
+  if (nice !== null && (!Number.isInteger(nice) || nice < -20 || nice > 19)) {
+    throw new SandboxRefusal(2, `sandbox nice ${String(nice)} must be an integer in [-20, 19]`);
+  }
+  const niceBin = opts.nicePath === undefined ? "nice" : opts.nicePath;
+  if (nice !== null && niceBin !== null) full = [niceBin, "-n", String(nice), ...full];
+  return full;
+}
+
+export interface SandboxProbe {
+  ok: boolean;
+  userns: boolean;
+  apparmor: string;
+  bwrapVersion: string | null;
+  bwrapPath: string | null;
+  features: BwrapFeatures;
+  kernel: string;
+  bazelInBwrap: boolean;
+  platform: string;
+}
+
+function probeSlot(): { value: SandboxProbe | null } {
+  const g = globalThis as Record<symbol, unknown>;
+  const key = Symbol.for("skott.policySandbox.sandboxProbe");
+  const existing = g[key] as { value: SandboxProbe | null } | undefined;
+  if (existing !== undefined) return existing;
+  const slot = { value: null as SandboxProbe | null };
+  g[key] = slot;
+  return slot;
+}
+
+/** Test seam: forget the cached host probe. */
+export function resetSandboxProbeCacheForTests(): void {
+  probeSlot().value = null;
+}
+
+function readApparmorSetting(): string {
+  try {
+    const fd = openSync("/proc/sys/kernel/apparmor_restrict_unprivileged_userns", "r");
+    try {
+      const buf = Buffer.alloc(64);
+      const n = readSync(fd, buf, 0, buf.length, null);
+      return buf.subarray(0, n).toString("utf8").trim() || "absent";
+    } finally {
+      closeSync(fd);
+    }
+  } catch {
+    return "absent";
+  }
+}
+
+/**
+ * Probe this host for a working bwrap sandbox (E03-S03 AC4):
+ * unprivileged userns, AppArmor setting, bwrap version + required
+ * flags (feature-detected from `bwrap --help`), kernel, and a
+ * Bazel-in-bwrap smoke (`bazel --version` inside `--unshare-net`).
+ * Result is cached process-wide (keyed on globalThis so bundle copies
+ * share one verdict). `denyUserns` is the test simulation seam
+ * (unshare denial): it can only make the probe FAIL closed.
+ */
+export function probeSandbox(opts: { denyUserns?: boolean; force?: boolean } = {}): SandboxProbe {
+  const slot = probeSlot();
+  if (!opts.force && opts.denyUserns !== true && slot.value !== null) return slot.value;
+  const platform = process.platform;
+  const kernel = osRelease();
+  const apparmor = readApparmorSetting();
+  const bwrapPath = whichInPath("bwrap", process.env.PATH ?? "");
+  let bwrapVersion: string | null = null;
+  let features: BwrapFeatures = {
+    unshareUser: false, capDrop: false, clearenv: false, dieWithParent: false,
+    newSession: false, unshareNet: false, unsharePid: false, unshareIpc: false,
+  };
+  if (bwrapPath !== null) {
+    const v = captureReadonly([bwrapPath, "--version"]);
+    if (v.exitCode === 0 && v.stdout.trim().length > 0) bwrapVersion = v.stdout.trim().split("\n")[0] ?? null;
+    features = detectBwrapFeatures(bwrapPath);
+  }
+  let userns = false;
+  if (platform === "linux" && opts.denyUserns !== true) {
+    const unshare = captureReadonly(["unshare", "--user", "--map-current-user", "true"]);
+    const bwrapOk = bwrapPath === null ? null : captureReadonly([bwrapPath, "--ro-bind", "/", "/", "true"]);
+    userns = unshare.exitCode === 0 && bwrapOk !== null && bwrapOk.exitCode === 0;
+  }
+  let bazelInBwrap = false;
+  const bazelPath = whichInPath("bazel", process.env.PATH ?? "");
+  if (platform === "linux" && bwrapPath !== null && bazelPath !== null && userns) {
+    const smokeArgv = (bin: string): string[] => [
+      bwrapPath, "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
+      "--clearenv", "--setenv", "PATH", process.env.PATH ?? "/usr/bin:/bin", "--setenv", "HOME", "/nonexistent-home",
+      "--", bin, "--version",
+    ];
+    bazelInBwrap = captureReadonly(smokeArgv(bazelPath), { timeoutMs: 60_000 }).exitCode === 0;
+    if (!bazelInBwrap) {
+      // Bazelisk wrappers cannot resolve/download a version inside
+      // --unshare-net (verified on r38: hang/No such file for HOME
+      // cache). Fall back to a real Bazel binary already in the
+      // bazelisk download cache — still a true Bazel-in-bwrap smoke.
+      const homes = [process.env.BAZELISK_HOME, join(osHomedir(), ".cache", "bazelisk")];
+      for (const home of homes) {
+        if (bazelInBwrap || home === undefined) continue;
+        try {
+          for (const sha of readdirSync(join(home, "downloads", "sha256"))) {
+            const real = join(home, "downloads", "sha256", sha, "bin", "bazel");
+            try {
+              accessSync(real, constants.X_OK);
+            } catch {
+              continue;
+            }
+            if (captureReadonly(smokeArgv(real), { timeoutMs: 60_000 }).exitCode === 0) {
+              bazelInBwrap = true;
+              break;
+            }
+          }
+        } catch (error) {
+          console.error(`[policy-sandbox.probeSandbox] bazelisk cache scan ${home} failed`, error);
+        }
+      }
+    }
+  }
+  const requiredOk =
+    features.unshareNet && features.unsharePid && features.unshareIpc && features.dieWithParent &&
+    features.newSession && features.clearenv && features.capDrop;
+  const probe: SandboxProbe = {
+    ok: platform === "linux" && bwrapPath !== null && bwrapVersion !== null && userns && requiredOk && bazelInBwrap,
+    userns,
+    apparmor,
+    bwrapVersion,
+    bwrapPath,
+    features,
+    kernel,
+    bazelInBwrap,
+    platform,
+  };
+  slot.value = probe;
+  return probe;
+}
+
+/** True when the fallback branch is available, i.e. the sandbox probe failed (AC5 doctor line). */
+export function unsandboxedAvailable(probe: SandboxProbe = probeSandbox()): boolean {
+  return !probe.ok;
+}
+
+function runBwrapSandboxed(spec: RunSpec, seams: GateSeams): Promise<{ exitCode: number; stdout: string; stderr: string; truncated: boolean }> {
+  if (process.platform !== "linux") {
+    return Promise.reject(new SandboxRefusal(3, "sandboxed execution needs a Linux host (bwrap); this host has no working sandbox"));
+  }
+  const bwrapPath = spec.bwrapPath ?? seams.bwrapPath ?? whichInPath("bwrap", process.env.PATH ?? "") ?? "bwrap";
+  const probe = probeSandbox();
+  if (!probe.ok && probe.bwrapPath !== bwrapPath) {
+    // A caller-pinned bwrap differing from the probed one still needs the probe verdict for THAT binary.
+    const features = detectBwrapFeatures(bwrapPath);
+    if (!(features.unshareNet && features.clearenv && features.capDrop)) {
+      return Promise.reject(new SandboxRefusal(3, `bwrap at ${bwrapPath} lacks required flags on this host; sandbox unavailable`));
+    }
+  }
+  const features = probe.bwrapPath === bwrapPath ? probe.features : detectBwrapFeatures(bwrapPath);
+  // Prepare bind sources: RW dirs are created, RO dirs must exist (fail closed, named).
+  for (const p of [...(spec.readWriteBinds ?? []), ...(spec.cacheDir !== undefined ? [spec.cacheDir] : [])]) {
+    try {
+      mkdirSync(p, { recursive: true });
+    } catch (error) {
+      console.error(`[policy-sandbox.runBwrapSandboxed ${spec.command}] creating RW bind ${p} failed`, error);
+      return Promise.reject(new SandboxRefusal(3, `cannot create sandbox bind dir ${p}`));
+    }
+  }
+  for (const p of spec.readOnlyBinds ?? []) {
+    try {
+      statSync(p);
+    } catch (error) {
+      console.error(`[policy-sandbox.runBwrapSandboxed ${spec.command}] RO bind ${p} missing`, error);
+      return Promise.reject(new SandboxRefusal(3, `sandbox read-only bind source does not exist: ${p}`));
+    }
+  }
+  const pathEnv = (spec.env ?? process.env).PATH ?? process.env.PATH ?? "";
+  const resolveBin = (name: string): string | null => whichInPath(name, pathEnv);
+  let argv: string[];
+  try {
+    argv = buildSandboxArgv(spec, {
+      bwrapPath,
+      features,
+      ...((seams.homeDir ?? spec.homeDir) !== undefined ? { homeDir: seams.homeDir ?? spec.homeDir } : {}),
+      prlimitPath: resolveBin("prlimit"),
+      timeoutPath: resolveBin("timeout"),
+      nicePath: resolveBin("nice"),
+      tasksetPath: resolveBin("taskset"),
+    });
+  } catch (error) {
+    if (error instanceof SandboxRefusal) return Promise.reject(error);
+    console.error(`[policy-sandbox.runBwrapSandboxed ${spec.command}] argv build failed`, error);
+    return Promise.reject(new SandboxRefusal(3, "failed to build sandbox argv"));
+  }
+  return new Promise((resolve, reject) => {
+    const argv0 = argv[0] ?? bwrapPath;
+    const child = spawn(argv0, argv.slice(1), {
+      cwd: spec.cwd ?? spec.projectRoot,
+      shell: false,
+      env: process.env,
+    });
+    const out: Buffer[] = [];
+    const err: Buffer[] = [];
+    let size = 0;
+    let truncated = false;
+    const collect = (chunks: Buffer[]) => (chunk: Buffer) => {
+      size += chunk.length;
+      if (size <= MAX_CAPTURE) chunks.push(chunk);
+      else truncated = true;
+    };
+    child.stdout?.on("data", collect(out));
+    child.stderr?.on("data", collect(err));
+    if (spec.stdin !== undefined) {
+      child.stdin?.on("error", (error) => console.error(`[policy-sandbox.runBwrapSandboxed ${spec.command}] stdin write failed`, error));
+      child.stdin?.end(spec.stdin);
+    }
+    let killTimer: ReturnType<typeof setTimeout> | undefined;
+    if ((spec.timeoutMs ?? 0) > 0) {
+      killTimer = setTimeout(() => {
+        console.error(`[policy-sandbox.runBwrapSandboxed ${spec.command}] node-side timeout kill after ${spec.timeoutMs}ms`);
+        child.kill("SIGKILL");
+      }, (spec.timeoutMs ?? 0) + 10_000);
+    }
+    child.on("error", (error) => {
+      if (killTimer !== undefined) clearTimeout(killTimer);
+      console.error(`[policy-sandbox.runBwrapSandboxed ${spec.command}] spawn failed`, error);
+      reject(new SandboxRefusal(3, `failed to spawn sandbox (${argv0}): ${error.message}`));
+    });
+    child.on("close", (code) => {
+      if (killTimer !== undefined) clearTimeout(killTimer);
+      resolve({
+        exitCode: code ?? 1,
+        stdout: Buffer.concat(out).toString("utf8"),
+        stderr: Buffer.concat(err).toString("utf8"),
+        truncated,
+      });
+    });
+  });
 }
 
 // ---------------------------------------------------------------------------

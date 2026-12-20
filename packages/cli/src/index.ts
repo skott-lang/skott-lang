@@ -3,11 +3,12 @@
 import { readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { FIRST_BUILD_MESSAGE } from "@skott-lang/compiler-adapter";
+import { buildCheckSandboxArgv, compilerCacheDir, FIRST_BUILD_MESSAGE, sanitizedCrateName } from "@skott-lang/compiler-adapter";
 import type { SourceInput } from "@skott-lang/compiler-adapter";
 import {
   auditRefusalRecord,
   authorize,
+  buildSandboxArgv,
   defaultGateSeams,
   SandboxRefusal,
   type GateSeams,
@@ -15,7 +16,7 @@ import {
 import { USAGE, UsageError, parseArgv, unsafeScopeError, type ParsedArgs } from "./argv.ts";
 import { coreCheck, coreSetup } from "./core.ts";
 import { runDoctorCommand } from "./doctor.ts";
-import { readCompilerPin } from "./pin.ts";
+import { readCompilerPin, readRemoteCpuset } from "./pin.ts";
 
 export const PACKAGE_NAME = "@skott-lang/cli" as const;
 export const SKOTT_VERSION = "0.1.0" as const;
@@ -165,16 +166,38 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
     writeErr("cannot read sources; see stderr log");
     return 2;
   }
+  let cpuset: string | null = null;
+  try {
+    cpuset = readRemoteCpuset(root);
+  } catch (error) {
+    console.error("[cli.check] [remote].cpuset read failed", error);
+    writeErr(error instanceof Error ? error.message : "invalid [remote].cpuset");
+    return 2;
+  }
+  const checkCompilerOpts = {
+    rev: pin.rev,
+    compilerTree,
+    bazelPath,
+    outputUserRoot,
+    projectRoot: root,
+    ...(cpuset !== null ? { cpuset } : {}),
+    ...(env.BAZELISK_HOME !== undefined ? { bazeliskHome: env.BAZELISK_HOME } : {}),
+  };
+  if (parsed.dryRun) {
+    // AC2: --dry-run prints the exact sandbox argv, spawns nothing.
+    const first = sources[0];
+    const crateName = sanitizedCrateName(first?.path ?? "main.rt", new Set());
+    const target = `//tests/skott_e02s07/${crateName}:${crateName}`;
+    const argv = buildCheckSandboxArgv({ ...checkCompilerOpts, actor: parsed.actor }, target);
+    (seams.writeOut ?? console.log)(JSON.stringify(argv));
+    return 0;
+  }
   try {
     const result = await coreCheck({
       actor: parsed.actor,
       sources,
       compiler: {
-        rev: pin.rev,
-        compilerTree,
-        bazelPath,
-        outputUserRoot,
-        projectRoot: root,
+        ...checkCompilerOpts,
         ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
         ...(parsed.remote !== null ? { remote: true } : {}),
       },
@@ -222,6 +245,34 @@ async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
     writeErr("--unsafe-no-sandbox never covers compiler setup; setup is a separate ask-first action");
     return 4;
   }
+  if (parsed.dryRun) {
+    // AC1/AC2: --dry-run prints the setup-phase sandbox argv (network on,
+    // $HOME hidden, writes only to the cache dir), spawns nothing.
+    let dryPin;
+    try {
+      dryPin = readCompilerPin(root);
+    } catch (error) {
+      console.error("[cli.setup] pin read failed (dry-run)", error);
+      writeErr(error instanceof Error ? error.message : "invalid compiler pin");
+      return 2;
+    }
+    const cacheDir = compilerCacheDir(dryPin.sha256, env.HOME ?? undefined);
+    const seedSource =
+      env.SKOTT_SEED_BINARY ??
+      (env.SKOTT_COMPILER_TREE !== undefined ? join(env.SKOTT_COMPILER_TREE, "rattle", "build", "rattle") : undefined);
+    const argv = buildSandboxArgv({
+      command: "setup",
+      argv: seedSource !== undefined ? ["/bin/cp", seedSource, join(cacheDir, "rattle")] : ["skott", "setup"],
+      projectRoot: root,
+      actor: parsed.actor,
+      network: true,
+      cacheDir,
+      yes: true,
+      ...(env.SKOTT_COMPILER_TREE !== undefined ? { readOnlyBinds: [env.SKOTT_COMPILER_TREE] } : {}),
+    });
+    writeOut(JSON.stringify(argv));
+    return 0;
+  }
   writeOut(FIRST_BUILD_MESSAGE);
   if (!parsed.yes) {
     auditRefusalRecord(setupSpec, gate);
@@ -255,6 +306,7 @@ async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
         yes: true,
         log: writeOut,
         ...(env.SKOTT_COMPILER_TREE !== undefined ? { treeDir: env.SKOTT_COMPILER_TREE } : {}),
+        ...(env.SKOTT_SEED_BINARY !== undefined ? { seedBinaryFrom: env.SKOTT_SEED_BINARY } : {}),
       },
       actor: parsed.actor,
       projectRoot: root,

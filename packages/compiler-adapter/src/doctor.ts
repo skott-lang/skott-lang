@@ -1,7 +1,8 @@
 import { readFileSync, statfsSync } from "node:fs";
 import { homedir, totalmem } from "node:os";
 import { join } from "node:path";
-import { captureReadonly, whichInPath } from "@skott-lang/policy-sandbox";
+import { captureReadonly, probeSandbox, unsandboxedAvailable, whichInPath, type SandboxProbe } from "@skott-lang/policy-sandbox";
+export type { SandboxProbe } from "@skott-lang/policy-sandbox";
 
 /**
  * `skott doctor` probes (E02-S07 AC2): read-only host preflight. Each
@@ -21,6 +22,8 @@ export interface DoctorResult {
   checks: DoctorCheck[];
   ok: boolean;
   exitCode: 0 | 3;
+  /** AC5: the unsandboxed fallback branch exists only when the sandbox probe failed. */
+  unsandboxedAvailable: boolean;
 }
 
 export interface DoctorSeams {
@@ -29,6 +32,8 @@ export interface DoctorSeams {
   freeDiskBytes: (path: string) => number;
   which: (name: string) => string | null;
   diskPath: string;
+  /** E03-S03 AC4 sandbox probe; default runs the real host probe. */
+  sandboxProbe?: () => SandboxProbe;
 }
 
 const GIB = 1024 ** 3;
@@ -44,6 +49,7 @@ export function defaultDoctorSeams(pathEnv: string = process.env.PATH ?? "", ext
     },
     which: (name) => whichInPath(name, pathEnv, dirs),
     diskPath: homedir(),
+    sandboxProbe: () => probeSandbox(),
   };
 }
 
@@ -152,6 +158,51 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     hint: "install util-linux (provides prlimit) for per-run resource limits",
   });
 
+  // E03-S03 AC4: sandbox probes — userns, AppArmor setting, bwrap
+  // version (+ required flags), kernel, Bazel-in-bwrap smoke. Any
+  // failure fails doctor (exit 3) and makes check/build refuse.
+  const probe = (seams.sandboxProbe ?? (() => probeSandbox()))();
+  push({
+    id: "sandbox-userns",
+    label: "sandbox userns",
+    ok: probe.userns,
+    detail: probe.userns ? "unprivileged user namespaces work" : "unprivileged user namespaces unavailable",
+    hint: "use a host where `unshare --user --map-current-user true` works (do not loosen sysctls to force it)",
+  });
+  push({
+    id: "sandbox-apparmor",
+    label: "sandbox AppArmor",
+    ok: probe.apparmor !== "1",
+    detail: `apparmor_restrict_unprivileged_userns = ${probe.apparmor}`,
+    hint: "AppArmor restricts unprivileged userns on this host; check the bubblewrap AppArmor profile",
+  });
+  const flagNames: readonly (keyof SandboxProbe["features"])[] = ["unshareNet", "unsharePid", "unshareIpc", "dieWithParent", "newSession", "clearenv", "capDrop"];
+  const missingFlags = flagNames.filter((k) => !probe.features[k]);
+  push({
+    id: "sandbox-bwrap",
+    label: "sandbox bwrap",
+    ok: probe.bwrapPath !== null && probe.bwrapVersion !== null && missingFlags.length === 0,
+    detail:
+      probe.bwrapPath !== null
+        ? `${probe.bwrapVersion ?? "unknown version"} at ${probe.bwrapPath}; missing flags: ${missingFlags.join(", ") || "none"}`
+        : "bwrap not found",
+    hint: "install bubblewrap (bwrap) with --unshare-net/--unshare-pid/--clearenv/--cap-drop support",
+  });
+  push({
+    id: "sandbox-kernel",
+    label: "sandbox kernel",
+    ok: probe.platform === "linux",
+    detail: `${probe.platform} kernel ${probe.kernel}`,
+    hint: "sandboxed check/build needs a Linux host (r38/r141); macOS dispatches remotely",
+  });
+  push({
+    id: "sandbox-bazel-smoke",
+    label: "sandbox Bazel-in-bwrap",
+    ok: probe.bazelInBwrap,
+    detail: probe.bazelInBwrap ? "bazel runs inside bwrap --unshare-net" : "bazel-in-bwrap smoke failed or bazel missing",
+    hint: "install bazel and verify `bwrap --unshare-net … bazel --version` exits 0",
+  });
+
   const ok = checks.every((c) => c.ok);
-  return { checks, ok, exitCode: ok ? 0 : 3 };
+  return { checks, ok, exitCode: ok ? 0 : 3, unsandboxedAvailable: unsandboxedAvailable(probe) };
 }
