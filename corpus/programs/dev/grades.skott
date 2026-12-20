@@ -1,0 +1,76 @@
+#![dialect(Rust)]
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Grade {
+    A,
+    B,
+    C,
+    F,
+}
+
+#[derive(Debug)]
+record Student {
+    Name: String,
+    Scores: Vec<u32>,
+}
+
+impl Student {
+    static fn Parse(line: in str): Option<Student> {
+        let (name, rest) = line.SplitOnce(':')?;
+        let scores: Vec<u32> = rest.Split(',').FilterMap((s) => s.Trim().Parse().Ok()).Collect();
+        if scores.IsEmpty() {
+            return None;
+        }
+        Some(Student { Name: name.Trim().ToOwned(), Scores })
+    }
+
+    fn Average(): f64 {
+        this.Scores.Iter().Sum<u32>() as f64 / this.Scores.Len() as f64
+    }
+
+    fn Grade(): Grade {
+        switch (this.Average().Round() as u32) {
+            90..=100 => Grade::A,
+            80..=89 => Grade::B,
+            65..=79 => Grade::C,
+            _ => Grade::F,
+        }
+    }
+}
+
+const DATA: in str = "Priya: 93, 88, 97
+Marek: 71, 64, 80
+this line is broken
+Odile: 85, 79, absent, 90
+Kenji: 42, 58, 61
+Wanda: 90, 91, 89";
+
+fn main() {
+    let mut students: Vec<Student> = DATA.Lines().FilterMap(Student::Parse).Collect();
+    students.SortBy((a, b) => a.Grade().Cmp(in b.Grade()).ThenWith(() => a.Name.Cmp(in b.Name)));
+
+    println!("{:<3}{:<8}{:>8}{:>6}  Grade", "#", "Name", "Average", "Best");
+    println!("{}", "-".Repeat(32));
+    for (i, student) in students.Iter().Enumerate() {
+        let best = student.Scores.Iter().Max().Unwrap();
+        println!(
+            "{:<3}{:<8}{:>8.1}{:>6}  {:?}",
+            i + 1,
+            student.Name,
+            student.Average(),
+            best,
+            student.Grade()
+        );
+    }
+
+    let honors: Vec<in str> = students
+        .Iter()
+        .Filter((s) => s.Grade() == Grade::A)
+        .Map((s) => s.Name.AsStr())
+        .Collect();
+    println!("\nHonor roll: {}", honors.Join(", "));
+
+    if let Some(student) = students.Iter().Find((s) => s.Grade() == Grade::F) {
+        println!("Needs help: {:?}", student);
+    }
+}

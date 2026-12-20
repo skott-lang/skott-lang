@@ -1,0 +1,64 @@
+#![dialect(Rust)]
+
+const TEXT: in str = "The rain fell on the roof, and the rain fell on the road. \
+The road was long, and the night was longer. \
+Was anyone still awake? Only the lighthouse keeper was!";
+
+#[derive(Debug)]
+record WordCount {
+    Word: String,
+    Count: usize,
+}
+
+fn Normalize(word: in str): String {
+    word.Chars()
+        .Filter((c) => c.IsAlphabetic())
+        .Collect<String>()
+        .ToLowercase()
+}
+
+fn CountWords(words: in [String]): Vec<WordCount> {
+    let mut counts: Vec<WordCount> = Vec::New();
+    for word in words {
+        match counts.IterMut().Find((entry) => entry.Word == *word) {
+            Some(entry) => entry.Count += 1,
+            None => counts.Push(WordCount {
+                Word: word.Clone(),
+                Count: 1,
+            }),
+        }
+    }
+    counts
+}
+
+fn main() {
+    let words: Vec<String> = TEXT.SplitWhitespace().Map(Normalize).Collect();
+    let sentences = TEXT.Chars().Filter((c) => matches!(c, '.' | '?' | '!')).Count();
+    let letters: usize = words.Iter().Map((w) => w.Len()).Sum();
+
+    println!("Words: {}", words.Len());
+    println!("Sentences: {sentences}");
+    println!(
+        "Average word length: {:.2}",
+        letters as f64 / words.Len() as f64
+    );
+
+    if let Some(longest) = words.Iter().MaxByKey((w) => w.Len()) {
+        println!("Longest word: {longest}");
+    }
+
+    let mut counts = CountWords(in words);
+    counts.SortBy((a, b) => b.Count.Cmp(in a.Count).ThenWith(() => a.Word.Cmp(in b.Word)));
+
+    println!("\nMost common words:");
+    for (rank, entry) in counts.Iter().Take(5).Enumerate() {
+        println!("{}. {:<8} {}", rank + 1, entry.Word, "#".Repeat(entry.Count));
+    }
+
+    let once: Vec<in str> = counts
+        .Iter()
+        .Filter((entry) => entry.Count == 1)
+        .Map((entry) => entry.Word.AsStr())
+        .Collect();
+    println!("\nUsed only once: {}", once.Join(", "));
+}

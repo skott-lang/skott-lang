@@ -1,0 +1,86 @@
+#![dialect(Rust)]
+
+using std::f64::consts::PI;
+
+trait Shape {
+    fn Name(): in str;
+    fn Area(): f64;
+    fn Perimeter(): f64;
+
+    fn Describe(): String {
+        format!("{:<10} area {:>7.2}  perimeter {:>6.2}", this.Name(), this.Area(), this.Perimeter())
+    }
+}
+
+record Circle {
+    Radius: f64,
+}
+
+record Rectangle {
+    Width: f64,
+    Height: f64,
+}
+
+record Triangle(f64, f64, f64);
+
+impl Shape for Circle {
+    fn Name(): in str {
+        "circle"
+    }
+    fn Area(): f64 {
+        PI * this.Radius.Powi(2)
+    }
+    fn Perimeter(): f64 {
+        2.0 * PI * this.Radius
+    }
+}
+
+impl Shape for Rectangle {
+    fn Name(): in str {
+        if this.Width == this.Height {
+            "square"
+        } else {
+            "rectangle"
+        }
+    }
+    fn Area(): f64 {
+        this.Width * this.Height
+    }
+    fn Perimeter(): f64 {
+        2.0 * (this.Width + this.Height)
+    }
+}
+
+impl Shape for Triangle {
+    fn Name(): in str {
+        "triangle"
+    }
+    fn Area(): f64 {
+        let Triangle(a, b, c) = this;
+        let s = this.Perimeter() / 2.0;
+        (s * (s - a) * (s - b) * (s - c)).Sqrt()
+    }
+    fn Perimeter(): f64 {
+        this.0 + this.1 + this.2
+    }
+}
+
+fn main() {
+    let mut shapes: Vec<Box<dyn Shape>> = vec![
+        Box::New(Circle { Radius: 2.5 }),
+        Box::New(Rectangle { Width: 3.0, Height: 7.5 }),
+        Box::New(Triangle(5.0, 5.0, 6.0)),
+        Box::New(Rectangle { Width: 2.0, Height: 2.0 }),
+    ];
+
+    shapes.SortBy((a, b) => a.Area().PartialCmp(in b.Area()).Unwrap());
+    for shape in in shapes {
+        println!("{}", shape.Describe());
+    }
+
+    let total: f64 = shapes.Iter().Map((s) => s.Area()).Sum();
+    println!("Total area: {total:.3}");
+    if let Some(largest) = shapes.Last() {
+        println!("The {} covers {:.1}% of it", largest.Name(), largest.Area() / total * 100.0);
+    }
+}

@@ -1,0 +1,160 @@
+#!/bin/bash
+# r38 corpus gate (E01-S05): transpile -> token-equal -> `rattle build
+# --unproved` -> prove for every program in corpus/programs/dev/ (10) or
+# corpus/programs/held-out/ (16), on r38 AS the unprivileged `skott` user
+# (never root). Method matches the S3 Linux check: each transpiled .rt
+# replaces src/main.rt in a copy of tests/first_programs/<name> under
+# tests/skott_s3/ of a skott-owned copy of the pinned compiler tree, built
+# with bazel --output_user_root under /data/skott-run. The build step uses
+# an extra `<name>_unproved` rattle_binary(proved=False) target declared in
+# the copied BUILD file (the `rattle build --unproved` step); the prove
+# step builds the program's own proved target (verdict). Token-equal is
+# reported but does not gate pass: pass = transpile + build + prove.
+#
+# Usage: scripts/r38-gate.sh corpus-dev|corpus-heldout
+# Env: SKOTT_R38_HOST (default 192.168.1.40), SKOTT_GATE_ONLY=<name> to run
+# a single program (smoke/debug).
+#
+# This is a manual maintainer gate: it is NOT registered as a self-hosted
+# runner, and it refuses to run in CI on a fork pull request (exit 2).
+set -uo pipefail
+
+SET="${1:-}"
+case "$SET" in
+  corpus-dev) DIR=dev; BAR=8 ;;
+  corpus-heldout) DIR=held-out; BAR=13 ;;
+  *) echo "usage: $0 corpus-dev|corpus-heldout" >&2; exit 2 ;;
+esac
+
+# Fork-PR guard: never run on CI for a fork PR.
+if [ "${CI:-}" = "true" ] && [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
+  HEAD_REPO=""
+  if [ -n "${GITHUB_EVENT_PATH:-}" ] && [ -f "$GITHUB_EVENT_PATH" ] && command -v python3 >/dev/null; then
+    HEAD_REPO="$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("pull_request",{}).get("head",{}).get("repo",{}).get("full_name",""))' "$GITHUB_EVENT_PATH" 2>/dev/null || true)"
+  fi
+  if [ -z "$HEAD_REPO" ] || [ "$HEAD_REPO" != "${GITHUB_REPOSITORY:-}" ]; then
+    echo "r38-gate: refusing to run in CI on a fork pull request (exit 2)" >&2
+    exit 2
+  fi
+fi
+
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+HOST="${SKOTT_R38_HOST:-192.168.1.40}"
+SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR skott@$HOST"
+GATE_DIR="/data/skott-run/skott-gate"
+
+echo "=== r38 gate $SET (host $HOST, user skott) ==="
+$SSH id || { echo "r38-gate: ssh skott@$HOST failed" >&2; exit 3; }
+
+echo "--- rsync corpus to r38 (as skott)"
+$SSH "mkdir -p $GATE_DIR/corpus-sync" || { echo "r38-gate: cannot create remote gate dir" >&2; exit 3; }
+rsync -a --delete --exclude out/ \
+  "$ROOT/corpus/tools" "$ROOT/corpus/programs" "$ROOT/corpus/originals.lock" \
+  "skott@$HOST:$GATE_DIR/corpus-sync/" || { echo "r38-gate: rsync failed" >&2; exit 3; }
+
+# Remote runner. Args: SET_DIR BAR GATE_ONLY
+$SSH bash -s -- "$DIR" "$BAR" "${SKOTT_GATE_ONLY:-}" <<'REMOTE'
+set -uo pipefail
+DIR="$1"; BAR="$2"; ONLY="${3:-}"
+GATE=/data/skott-run/skott-gate
+WORK="$GATE/work"; SRC="$WORK/src"
+export HOME="$GATE/home"; mkdir -p "$HOME" "$WORK/out"
+PINNED=/data/skott/src/rattle
+BAZEL=/data/skott/toolchain/bin/bazel
+REV="$(grep -E '^[[:space:]]*rev[[:space:]]*=' "$GATE/corpus-sync/originals.lock" >/dev/null 2>&1; head -1 "$GATE/corpus-sync/originals.lock" | sed -n 's/.*rev \([0-9a-f]*\).*/\1/p')"
+echo "host=$(hostname) user=$(id -un) rev=${REV:-(from lock header)}"
+
+# --- skott-owned copy of the pinned tree (first build measured below) ---
+# Copy the whole checkout root (rattle/ symlinks to sibling antt/ and
+# x86-model/), excluding .git and rattle/build/* except the rattle binary.
+PINNED_ROOT="$(dirname "$PINNED")"
+if [ ! -x "$SRC/rattle/build/rattle" ]; then
+  echo "--- preparing skott-owned pinned-tree copy (first time)"
+  mkdir -p "$SRC/rattle/build"
+  rsync -a --exclude='.git/' --exclude='/rattle/build/' --exclude='bazel-*' "$PINNED_ROOT/" "$SRC/" || exit 3
+  cp "$PINNED/build/rattle" "$SRC/rattle/build/rattle"
+fi
+cd "$SRC/rattle" || exit 3
+
+# --- verify originals in the pinned copy against corpus/originals.lock ---
+verify_failed=0
+while IFS="$(printf '\t')" read -r want path; do
+  case "$want" in ''|'#'*) continue;; esac
+  rel="${path#rattle/}"  # lock paths are repo-relative; cwd is the rattle/ workspace
+  got="$(sha256sum "$rel" 2>/dev/null | cut -d' ' -f1)"
+  if [ "$got" != "$want" ]; then echo "ORIGINAL MISMATCH $path"; verify_failed=1; fi
+done < "$GATE/corpus-sync/originals.lock"
+[ "$verify_failed" = 0 ] || { echo "r38-gate(remote): originals do not match lock; aborting" >&2; exit 3; }
+echo "originals verified against lock OK"
+
+# --- token-equal helper (spike equivalence rule, corpus/tools lexer) ---
+cat > "$GATE/token-equal.mjs" <<'EOF'
+import { readFileSync } from "node:fs";
+import { tokensEqual } from "/data/skott-run/skott-gate/corpus-sync/tools/src/lexer.ts";
+const [a, b] = process.argv.slice(2);
+const r = tokensEqual(readFileSync(a, "utf8"), readFileSync(b, "utf8"));
+console.log(r.equal ? "EQUAL" : `DIFF ${r.detail}`);
+process.exit(r.equal ? 0 : 1);
+EOF
+
+BZ="nice -n 15 taskset -c 0-23 $BAZEL --output_user_root=$GATE/bazel-root"
+first_build_done=0
+pass=0; total=0
+for skott in "$GATE/corpus-sync/programs/$DIR"/*.skott; do
+  name="$(basename "$skott" .skott)"
+  [ -n "$ONLY" ] && [ "$name" != "$ONLY" ] && continue
+  total=$((total+1))
+  step=""; err=""; tok="n/a"; bld="-"; prv="-"
+  out="$WORK/out/$name.rt"; log="$WORK/out/$name.log"; : > "$log"
+
+  if ! node "$GATE/corpus-sync/tools/src/cli.ts" "$skott" -o "$out" --map "$WORK/out/$name.map.json" 2>>"$log"; then
+    step="transpile"; err="$(grep -m1 . "$log" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+  else
+    if node "$GATE/token-equal.mjs" "$out" "tests/first_programs/$name/src/main.rt" >"$WORK/out/$name.tok" 2>>"$log"; then
+      tok="equal"
+    else
+      tok="diff: $(head -1 "$WORK/out/$name.tok" | cut -c1-120)"
+    fi
+    rm -rf "tests/skott_s3/$name"; mkdir -p "tests/skott_s3/$name/src"
+    cp "tests/first_programs/$name/BUILD.bazel" "tests/first_programs/$name/expected.txt" "tests/skott_s3/$name/"
+    cp "$out" "tests/skott_s3/$name/src/main.rt"
+    cat >> "tests/skott_s3/$name/BUILD.bazel" <<EOF
+
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "${name}_unproved",
+    proved = False,
+    deps = ["//library/std"],
+)
+EOF
+    blog="$WORK/out/$name.build.log"; plog="$WORK/out/$name.prove.log"
+    t0=$(date +%s)
+    if $BZ build "//tests/skott_s3/$name:${name}_unproved" >"$blog" 2>&1; then
+      bld="pass"
+      if [ "$first_build_done" = 0 ]; then echo "FIRST_BUILD_SECONDS=$(( $(date +%s) - t0 + 0 )) (cold output_user_root, first program build step)"; first_build_done=1; fi
+      if $BZ build "//tests/skott_s3/$name:$name" >"$plog" 2>&1; then
+        prv="pass"
+      else
+        prv="fail"; step="prove"
+        err="$(grep -m1 -E 'ERROR:|error:' "$plog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+      fi
+    else
+      bld="fail"; step="build"
+      if [ "$first_build_done" = 0 ]; then echo "FIRST_BUILD_SECONDS=$(( $(date +%s) - t0 + 0 )) (cold output_user_root, first program build step)"; first_build_done=1; fi
+      err="$(grep -m1 -E 'ERROR:|error:' "$blog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+    fi
+  fi
+  if [ -z "$step" ] && [ "$bld" = "pass" ] && [ "$prv" = "pass" ]; then
+    pass=$((pass+1)); status="PASS"
+  else
+    status="FAIL"; [ -z "$step" ] && step="build"
+  fi
+  printf 'RESULT\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$status" "$step" "$tok" "$bld" "$prv" "$err"
+done
+echo "SUMMARY pass=$pass total=$total bar=$BAR"
+if [ "$pass" -ge "$BAR" ]; then echo "GATE PASS"; exit 0; else echo "GATE FAIL"; exit 1; fi
+REMOTE
+rc=$?
+echo "=== r38 gate $SET done rc=$rc ==="
+exit $rc

@@ -1,0 +1,95 @@
+#![dialect(Rust)]
+
+using std::cmp::Ordering;
+
+record Node<T> {
+    Value: T,
+    Left: Option<Box<Node<T>>>,
+    Right: Option<Box<Node<T>>>,
+}
+
+record Tree<T> {
+    Root: Option<Box<Node<T>>>,
+    Len: usize,
+}
+
+impl<T> Node<T> {
+    fn Height(): usize {
+        let left = this.Left.AsRef().MapOr(0, (n) => n.Height());
+        let right = this.Right.AsRef().MapOr(0, (n) => n.Height());
+        1 + left.Max(right)
+    }
+
+    fn Walk<'a>(in 'a this, out: ref Vec<in 'a T>) {
+        if let Some(left) = in this.Left {
+            left.Walk(out);
+        }
+        out.Push(in this.Value);
+        if let Some(right) = in this.Right {
+            right.Walk(out);
+        }
+    }
+}
+
+impl<T: Ord> Tree<T> {
+    static fn New(): Self {
+        Tree { Root: None, Len: 0 }
+    }
+
+    mut fn Insert(value: T): bool {
+        let mut slot = ref this.Root;
+        while let Some(node) = slot {
+            switch (value.Cmp(in node.Value)) {
+                Ordering::Less => slot = ref node.Left,
+                Ordering::Greater => slot = ref node.Right,
+                Ordering::Equal => return false,
+            }
+        }
+        *slot = Some(Box::New(Node { Value, Left: None, Right: None }));
+        this.Len += 1;
+        true
+    }
+
+    fn Contains(value: in T): bool {
+        let mut current = in this.Root;
+        while let Some(node) = current {
+            current = switch (value.Cmp(in node.Value)) {
+                Ordering::Less => in node.Left,
+                Ordering::Greater => in node.Right,
+                Ordering::Equal => return true,
+            };
+        }
+        false
+    }
+
+    fn Height(): usize {
+        this.Root.AsRef().MapOr(0, (n) => n.Height())
+    }
+
+    fn Sorted(): Vec<in T> {
+        let mut out = Vec::WithCapacity(this.Len);
+        if let Some(root) = in this.Root {
+            root.Walk(ref out);
+        }
+        out
+    }
+}
+
+fn main() {
+    let mut numbers = Tree::New();
+    for n in [41, 17, 68, 5, 23, 17, 90, 54, 29] {
+        if !numbers.Insert(n) {
+            println!("{n} is already in the tree");
+        }
+    }
+    assert_eq!(numbers.len, 8);
+    println!("{:?} (height {})", numbers.Sorted(), numbers.Height());
+    println!("has 23: {}, has 24: {}", numbers.Contains(in 23), numbers.Contains(in 24));
+
+    let mut birds = Tree::New();
+    for bird in "wren heron swift avocet kite".Split(' ') {
+        birds.Insert(String::From(bird));
+    }
+    println!("{:?} (height {})", birds.Sorted(), birds.Height());
+    println!("first: {:?}", birds.Sorted().First());
+}

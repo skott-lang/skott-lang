@@ -1,0 +1,8 @@
+{
+  "name": "skott-corpus-tools",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "SKOTT_ORIGINALS_DIR=${SKOTT_ORIGINALS_DIR:-$HOME/.cache/skott/originals/3237c1496bb7566637d2bacf51c67d8c984d4e56} node --test test/golden.test.ts"
+  }
+}

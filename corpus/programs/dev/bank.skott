@@ -1,0 +1,86 @@
+#![dialect(Rust)]
+
+using std::fmt;
+
+#[derive(Debug)]
+enum BankError {
+    NoSuchAccount(u32),
+    InsufficientFunds { Needed: u64, Available: u64 },
+}
+
+impl fmt::Display for BankError {
+    fn Fmt(f: ref fmt::Formatter<'_>): fmt::Result {
+        switch (this) {
+            BankError::NoSuchAccount(id) => write!(f, "no account with id {id}"),
+            BankError::InsufficientFunds { Needed, Available } => {
+                write!(f, "needed {} but had {}", Dollars(*Needed), Dollars(*Available))
+            }
+        }
+    }
+}
+
+impl std::error::Error for BankError {}
+
+record Account {
+    Id: u32,
+    Owner: String,
+    Cents: u64,
+}
+
+#[derive(Default)]
+record Bank {
+    Accounts: Vec<Account>,
+}
+
+fn Dollars(cents: u64): String {
+    format!("{}.{:02}", cents / 100, cents % 100)
+}
+
+impl Bank {
+    mut fn Open(owner: in str, cents: u64): u32 {
+        let id = this.Accounts.Len() as u32 + 1;
+        this.Accounts.Push(Account { Id, Owner: owner.ToString(), Cents });
+        id
+    }
+
+    mut fn AccountMut(id: u32): Result<ref Account, BankError> {
+        this.Accounts
+            .IterMut()
+            .Find((a) => a.Id == id)
+            .OkOr(BankError::NoSuchAccount(id))
+    }
+
+    mut fn Transfer(from: u32, to: u32, cents: u64): Result<(), BankError> {
+        // Make sure the destination exists before taking any money out.
+        this.AccountMut(to)?;
+        let source = this.AccountMut(from)?;
+        if source.Cents < cents {
+            return Err(BankError::InsufficientFunds { Needed: cents, Available: source.Cents });
+        }
+        source.Cents -= cents;
+        this.AccountMut(to)?.Cents += cents;
+        Ok(())
+    }
+}
+
+fn main(): Result<(), Box<dyn std::error::Error>> {
+    let mut bank = Bank::Default();
+    let ines = bank.Open("Ines", 12_050);
+    let tomas = bank.Open("Tomas", 3_000);
+
+    bank.Transfer(ines, tomas, 2_525)?;
+
+    for (from, to, cents) in [(tomas, ines, 90_000), (ines, 7, 100), (tomas, ines, 5)] {
+        switch (bank.Transfer(from, to, cents)) {
+            Ok(()) => println!("moved {} from #{from} to #{to}", Dollars(cents)),
+            Err(e) => println!("transfer failed: {e}"),
+        }
+    }
+
+    for account in in bank.Accounts {
+        println!("#{} {:<8} {:>8}", account.Id, account.Owner, Dollars(account.Cents));
+    }
+    let total: u64 = bank.Accounts.Iter().Map((a) => a.Cents).Sum();
+    println!("total: {}", Dollars(total));
+    Ok(())
+}

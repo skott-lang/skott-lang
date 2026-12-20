@@ -1,0 +1,85 @@
+#![dialect(Rust)]
+
+record RingBuffer<T> {
+    Items: Vec<T>,
+    Capacity: usize,
+    Oldest: usize,
+}
+
+impl<T> RingBuffer<T> {
+    static fn New(capacity: usize): Self {
+        RingBuffer {
+            Items: Vec::WithCapacity(capacity),
+            Capacity,
+            Oldest: 0,
+        }
+    }
+
+    /// Adds an item and returns the one it pushed out, if any.
+    mut fn Push(item: T): Option<T> {
+        if this.Items.Len() < this.Capacity {
+            this.Items.Push(item);
+            return None;
+        }
+        let evicted = std::mem::Replace(ref this.Items[this.Oldest], item);
+        this.Oldest = (this.Oldest + 1) % this.Capacity;
+        Some(evicted)
+    }
+
+    fn Newest(): Option<in T> {
+        if this.Items.IsEmpty() {
+            return None;
+        }
+        let len = this.Items.Len();
+        this.Items.Get((this.Oldest + len - 1) % len)
+    }
+}
+
+trait Measure {
+    fn Amount(): u32;
+}
+
+impl<T: Measure> RingBuffer<T> {
+    fn Average(): f64 {
+        let total: u32 = this.Items.Iter().Map((item) => item.Amount()).Sum();
+        f64::From(total) / this.Items.Len() as f64
+    }
+
+    fn Peak(): Option<in T> {
+        this.Items.Iter().MaxByKey((item) => item.Amount())
+    }
+}
+
+#[derive(Debug)]
+record Reading {
+    Day: in 'static str,
+    Liters: u32,
+}
+
+impl Measure for Reading {
+    fn Amount(): u32 {
+        this.Liters
+    }
+}
+
+fn main() {
+    let days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+    let usage = [120, 135, 135, 160, 182, 240, 175];
+    let mut recent: RingBuffer<Reading> = RingBuffer::New(3);
+
+    for (day, liters) in days.IntoIter().Zip(usage) {
+        let change = switch (recent.Newest()) {
+            Some(previous) => liters - previous.Liters,
+            None => 0,
+        };
+        let bar = "#".Repeat((liters / 20) as usize);
+        println!("{day}: {liters:4} L (+{change}) {bar}");
+
+        if let Some(old) = recent.Push(Reading { Day, Liters }) {
+            println!("  dropped {old:?}");
+        }
+        let peak = recent.Peak().Expect("a reading was just added");
+        println!("  average {:.1} L, peak on {}", recent.Average(), peak.Day);
+    }
+    println!("Week complete");
+}

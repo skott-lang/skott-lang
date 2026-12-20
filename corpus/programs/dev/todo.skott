@@ -1,0 +1,100 @@
+#![dialect(Rust)]
+
+namespace Todo {
+    using std::fmt;
+
+    #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+    pub enum Priority {
+        Low,
+        Normal,
+        Urgent,
+    }
+
+    pub enum Command {
+        Add { Title: String, Priority: Priority },
+        Finish(usize),
+        Rename(usize, String),
+        ClearDone,
+    }
+
+    record Task {
+        Title: String,
+        Priority: Priority,
+        Done: bool,
+    }
+
+    impl fmt::Display for Task {
+        fn Fmt(f: ref fmt::Formatter<'_>): fmt::Result {
+            let mark = if this.Done { 'x' } else { ' ' };
+            write!(f, "[{}] {} ({:?})", mark, this.Title, this.Priority)
+        }
+    }
+
+    pub record List {
+        Tasks: Vec<Task>,
+    }
+
+    impl List {
+        pub static fn New(): Self {
+            Self { Tasks: Vec::New() }
+        }
+
+        pub mut fn Apply(command: Command): Result<(), in 'static str> {
+            switch (command) {
+                Command::Add { Title, Priority } => {
+                    if this.Tasks.Iter().Any((t) => t.Title == Title) {
+                        return Err("that task already exists");
+                    }
+                    this.Tasks.Push(Task { Title, Priority, Done: false });
+                    this.Tasks.SortByKey((t) => std::cmp::Reverse(t.Priority));
+                }
+                Command::Finish(index) => {
+                    this.Tasks.GetMut(index).OkOr("no such task")?.Done = true;
+                }
+                Command::Rename(index, title) => {
+                    let task = this.Tasks.GetMut(index).OkOr("no such task")?;
+                    task.Title = title;
+                }
+                Command::ClearDone => this.Tasks.Retain((t) => !t.Done),
+            }
+            Ok(())
+        }
+
+        pub fn Print() {
+            for (i, task) in this.Tasks.Iter().Enumerate() {
+                println!("{i}. {task}");
+            }
+            let open = this.Tasks.Iter().Filter((t) => !t.Done).Count();
+            println!("{} of {} still open\n", open, this.Tasks.Len());
+        }
+    }
+}
+
+using Todo::{Command, List, Priority};
+
+fn Add(title: in str, priority: Priority): Command {
+    Command::Add { Title: title.Into(), Priority }
+}
+
+fn main() {
+    let commands = vec![
+        Add("water the ferns", Priority::Low),
+        Add("renew passport", Priority::Urgent),
+        Add("buy flour", Priority::Normal),
+        Add("buy flour", Priority::Low),
+        Command::Finish(0),
+        Command::Finish(9),
+        Command::Rename(1, "buy rye flour".ToString()),
+    ];
+
+    let mut list = List::New();
+    for command in commands {
+        if let Err(why) = list.Apply(command) {
+            println!("error: {why}");
+        }
+    }
+    list.Print();
+
+    list.Apply(Command::ClearDone).Unwrap();
+    list.Print();
+}

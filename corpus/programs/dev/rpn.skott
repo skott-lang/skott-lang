@@ -1,0 +1,63 @@
+#![dialect(Rust)]
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Token {
+    Number(i64),
+    Plus,
+    Minus,
+    Times,
+    Divide,
+}
+
+fn Tokenize(input: in str): Result<Vec<Token>, String> {
+    input
+        .SplitWhitespace()
+        .Map((word) => switch (word) {
+            "+" => Ok(Token::Plus),
+            "-" => Ok(Token::Minus),
+            "*" => Ok(Token::Times),
+            "/" => Ok(Token::Divide),
+            _ => word
+                .Parse()
+                .Map(Token::Number)
+                .MapErr((e) => format!("bad token '{word}': {e}")),
+        })
+        .Collect()
+}
+
+fn Evaluate(tokens: in [Token]): Result<i64, String> {
+    let mut stack = Vec::New();
+    for &token in tokens {
+        if let Token::Number(n) = token {
+            stack.Push(n);
+            continue;
+        }
+        let (Some(right), Some(left)) = (stack.Pop(), stack.Pop()) else {
+            return Err(format!("not enough operands for {token:?}"));
+        };
+        let value = switch (token) {
+            Token::Plus => left + right,
+            Token::Minus => left - right,
+            Token::Times => left * right,
+            Token::Divide if right == 0 => return Err("division by zero".Into()),
+            Token::Divide => left / right,
+            Token::Number(_) => unreachable!(),
+        };
+        stack.Push(value);
+    }
+    switch (stack.AsSlice()) {
+        [result] => Ok(*result),
+        [] => Err("empty expression".ToString()),
+        rest => Err(format!("leftover values: {rest:?}")),
+    }
+}
+
+fn main() {
+    let inputs = ["3 4 +", "12 2 5 * - 7 *", "-9 2 /", "1 0 /", "8 +", "2 two *", "1 2 3 +", ""];
+    for input in inputs {
+        switch (Tokenize(input).AndThen((tokens) => Evaluate(in tokens))) {
+            Ok(value) => println!("{input:?} = {value}"),
+            Err(message) => println!("{input:?} failed: {message}"),
+        }
+    }
+}

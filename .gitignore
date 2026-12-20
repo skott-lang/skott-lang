@@ -1,5 +1,6 @@
 node_modules/
 .DS_Store
+.internal/brainstorm/spikes/S3-transpiler/out/
 .internal/inbox.md
 .internal/orchestrator-state.md
 .internal/pipeline-log.md
@@ -12,5 +13,10 @@ node_modules/
 .internal/blueprint/concepts/10-app/public/vendor/gaia_sky_map
 .playwright-mcp/
 site/dist/
+# Upstream Rattle originals live only in the sha256-verified cache
+# ~/.cache/skott/originals/<rev>/ (scripts/fetch-originals.sh); a repo-local
+# mirror dir and transpiler test output must never be committed.
+.cache/skott/originals/
+corpus/tools/out/
 packages/*/dist/
 site/.astro/

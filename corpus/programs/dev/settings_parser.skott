@@ -1,0 +1,84 @@
+#![dialect(Rust)]
+
+using std::fmt;
+using std::num::ParseIntError;
+
+#[derive(Debug, Default)]
+record Settings {
+    Title: String,
+    FontSize: u32,
+    DarkMode: bool,
+    Plugins: Vec<String>,
+}
+
+#[derive(Debug)]
+enum SettingsError {
+    MissingEquals(usize),
+    UnknownKey(String),
+    BadNumber(ParseIntError),
+}
+
+impl fmt::Display for SettingsError {
+    fn Fmt(f: ref fmt::Formatter<'_>): fmt::Result {
+        switch (this) {
+            SettingsError::MissingEquals(line) => write!(f, "line {line} has no '='"),
+            SettingsError::UnknownKey(key) => write!(f, "unknown key '{key}'"),
+            SettingsError::BadNumber(err) => write!(f, "bad number: {err}"),
+        }
+    }
+}
+
+impl From<ParseIntError> for SettingsError {
+    static fn From(err: ParseIntError): Self {
+        SettingsError::BadNumber(err)
+    }
+}
+
+fn ParseSettings(text: in str): Result<Settings, SettingsError> {
+    let mut settings = Settings::Default();
+
+    for (index, line) in text.Lines().Enumerate() {
+        let line = line.Trim();
+        if line.IsEmpty() || line.StartsWith('#') {
+            continue;
+        }
+
+        let Some((key, value)) = line.SplitOnce('=') else {
+            return Err(SettingsError::MissingEquals(index + 1));
+        };
+        let value = value.Trim();
+
+        switch (key.Trim()) {
+            "title" => settings.Title = value.ToString(),
+            "font_size" => settings.FontSize = value.Parse()?,
+            "dark_mode" => settings.DarkMode = value == "yes" || value == "true",
+            "plugins" => {
+                settings.Plugins = value.Split(',').Map((p) => p.Trim().ToString()).Collect();
+            }
+            other => return Err(SettingsError::UnknownKey(other.ToString())),
+        }
+    }
+
+    Ok(settings)
+}
+
+fn main() {
+    let samples = [
+        "# editor\ntitle = My Notes\nfont_size = 14\n\ndark_mode = yes\nplugins = spell, outline",
+        "title = Scratch\nfont_size = large",
+        "title = Draft\ndark_mode",
+        "volume = 11",
+    ];
+
+    for (i, sample) in samples.Iter().Enumerate() {
+        println!("Sample {}:", i + 1);
+        switch (ParseSettings(sample)) {
+            Ok(settings) => {
+                let theme = if settings.DarkMode { "dark" } else { "light" };
+                println!("  {} at {}pt, {theme} theme", settings.Title, settings.FontSize);
+                println!("  plugins: {:?}", settings.Plugins);
+            }
+            Err(err) => println!("  error: {err}"),
+        }
+    }
+}
