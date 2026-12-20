@@ -1,2 +1,5 @@
 node_modules/
 .DS_Store
+.internal/inbox.md
+.internal/orchestrator-state.md
+.internal/pipeline-log.md
