@@ -1,11 +1,13 @@
 ---
-/** Compact MCP tool rows (P1). tools: {name, purpose}. */
+/** Compact MCP tool rows (P1). tools: {name, purpose}.
+ * Name column = width of the longest tool name (mono ch, +1ch slack) so a long name never overlaps the purpose text; stacked name-over-purpose below sm (MAIN-authorized builder amendment, E06 route-spec). */
 interface Props { tools: { name: string; purpose: string }[] }
 const { tools } = Astro.props;
+const nameCol = `${Math.max(0, ...tools.map((t) => t.name.length)) + 1}ch`;
 ---
 <ul class="flex flex-col gap-2">
   {tools.map((t) => (
-    <li class="grid gap-0.5 rounded-sm border border-line bg-fill-rest px-4 py-3 shadow-none-edge sm:grid-cols-[8.5rem_minmax(0,1fr)] sm:items-baseline sm:gap-4">
+    <li style={`--toolname:${nameCol}`} class="grid gap-0.5 rounded-sm border border-line bg-fill-rest px-4 py-3 shadow-none-edge sm:grid-cols-[var(--toolname)_minmax(0,1fr)] sm:items-baseline sm:gap-4">
       <code class="shrink-0 whitespace-nowrap font-mono text-small text-ink-100">{t.name}</code>
       <span class="min-w-0 font-sans text-small text-ink-200">{t.purpose}</span>
     </li>

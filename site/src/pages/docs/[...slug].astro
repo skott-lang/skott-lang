@@ -69,6 +69,7 @@ const grammarRows = getGrammarRows();
           <div class="mt-4"><ProofList statements={block.statements} /></div>
         ) : block.type === 'grammarTable' ? (
           <StaticTable
+            tightLast
             label="Grammar coverage"
             heads={['Construct', 'Skott form', 'Status', 'Notes']}
             rows={grammarRows.map((r) => ({ cells: [{ text: r.construct }, { text: r.form }, { status: r.status }, { text: r.notes }] }))}

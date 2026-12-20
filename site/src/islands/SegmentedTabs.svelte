@@ -37,12 +37,12 @@
     document.getElementById(`seg-${label ?? 'x'}-${next}`)?.focus();
   }
   const itemCore =
-    'inline-flex h-11 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-xs px-4 font-sans text-small font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:border disabled:border-dashed disabled:border-line disabled:bg-fill-rest disabled:text-ink-disabled focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus';
+    'inline-flex h-11 flex-none shrink-0 items-center justify-center whitespace-nowrap rounded-xs px-4 font-sans text-small font-semibold transition-colors duration-150 disabled:cursor-not-allowed disabled:border disabled:border-dashed disabled:border-line disabled:bg-fill-rest disabled:text-ink-disabled focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus';
   const restCls = 'text-ink-100 hover:bg-fill-ghost active:bg-fill-active';
   const selCls = 'bg-bright text-bright-foreground hover:bg-bright-hover active:bg-bright-active';
 </script>
 
-<div class="inline-flex h-13 w-full items-center gap-1 rounded-sm border border-line bg-fill-rest p-1 sm:w-auto" role={mode === 'tabs' ? 'tablist' : 'group'} aria-label={label}>
+<div class="inline-flex h-13 w-full max-w-full items-center gap-1 overflow-x-auto overflow-y-hidden rounded-sm border border-line bg-fill-rest p-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden sm:w-auto" role={mode === 'tabs' ? 'tablist' : 'group'} aria-label={label}>
   {#each items as item, i (item.label)}
     {#if mode === 'tabs'}
       <button type="button" id={`seg-${label ?? 'x'}-${i}`} role="tab" aria-selected={sel === i} aria-controls={`seg-panel-${label ?? 'x'}-${i}`} tabindex={sel === i ? 0 : -1} disabled={item.disabled} data-selected={sel === i || undefined} class={`${itemCore} ${sel === i ? selCls : restCls}`} onclick={() => pick(i)} onkeydown={(e) => onKey(e, i)}>{item.label}</button>

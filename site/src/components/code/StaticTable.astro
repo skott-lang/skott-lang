@@ -1,31 +1,39 @@
 ---
 import StatusLabel from '../ui/StatusLabel.astro';
-/** Accessible data table in a labelled scroll frame. rows cells: {text} or {status: variant}. numericCol: index rendered right-aligned tabular. compact: min-w 24rem (fits narrower panels without sideways scroll at desktop). */
+/** Accessible data table in a labelled scroll frame. rows cells: {text} or {status: variant}. numericCol: index rendered right-aligned tabular. compact: min-w 24rem (fits narrower panels without sideways scroll at desktop).
+ * Column sizing (MAIN-authorized builder amendment, E06 route-spec): every column except the last is content-sized (col w-px + whitespace-nowrap) so wrapping never happens there; the last column is the one flexible column taking the spare width (unless it is a status/numeric column, or the caller passes tightLast, then it too is content-sized and the table scrolls inside its frame when the content is wider than the frame). Rows and the sticky first cell share ONE fill (bg-void-2, the panel tier) at rest, under hover and under horizontal scroll — no two-background rows. */
 interface Props {
   heads: string[];
   rows: { cells: ({ text: string } | { status: 'proved' | 'lowered' | 'stable' | 'pending' | 'experimental' | 'passthrough' | 'failed' | 'rejected' | 'capped' })[] }[];
   label: string;
   numericCol?: number;
+  tightLast?: boolean;
   compact?: boolean;
   class?: string;
 }
-const { heads, rows, label, numericCol, compact = false, class: cls = '' } = Astro.props;
+const { heads, rows, label, numericCol, tightLast = false, compact = false, class: cls = '' } = Astro.props;
+const isStatusCol = heads.map((_, i) => rows.some((r) => 'status' in (r.cells[i] ?? {})));
+const isTightCol = heads.map((_, i) => i === heads.length - 1 ? (tightLast || i === numericCol || isStatusCol[i]) : true);
+const stickyCls = 'max-sm:sticky max-sm:left-0 max-sm:z-docked max-sm:border-r max-sm:border-line max-sm:bg-void-2';
 ---
 <div class={`overflow-x-auto rounded-sm border border-line focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${cls}`} tabindex="0" role="region" aria-label={label}>
   <table class={`w-full ${compact ? 'min-w-[24rem]' : 'min-w-[32rem]'} border-collapse font-sans text-small`}>
+    <colgroup>
+      {heads.map((_, i) => <col class={isTightCol[i] ? 'w-px' : undefined} />)}
+    </colgroup>
     <thead>
-      <tr>
+      <tr class="bg-void-2">
         {heads.map((h, i) => (
-          <th scope="col" class={`h-11 whitespace-nowrap px-4 text-caption font-medium uppercase tracking-[.08em] text-ink-300 ${i === numericCol ? 'text-right' : 'text-left'} max-sm:sticky max-sm:left-0 max-sm:z-docked max-sm:border-r max-sm:border-line max-sm:bg-void-3 ${i === 0 ? 'max-sm:sticky max-sm:left-0' : ''}`}>{h}</th>
+          <th scope="col" class={`h-11 whitespace-nowrap px-4 text-caption font-medium uppercase tracking-[.08em] text-ink-300 ${i === numericCol ? 'text-right' : 'text-left'} ${i === 0 ? stickyCls : ''}`}>{h}</th>
         ))}
       </tr>
     </thead>
     <tbody>
       {rows.map((row) => (
-        <tr>
+        <tr class="bg-void-2">
           {row.cells.map((cell, i) => (
-            <td class={`border-t border-line px-4 py-3 align-top text-ink-200 ${i === numericCol ? 'whitespace-nowrap text-right tabular-nums' : ''} ${i === 0 ? 'max-sm:sticky max-sm:left-0 max-sm:z-docked max-sm:border-r max-sm:border-line max-sm:bg-void-3' : ''}`}>
-              {'status' in cell ? <StatusLabel variant={cell.status} /> : <span class={i === numericCol ? 'whitespace-nowrap' : ''}>{cell.text}</span>}
+            <td class={`border-t border-line px-4 py-3 align-top text-ink-200 ${isTightCol[i] ? 'whitespace-nowrap' : ''} ${i === numericCol ? 'text-right tabular-nums' : ''} ${i === 0 ? stickyCls : ''}`}>
+              {'status' in cell ? <StatusLabel variant={cell.status} /> : <span class={isTightCol[i] ? 'whitespace-nowrap' : ''}>{cell.text}</span>}
             </td>
           ))}
         </tr>
