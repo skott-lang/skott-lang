@@ -48,6 +48,18 @@ else
   echo "skip tamper leg (no populated cache at $SRC)"
 fi
 
+# 6. Headline pass definition (E01-S05 round 2): pass = all four steps,
+#    failures reported by first failing step, rattle_accepted secondary.
+#    These fail if the token-equal-gating branch is reverted.
+grep -q 'SUMMARY pass=$pass rattle_accepted=$accepted' "$ROOT/scripts/r38-gate.sh"
+check "SUMMARY prints headline pass + rattle_accepted" 0 $?
+grep -q 'step="token-equal"' "$ROOT/scripts/r38-gate.sh"
+check "first-failing-step includes token-equal" 0 $?
+grep -q 'does not gate pass' "$ROOT/scripts/r38-gate.sh"
+check "old non-gating token-equal definition gone" 1 $?
+grep -q 'Headline pass = all four steps' "$ROOT/docs/gates/M0-spk3.md"
+check "gate doc headline=all four steps" 0 $?
+
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
 exit "$fails"
