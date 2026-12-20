@@ -1,0 +1,151 @@
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { test } from "node:test";
+import { DiagnosticSchema } from "../../protocol/src/index.ts";
+import { parseDiagnostics, COLUMN_UNIT } from "../src/index.ts";
+
+const REV = "3237c1496bb7566637d2bacf51c67d8c984d4e56";
+const ROOT = join(import.meta.dirname, "../../..");
+
+interface Expected {
+  code: string;
+  file: string;
+  line: number | null;
+  column: number | null;
+  columnUnit: string;
+}
+
+function loadCorpus(set: string): { name: string; text: string; expected: Expected }[] {
+  const dir = join(ROOT, "corpus", set);
+  return readdirSync(dir, { withFileTypes: true })
+    .filter((e) => e.isDirectory())
+    .sort((a, b) => a.name.localeCompare(b.name))
+    .map((e) => ({
+      name: e.name,
+      text: readFileSync(join(dir, e.name, "compiler.txt"), "utf8"),
+      expected: JSON.parse(readFileSync(join(dir, e.name, "expected.json"), "utf8")) as Expected,
+    }));
+}
+
+/** Correct = classified with the expected code, .rt file, and (when the
+ * compiler reported one) line. Spanless link-step errors have line=null in
+ * expected.json (taxonomy convention: parser anchors at src/main.rt:1:1). */
+function isCorrect(text: string, expected: Expected): boolean {
+  const diags = parseDiagnostics(REV, text);
+  return diags.some(
+    (d) =>
+      d.code === expected.code &&
+      d.file === expected.file &&
+      (expected.line === null || d.span.startLine === expected.line),
+  );
+}
+
+function report(set: string, label: string): { n: number; total: number; goalN: number; goalTotal: number } {
+  const cases = loadCorpus(set);
+  let n = 0;
+  let goalN = 0;
+  let goalTotal = 0;
+  for (const c of cases) {
+    if (isCorrect(c.text, c.expected)) n++;
+    if (c.expected.code === "RATTLE-PROOF-OBLIGATION") {
+      goalTotal++;
+      const diags = parseDiagnostics(REV, c.text);
+      if (diags.some((d) => d.code === "RATTLE-PROOF-OBLIGATION" && d.goal?.text)) goalN++;
+    }
+  }
+  console.log(`${label} rate: ${n}/${cases.length} = ${((n / Math.max(1, cases.length)) * 100).toFixed(1)}%`);
+  return { n, total: cases.length, goalN, goalTotal };
+}
+
+test("dev corpus: >=90% classified with right .rt file and line (AC2)", () => {
+  const dev = report("failing", "dev");
+  assert.ok(dev.total >= 30, `dev corpus has ${dev.total} cases, want >=30`);
+  assert.ok(
+    dev.n / dev.total >= 0.9,
+    `dev rate ${dev.n}/${dev.total} below the 90% bar`,
+  );
+});
+
+test("held-out corpus: rate reported separately, never merged (AC9)", () => {
+  const held = report("failing-heldout", "held-out");
+  assert.ok(held.total >= 10, `held-out corpus has ${held.total} cases, want >=10`);
+});
+
+test("proof-failure goals extracted and counted (AC5)", () => {
+  const dev = report("failing", "dev");
+  const held = report("failing-heldout", "held-out");
+  const goalN = dev.goalN + held.goalN;
+  const goalTotal = dev.goalTotal + held.goalTotal;
+  console.log(`goal extracted: ${goalN}/${goalTotal}`);
+  assert.ok(goalTotal >= 5, `want >=5 proof cases, got ${goalTotal}`);
+  assert.equal(goalN, goalTotal, "every proof-failure case should yield goal.text");
+});
+
+test("unknown text -> RATTLE-UNCLASSIFIED with raw = verbatim input (AC3)", () => {
+  const text = "some totally unknown compiler prose\nsecond line of it\n";
+  const diags = parseDiagnostics(REV, text);
+  assert.equal(diags.length, 1);
+  assert.equal(diags[0]?.code, "RATTLE-UNCLASSIFIED");
+  assert.equal(diags[0]?.raw, text);
+});
+
+test("unknown rev -> raw pass-through only + warning naming the rev (AC4)", () => {
+  const text =
+    "error: expected `i64`, found `bool`\n  --> tests/skott_s3/rpn/src/main.rt:42:35\n   |\n42 |             Token::Plus => left + true,\n   |                                   ^^^^\nfound 1 error\n";
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(" "));
+  };
+  let diags: ReturnType<typeof parseDiagnostics>;
+  try {
+    diags = parseDiagnostics("0000000000000000000000000000000000000000", text);
+  } finally {
+    console.warn = origWarn;
+  }
+  assert.ok(diags.length >= 1);
+  assert.ok(diags.every((d) => d.code === "RATTLE-UNCLASSIFIED"), "only raw pass-through");
+  assert.equal(diags.map((d) => d.raw).join(""), text, "raw pass-through is verbatim");
+  assert.ok(
+    warnings.some((w) => w.includes("0000000000000000000000000000000000000000")),
+    `warning should name the rev, got: ${warnings.join(" | ")}`,
+  );
+});
+
+test("proof goal text populated from a corpus proof block (AC5)", () => {
+  const cases = loadCorpus("failing");
+  const bank = cases.find((c) => c.name === "bank-proof-open");
+  assert.ok(bank, "bank-proof-open case exists");
+  const diags = parseDiagnostics(REV, bank.text);
+  const proof = diags.find((d) => d.code === "RATTLE-PROOF-OBLIGATION");
+  assert.ok(proof?.goal?.text.includes("goal returns"), `goal text: ${proof?.goal?.text}`);
+});
+
+test("column unit is codepoint and converts to UTF-16 (AC8)", () => {
+  assert.equal(COLUMN_UNIT, "codepoint");
+  // Measured on r38: `true` sits at codepoint col 52 on this line; the same
+  // position is UTF-16 col 53 (astral 𝄞 counts 2) and byte col 57.
+  const line = '            Token::Plus => { let _s = "\u2261\u{1d11e}"; left + true },';
+  const text =
+    "error: expected `i64`, found `bool`\n" +
+    "  --> tests/skott_s3/rpn/src/main.rt:42:52\n" +
+    "   |\n" +
+    `42 | ${line}\n` +
+    "   |                                                       ^^^^\n" +
+    "found 1 error\n";
+  const diags = parseDiagnostics(REV, text);
+  assert.equal(diags[0]?.code, "RATTLE-TYPE-BORROW");
+  assert.equal(diags[0]?.span.startCol, 53);
+});
+
+test("every corpus diagnostic validates against the protocol schema", () => {
+  for (const set of ["failing", "failing-heldout"]) {
+    for (const c of loadCorpus(set)) {
+      for (const d of parseDiagnostics(REV, c.text)) {
+        const r = DiagnosticSchema.safeParse(d);
+        assert.ok(r.success, `${set}/${c.name}: ${JSON.stringify(r.error?.issues)}`);
+      }
+    }
+  }
+});
