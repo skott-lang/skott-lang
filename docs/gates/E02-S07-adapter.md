@@ -185,6 +185,12 @@ compiler tree (custom test runner seam excepted, disclosed).
 (7) child_process census restated to its true scope above and made
 literally true for `packages/`; check-deps now fails non-literal
 dynamic imports. (8) systemd-run hint reworded (absence fails).
+Round 3: the round-2 `alreadyAuthorized` boolean skip is replaced by
+an unforgeable, spec-bound, single-use token minted only by
+`authorize()` (module-private symbol on the returned record);
+forged/absent/reused/mismatched tokens fall through to the full
+authorize path. A src-tree class-guard test bans caller-asserted
+confirmation booleans (`alreadyAuthorized`/`ttyConfirmed`/…) repo-wide.
 
 ## Verification commands
 

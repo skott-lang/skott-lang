@@ -158,6 +158,39 @@ test("check: a refused gate (actor mcp) authorizes BEFORE generating — compile
   assert.ok(existsSync(join(tree, ".skott", "audit.log")), "refusal audited");
 });
 
+test("check: real gate path (no runner seam) consumes the minted token — one audit per spawn (round-3)", async () => {
+  resetUnsafeConfirmationForTests();
+  const tree = mkdtempSync(join(tmpdir(), "skott-check-token-"));
+  const seams: GateSeams = {
+    ...defaultGateSeams(),
+    stdinIsTTY: true,
+    stdoutIsTTY: true,
+    openDevTty: () => true,
+    promptYes: () => "yes\n",
+    getEuid: () => 1001,
+    hostname: () => "testhost",
+    sandboxAvailable: () => false,
+    now: () => new Date().toISOString(),
+    writeStderr: () => {},
+  };
+  // bazelPath=/usr/bin/true: the real runSandboxed spawns it (argv
+  // ignored beyond exit 0), so the token path is exercised end-to-end.
+  const result = await checkSources([{ path: "main.rt", content: "x" }], {
+    rev: REV,
+    compilerTree: tree,
+    bazelPath: "/usr/bin/true",
+    outputUserRoot: join(tree, "bazel-root"),
+    projectRoot: tree,
+    actor: "cli",
+    unsafeNoSandbox: true,
+    seams,
+  });
+  assert.equal(result.accepted, true);
+  assert.ok(existsSync(join(tree, "tests", "skott_e02s07", "main", "src", "main.rt")));
+  const lines = readFileSync(join(tree, ".skott", "audit.log"), "utf8").trim().split("\n").filter(Boolean);
+  assert.equal(lines.length, 2, "preauthorize+token spawn and second spawn = 2 audits, not 3");
+});
+
 function doctorSeams(over: Partial<DoctorSeams> = {}): DoctorSeams {
   return {
     totalMemBytes: () => 64 * 1024 ** 3,

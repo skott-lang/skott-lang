@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
-import { AuditRecordSchema } from "../../protocol/src/index.ts";
+import { AuditRecordSchema, type AuditRecord } from "../../protocol/src/index.ts";
 import {
   SandboxRefusal,
+  authorize,
   defaultGateSeams,
   resetUnsafeConfirmationForTests,
   runSandboxed,
@@ -152,6 +153,90 @@ test("read-only audit dir -> exit 3 and nothing spawns", async () => {
   mkdirSync(join(s.root, ".skott", "audit.log"), { recursive: true });
   await expectRefusal(runSandboxed(s.spec({ unsafeNoSandbox: true }), s.seams), 3, /audit append failed/);
   assert.equal(existsSync(s.marker), false);
+});
+
+test("class guard: no caller-asserted confirmation/skip booleans anywhere in src trees (round-3)", () => {
+  // Defect class: a caller-assertable boolean that skips authorize()
+  // (round-2 ttyConfirmed; round-3 alreadyAuthorized). The guard scans
+  // every packages/*/src tree plus scripts/*.ts — the sink is the
+  // spawn chokepoint, so any future boolean-skip reintroduction fails
+  // here regardless of which package adds it. The only legitimate
+  // skip is the unforgeable token minted by authorize() itself.
+  const repoRoot = join(import.meta.dirname, "../../..");
+  const patterns = [
+    /\b(alreadyAuthorized|ttyConfirmed|skipAuthorize|skipSandbox|bypassGate)\b/,
+    /\bauthori[sz]ation\s*:\s*true\b/,
+  ];
+  const hits: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      if (name === "dist" || name === "node_modules" || name.startsWith(".")) continue;
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) walk(full);
+      else if (name.endsWith(".ts")) {
+        const lines = readFileSync(full, "utf8").split("\n");
+        lines.forEach((line, i) => {
+          if (patterns.some((re) => re.test(line))) hits.push(`${full}:${i + 1}: ${line.trim()}`);
+        });
+      }
+    }
+  };
+  for (const pkg of readdirSync(join(repoRoot, "packages"))) walk(join(repoRoot, "packages", pkg, "src"));
+  walk(join(repoRoot, "scripts"));
+  assert.deepEqual(hits, [], `caller-asserted confirmation class present:\n${hits.join("\n")}`);
+});
+
+test("token: a minted authorization spawns its exact spec once, one audit line (round-3)", async () => {
+  const s = setup();
+  const spec = s.spec({ unsafeNoSandbox: true });
+  const record = authorize(spec, s.seams);
+  const ran = await runSandboxed(spec, s.seams, { authorization: record });
+  assert.equal(ran.exitCode, 0);
+  assert.ok(existsSync(s.marker));
+  assert.equal(s.auditLines().length, 1, "token consumption must not re-audit");
+  // Record still validates against the provisional schema (token is non-enumerable).
+  assert.equal(AuditRecordSchema.parse(JSON.parse(JSON.stringify(record))).decision, "allow-unsafe");
+});
+
+test("token: forged/absent authorization with actor mcp refuses and spawns nothing (round-3 red probe)", async () => {
+  for (const forged of [
+    true as unknown as AuditRecord,
+    { decision: "allow-unsafe", userConfirmed: true } as unknown as AuditRecord,
+    {} as AuditRecord,
+  ]) {
+    const s = setup();
+    await expectRefusal(
+      runSandboxed(s.spec({ unsafeNoSandbox: true, actor: "mcp" }), s.seams, { authorization: forged }),
+      4,
+      /actor/,
+    );
+    assert.equal(existsSync(s.marker), false);
+    assert.equal(s.auditLines().length, 1, "fall-through to authorize() audits the refusal");
+  }
+  const absent = setup();
+  await expectRefusal(runSandboxed(absent.spec({ unsafeNoSandbox: true, actor: "mcp" }), absent.seams), 4, /actor/);
+  assert.equal(existsSync(absent.marker), false);
+});
+
+test("token: spec-bound and single-use — mismatched spec or reuse re-authorizes (round-3)", async () => {
+  const s = setup();
+  const specA = s.spec({ unsafeNoSandbox: true });
+  const record = authorize(specA, s.seams);
+  // Different argv with specA's token: token must not validate; full
+  // authorize() runs (already confirmed this process) -> second audit.
+  const markerB = join(s.root, "spawned-b.txt");
+  const specB = s.spec({ unsafeNoSandbox: true, argv: ["/usr/bin/touch", markerB] });
+  await runSandboxed(specB, s.seams, { authorization: record });
+  assert.ok(existsSync(markerB));
+  assert.equal(s.auditLines().length, 2, "mismatched token falls through to authorize + its audit");
+  // Reuse: consume a fresh token once, then reuse must re-authorize.
+  const s2 = setup();
+  const spec2 = s2.spec({ unsafeNoSandbox: true });
+  const token2 = authorize(spec2, s2.seams);
+  await runSandboxed(spec2, s2.seams, { authorization: token2 });
+  assert.equal(s2.auditLines().length, 1);
+  await runSandboxed(spec2, s2.seams, { authorization: token2 });
+  assert.equal(s2.auditLines().length, 2, "reused token re-authorizes even for the same spec");
 });
 
 test("scope: flag never unlocks run/translate/bake/bench/remote/outside writes -> exit 4", async () => {

@@ -287,7 +287,60 @@ export function authorize(spec: RunSpec, seams: GateSeams): AuditRecord {
     console.error("[policy-sandbox.audit allow-unsafe] append failed; nothing spawns", error);
     throw new SandboxRefusal(3, "audit append failed (.skott/audit.log); refusing to spawn the compiler");
   }
+  return mintAuthorization(record, spec);
+}
+
+/**
+ * Authorization token: an unforgeable, spec-bound capability minted
+ * only by a successful authorize() and attached to its returned
+ * record under a module-private symbol (non-enumerable, so it never
+ * serializes into the audit log). A boolean can be asserted by any
+ * caller; this symbol cannot be referenced outside this module, so
+ * no caller can fabricate it. Payload binds the exact spec (command,
+ * argv, cwd, project root, actor, scope flags) and is single-use.
+ */
+const AUTHORIZATION_TOKEN = Symbol("skott.policySandbox.authorization");
+
+interface AuthorizationTokenPayload {
+  specKey: string;
+  used: boolean;
+}
+
+function specKeyFor(spec: RunSpec): string {
+  return createHash("sha256")
+    .update(
+      JSON.stringify([
+        spec.command,
+        spec.argv,
+        spec.cwd ?? null,
+        spec.projectRoot,
+        spec.actor,
+        spec.unsafeNoSandbox === true,
+        spec.remote === true,
+        spec.writesOutsideProject === true,
+      ]),
+      "utf8",
+    )
+    .digest("hex");
+}
+
+function mintAuthorization(record: AuditRecord, spec: RunSpec): AuditRecord {
+  const payload: AuthorizationTokenPayload = { specKey: specKeyFor(spec), used: false };
+  Object.defineProperty(record, AUTHORIZATION_TOKEN, {
+    value: payload,
+    enumerable: false,
+    writable: false,
+  });
   return record;
+}
+
+/** Consume a minted token for this exact spec; forged/absent/reused/mismatched tokens never validate. */
+function consumeAuthorization(candidate: unknown, spec: RunSpec): boolean {
+  if (typeof candidate !== "object" || candidate === null) return false;
+  const payload = (candidate as Record<symbol, unknown>)[AUTHORIZATION_TOKEN] as AuthorizationTokenPayload | undefined;
+  if (payload === undefined || payload.used === true || payload.specKey !== specKeyFor(spec)) return false;
+  payload.used = true;
+  return true;
 }
 
 const MAX_CAPTURE = 10 * 1024 * 1024;
@@ -329,13 +382,15 @@ function runUnsandboxed(spec: RunSpec): Promise<{ exitCode: number; stdout: stri
 
 export interface RunSandboxedOptions {
   /**
-   * Skip the authorize+audit step because the caller authorized this
-   * exact spec immediately before (same call stack, before any side
-   * effect it gates). One audit record per spawn is preserved: the
-   * record appended by that authorize() is the spawn's record.
-   * Never set without a preceding authorize() of the identical spec.
+   * The record returned by authorize() for the IDENTICAL spec,
+   * obtained immediately before (same call stack, before any side
+   * effect it gates). Its minted token is consumed single-use and
+   * binds that exact spec; any other value (absent, forged, reused,
+   * or for a different spec) is ignored and the spawn goes through
+   * the full authorize() path — prompt, scope checks and audit.
+   * No caller assertion can substitute for a minted token.
    */
-  alreadyAuthorized?: boolean;
+  authorization?: AuditRecord;
 }
 
 /**
@@ -343,7 +398,10 @@ export interface RunSandboxedOptions {
  * branch is `runUnsandboxed`, reachable only via INTERIM-UNSAFE.
  */
 export async function runSandboxed(spec: RunSpec, seams: GateSeams = defaultGateSeams(), opts: RunSandboxedOptions = {}): Promise<RunResult> {
-  const audit = opts.alreadyAuthorized === true ? buildRecord(spec, "allow-unsafe", true, seams) : authorize(spec, seams);
+  const audit =
+    opts.authorization !== undefined && consumeAuthorization(opts.authorization, spec)
+      ? opts.authorization
+      : authorize(spec, seams);
   const ran = await runUnsandboxed(spec);
   return { ...ran, audit };
 }

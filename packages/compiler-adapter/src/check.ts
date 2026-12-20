@@ -1,6 +1,6 @@
 import { mkdir, writeFile } from "node:fs/promises";
 import { isAbsolute, join, relative, resolve } from "node:path";
-import type { Actor, Diagnostic } from "@skott-lang/protocol";
+import type { Actor, AuditRecord, Diagnostic } from "@skott-lang/protocol";
 import {
   authorize,
   defaultGateSeams,
@@ -165,28 +165,30 @@ function specFor(opts: CheckOptions, target: string): RunSpec {
 /**
  * Authorize BEFORE generating the crate in the compiler tree: a
  * refused check (non-cli actor, remote, no flag, declined) must not
- * mutate the tree outside the project. No-op only when a custom
+ * mutate the tree outside the project. Returns the minted
+ * authorization record for the first spawn to consume (single-use,
+ * spec-bound — see policy-sandbox). Undefined only when a custom
  * runner seam replaces the sandbox (tests/scripts), which is itself
  * the explicit, disclosed spawn seam.
  */
-function preauthorize(opts: CheckOptions, target: string): void {
-  if (opts.runner !== undefined) return;
+function preauthorize(opts: CheckOptions, target: string): AuditRecord | undefined {
+  if (opts.runner !== undefined) return undefined;
   const spec = specFor(opts, target);
-  authorize(spec, opts.seams ?? defaultGateSeams());
+  return authorize(spec, opts.seams ?? defaultGateSeams());
 }
 
 /** Run the adapter's commander through the single sandbox call site. */
 async function bazelBuild(
   opts: CheckOptions,
   target: string,
-  alreadyAuthorized = false,
+  authorization?: AuditRecord,
 ): Promise<{ exitCode: number; stdout: string; stderr: string }> {
   const spec = specFor(opts, target);
   const runner: SandboxRunner =
     opts.runner ??
     (async (s) => {
       const seams = opts.seams;
-      const runOpts = alreadyAuthorized ? { alreadyAuthorized: true } : {};
+      const runOpts = authorization !== undefined ? { authorization } : {};
       return seams !== undefined ? runSandboxed(s, seams, runOpts) : runSandboxed(s, undefined, runOpts);
     });
   return runner(spec);
@@ -216,18 +218,18 @@ export async function checkSources(
         ? `//${crateRel}:${crateName}`
         : `//${crateRel}:${crateName}_unproved`;
     // Authorize before any write into the compiler tree; the first
-    // spawn below reuses that authorization (one audit per spawn).
-    preauthorize(opts, firstTarget);
+    // spawn below consumes the minted token (one audit per spawn).
+    const authorization = preauthorize(opts, firstTarget);
     await generateCrate(opts.compilerTree, crateName, source, kind);
     let unproved: ColumnResult | null = null;
     let proved: ColumnResult | null = null;
     let firstSpawn = true;
     if (mode === "both" || mode === "unproved") {
-      unproved = columnOf(opts.rev, await bazelBuild(opts, `//${crateRel}:${crateName}_unproved`, firstSpawn));
+      unproved = columnOf(opts.rev, await bazelBuild(opts, `//${crateRel}:${crateName}_unproved`, firstSpawn ? authorization : undefined));
       firstSpawn = false;
     }
     if (mode === "both" || mode === "proved") {
-      proved = columnOf(opts.rev, await bazelBuild(opts, `//${crateRel}:${crateName}`, firstSpawn));
+      proved = columnOf(opts.rev, await bazelBuild(opts, `//${crateRel}:${crateName}`, firstSpawn ? authorization : undefined));
       firstSpawn = false;
     }
     const accepted =
@@ -243,9 +245,9 @@ export async function buildSource(source: SourceInput, opts: CheckOptions): Prom
   const crateName = sanitizedCrateName(source.path, new Set());
   const crateRel = `tests/skott_e02s07/${crateName}`;
   const target = `//${crateRel}:${crateName}`;
-  preauthorize(opts, target);
+  const authorization = preauthorize(opts, target);
   await generateCrate(opts.compilerTree, crateName, source, kind);
-  const ran = await bazelBuild(opts, target, true);
+  const ran = await bazelBuild(opts, target, authorization);
   const col = columnOf(opts.rev, ran);
   return { ok: col.ok, exitCode: ran.exitCode, diagnostics: col.diagnostics, target };
 }
