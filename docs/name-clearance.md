@@ -38,36 +38,38 @@ that flips from 404 to 200 means someone has claimed the name since
 
 ## Basic trademark search (2026-12-21)
 
-Scope of this pass: a basic web search only. It is **not** a legal
-clearance opinion.
+Scope of this pass: a basic search of trademark records via publicly
+available aggregator records. It is **not** a legal clearance opinion.
+Records below were retrieved 2026-12-21; each entry cites its source URL.
 
-What was checked, and what was found:
+Findings for the mark `SKOTT`:
 
-- **USPTO Trademark Search** (`https://tmsearch.uspto.gov/search/search-results`):
-  the search page itself returned HTTP 200 on 2026-12-21, but it is a
-  JavaScript application; no machine-readable results were retrievable
-  from this host (a direct API probe returned `MethodNotAllowed`). No
-  USPTO record for `SKOTT` was confirmed either way by this pass.
-- **WIPO Global Brand Database** (`https://www.wipo.int/web/global-brand-database`):
-  HTTP 200 on 2026-12-21; likewise a JavaScript application with no
-  retrievable results from this host. No WIPO record for `SKOTT` was
-  confirmed either way by this pass.
-- **EUIPO eSearch** (`https://euipo.europa.eu/eSearch/`): unreachable
-  from this host on 2026-12-21 (`curl` returned `000`, exit 56). No
-  EUIPO result either way.
-- **General web search** for `"skott" trademark` (Bing, 2026-12-21):
-  the top results were unrelated pages (search engines tokenised the
-  query against other words); no live `SKOTT` software trademark
-  surfaced in that pass.
+1. **USPTO serial 87789403 — SKOTT (NOCA Consulting Ltd), class 28
+   (weight-lifting equipment): DEAD, abandoned 2019-01-23.**
+   https://www.trademarkelite.com/trademark/trademark-detail/87789403/SKOTT
+2. **USPTO serial 79199771 / reg. 5319473 — SKOTT (1SKOTT AB), class 33
+   (alcoholic beverages): CANCELLED (Section 71) 2024-05-17.**
+   https://www.trademarkia.com/skott-79199771
+3. **WIPO international registration 1326983 — SKOTT (1SKOTT AB),
+   class 33: DEAD.**
+   https://www.trademarkelite.com/wipo/trademark/trademark-detail/1326983/SKOTT
+4. **EUTM 015592711 — SKOTT figurative (1SKOTT AB), class 33 (alcoholic
+   beverages): registered 2016-10-14, expiry notification 2025-12-01
+   (renewal status unknown).**
+   https://www.trademarkelite.com/europe/trademark/trademark-detail/015592711/SKOTT
+5. **CIPO (Canada) 1507758 / TMA829875 — SKOTT (NOCA Consulting Ltd):
+   REGISTERED to 2027-08-14.** Goods are fitness equipment (free
+   weights, bench, bike, sport head protection, gloves, bags, towel);
+   the classification data lists Nice 9 (for the protective helmet),
+   18, 24, 28 — no software goods.
+   https://ised-isde.canada.ca/cipo/trademark-search/1507758
 
-Conclusion of this basic pass: **inconclusive**. Nothing in the
-retrievable results shows a conflicting `SKOTT` mark for software, but
-the USPTO, WIPO and EUIPO databases could not be queried for actual
-records from this host.
+Conclusion: no live SKOTT mark for software or computer services
+(classes 9 software / 42) found. The live marks cover alcohol (EU) and
+fitness goods (CA), different goods and channels. The US and WIPO
+records found are dead/cancelled.
 
-[NEEDS: full trademark clearance — manual SKOTT searches in the USPTO,
-EUIPO and WIPO databases (software classes) by qualified counsel,
-before the name is used publicly at launch.]
+[NEEDS: formal clearance by counsel recommended before a commercial launch; no blocking mark found in software classes 9/42]
 
 ## AC4 — no copied upstream paths in the tree (2026-12-21)
 
