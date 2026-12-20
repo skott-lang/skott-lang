@@ -12,8 +12,8 @@ import {
 import { parseArgv, unsafeScopeError, UsageError } from "../src/argv.ts";
 import { coreCheck, coreSetup } from "../src/core.ts";
 import { renderDoctor } from "../src/doctor.ts";
-import { buildRsyncArgs, buildSshArgs } from "../src/remote.ts";
-import { readCompilerPin } from "../src/pin.ts";
+import { buildRsyncArgs, buildSshArgs, wrapRemoteLimits } from "../src/remote.ts";
+import { readCompilerPin, readRemoteCpuset } from "../src/pin.ts";
 import { main } from "../src/index.ts";
 
 const REV = "3237c1496bb7566637d2bacf51c67d8c984d4e56";
@@ -96,6 +96,7 @@ test("doctor render: ok/fail lines carry hints and the exit-3 summary (AC2)", ()
   const text = renderDoctor({
     ok: false,
     exitCode: 3,
+    unsandboxedAvailable: true,
     checks: [
       { id: "ram", label: "RAM", ok: true, detail: "64.0 GiB (need >= 32 GiB)" },
       { id: "avx2", label: "AVX2", ok: false, detail: "AVX2 not present", hint: "use r38" },
@@ -104,6 +105,30 @@ test("doctor render: ok/fail lines carry hints and the exit-3 summary (AC2)", ()
   assert.match(text, /ok\s+RAM:/);
   assert.match(text, /fail\s+AVX2: AVX2 not present — hint: use r38/);
   assert.match(text, /exit 3/);
+});
+
+test("doctor render: unsandboxed mode line yes/no (E03-S03 AC5)", () => {
+  const base = { ok: true, exitCode: 0 as const, checks: [] };
+  assert.match(renderDoctor({ ...base, unsandboxedAvailable: true }), /unsandboxed mode available: yes/);
+  assert.match(renderDoctor({ ...base, unsandboxedAvailable: false }), /unsandboxed mode available: no/);
+});
+
+test("remote limits: nice -n 15 taskset -c 0-23 default, configurable, validated (AC6)", () => {
+  assert.deepEqual(wrapRemoteLimits(["skott", "remote-run", "job1"]), ["nice", "-n", "15", "taskset", "-c", "0-23", "skott", "remote-run", "job1"]);
+  assert.deepEqual(wrapRemoteLimits(["x"], { cpuset: "4-7", nice: null }), ["taskset", "-c", "4-7", "x"]);
+  assert.deepEqual(wrapRemoteLimits(["x"], { cpuset: null }), ["nice", "-n", "15", "x"]);
+  assert.throws(() => wrapRemoteLimits(["x"], { cpuset: "0-23;id" }));
+  assert.throws(() => wrapRemoteLimits(["x"], { nice: 99 }));
+});
+
+test("[remote].cpuset parsed from skott.toml, invalid refused (AC6)", () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-cpuset-"));
+  writeFileSync(join(root, "skott.toml"), '[compiler]\nrev = "x"\n[remote]\nhost = "r38"\ncpuset = "0-23"\n');
+  assert.equal(readRemoteCpuset(root), "0-23");
+  writeFileSync(join(root, "skott.toml"), '[remote]\ncpuset = "bogus;rm"\n');
+  assert.throws(() => readRemoteCpuset(root));
+  writeFileSync(join(root, "skott.toml"), '[project]\nname = "x"\n');
+  assert.equal(readRemoteCpuset(root), null);
 });
 
 test("remote wrapper: fixed safe ssh options, rsync excludes job state, unsafe hosts rejected", () => {
@@ -140,9 +165,48 @@ test("cli main: doctor exits 3 on a failing host seam set and 0 when all ok (AC2
   const code = await main(["doctor"], { writeOut: (t) => lines.push(t) });
   assert.ok(code === 0 || code === 3, `doctor exit ${code}`);
   const text = lines.join("\n");
-  for (const label of ["RAM", "AVX2", "free disk", "bash/coreutils", "bazelisk", "rustup", "systemd-run", "prlimit"]) {
+  for (const label of ["RAM", "AVX2", "free disk", "bash/coreutils", "bazelisk", "rustup", "systemd-run", "prlimit", "sandbox userns", "sandbox AppArmor", "sandbox bwrap", "sandbox kernel", "sandbox Bazel-in-bwrap", "unsandboxed mode available:"]) {
     assert.ok(text.includes(label), `missing ${label} in:\n${text}`);
   }
+});
+
+test("cli main: check/build --dry-run prints the sandbox argv, spawns nothing (AC2)", async () => {
+  resetUnsafeConfirmationForTests();
+  const root = mkdtempSync(join(tmpdir(), "skott-cli-dryrun-"));
+  writeFileSync(join(root, "skott.toml"), `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n[remote]\ncpuset = "0-23"\n`);
+  writeFileSync(join(root, "main.rt"), "x");
+  const outs: string[] = [];
+  const code = await main(["check", "--dry-run", "main.rt"], {
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" },
+    gate: fakeGate({ sandboxAvailable: () => true }),
+    writeOut: (t) => outs.push(t),
+    writeErr: () => {},
+  });
+  assert.equal(code, 0);
+  const argv = JSON.parse(outs.join("")) as string[];
+  for (const flag of ["--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session", "--clearenv", "--cap-drop"]) {
+    assert.ok(argv.includes(flag), `dry-run argv missing ${flag}: ${argv.join(" ")}`);
+  }
+  assert.ok(argv.some((a, i) => a === "-c" && argv[i + 1] === "0-23"), "cpuset from [remote] in argv");
+  assert.ok(argv.some((a, i) => a === "-n" && argv[i + 1] === "15"), "nice 15 in argv");
+});
+
+test("cli main: setup --dry-run prints network-on argv limited to the cache dir (AC1)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-cli-setup-dry-"));
+  writeFileSync(join(root, "skott.toml"), `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"1".repeat(64)}"\n`);
+  const outs: string[] = [];
+  const code = await main(["setup", "--dry-run"], {
+    cwd: root,
+    env: { HOME: root },
+    gate: fakeGate(),
+    writeOut: (t) => outs.push(t),
+    writeErr: () => {},
+  });
+  assert.equal(code, 0);
+  const argv = JSON.parse(outs.join("")) as string[];
+  assert.ok(!argv.includes("--unshare-net"), "setup keeps network namespace");
+  assert.ok(argv.some((a, i) => a === "--bind" && argv[i + 1]?.includes(".cache/skott/compilers/")), "writes only cache dir");
 });
 
 function fakeGate(over: Partial<GateSeams> = {}): GateSeams {

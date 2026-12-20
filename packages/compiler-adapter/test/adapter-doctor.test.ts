@@ -191,6 +191,18 @@ test("check: real gate path (no runner seam) consumes the minted token — one a
   assert.equal(lines.length, 2, "preauthorize+token spawn and second spawn = 2 audits, not 3");
 });
 
+const HEALTHY_PROBE = {
+  ok: true,
+  userns: true,
+  apparmor: "0",
+  bwrapVersion: "bubblewrap 0.9.0",
+  bwrapPath: "/usr/bin/bwrap",
+  features: { unshareUser: true, capDrop: true, clearenv: true, dieWithParent: true, newSession: true, unshareNet: true, unsharePid: true, unshareIpc: true },
+  kernel: "7.0.0-test",
+  bazelInBwrap: true,
+  platform: "linux",
+};
+
 function doctorSeams(over: Partial<DoctorSeams> = {}): DoctorSeams {
   return {
     totalMemBytes: () => 64 * 1024 ** 3,
@@ -198,6 +210,7 @@ function doctorSeams(over: Partial<DoctorSeams> = {}): DoctorSeams {
     freeDiskBytes: () => 100 * 1024 ** 3,
     which: (name) => `/usr/bin/${name}`,
     diskPath: "/tmp",
+    sandboxProbe: () => HEALTHY_PROBE,
     ...over,
   };
 }
@@ -208,8 +221,20 @@ test("doctor: all probes ok -> exit 0 (AC2)", async () => {
   assert.equal(result.exitCode, 0);
   assert.deepEqual(
     result.checks.map((c) => c.id),
-    ["ram", "avx2", "disk", "bash-coreutils", "bazelisk", "rustup", "systemd-run", "prlimit"],
+    ["ram", "avx2", "disk", "bash-coreutils", "bazelisk", "rustup", "systemd-run", "prlimit", "sandbox-userns", "sandbox-apparmor", "sandbox-bwrap", "sandbox-kernel", "sandbox-bazel-smoke"],
   );
+  assert.equal(result.unsandboxedAvailable, false, "sandbox healthy: no unsandboxed fallback (AC5)");
+});
+
+test("doctor: simulated unshare denial fails the sandbox probes -> exit 3, unsandboxed fallback available (AC4/AC5)", async () => {
+  const result = await runDoctor(
+    doctorSeams({ sandboxProbe: () => ({ ...HEALTHY_PROBE, ok: false, userns: false, bazelInBwrap: false }) }),
+  );
+  assert.equal(result.ok, false);
+  assert.equal(result.exitCode, 3);
+  assert.equal(result.checks.find((c) => c.id === "sandbox-userns")?.ok, false);
+  assert.equal(result.checks.find((c) => c.id === "sandbox-bazel-smoke")?.ok, false);
+  assert.equal(result.unsandboxedAvailable, true);
 });
 
 test("doctor: AVX2 missing -> fail with hint and exit 3 (AC2, the Mac case)", async () => {
@@ -223,7 +248,7 @@ test("doctor: AVX2 missing -> fail with hint and exit 3 (AC2, the Mac case)", as
 
 test("doctor: low RAM and missing tools each fail closed with hints (AC2)", async () => {
   const result = await runDoctor(
-    doctorSeams({ totalMemBytes: () => 8 * 1024 ** 3, which: () => null }),
+    doctorSeams({ totalMemBytes: () => 8 * 1024 ** 3, which: () => null, sandboxProbe: () => ({ ...HEALTHY_PROBE, ok: false, userns: false, bwrapPath: null, bwrapVersion: null, bazelInBwrap: false, platform: "darwin", kernel: "25.0" }) }),
   );
   assert.equal(result.exitCode, 3);
   const failed = result.checks.filter((c) => !c.ok).map((c) => c.id);
