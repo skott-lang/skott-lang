@@ -47,7 +47,7 @@ const tierCls = 'inline-flex items-center gap-1.5 whitespace-nowrap font-sans te
       const Icon = tierIcon[t.tier];
       return (
         <li class="rounded-sm border border-line bg-fill-rest px-4 py-3 shadow-none-edge">
-          <code class="whitespace-nowrap font-mono text-small text-ink-100">{t.name}</code>
+          <code class="block whitespace-nowrap font-mono text-small text-ink-100">{t.name}</code>
           <p class="mt-1 font-sans text-small text-ink-200">{t.purpose}</p>
           <p class="mt-2"><span class={tierCls}><Icon size={16} stroke-width={1.75} aria-hidden="true" class="shrink-0" />{t.tier}</span></p>
           <div class="mt-2">

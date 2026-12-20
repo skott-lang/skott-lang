@@ -24,11 +24,11 @@ const lineHtml = lines.map((line) => {
 });
 ---
 <figure class={`glass-code overflow-hidden rounded-md ${cls}`}>
-  <div class="flex h-13 items-center justify-between gap-3 border-b border-line pl-5 pr-3">
+  <div class="flex h-13 items-center justify-between gap-3 border-b border-line pl-8 pr-3">
     <span class="min-w-0 truncate font-mono text-caption text-ink-300" title={label}>{label}</span>
     <CopyButton text={code.trim()} size="header" />
   </div>
-  <div data-bleed class="overflow-x-auto pb-1 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus" tabindex="0" aria-label={`Code: ${label}`} role="group">
+  <div data-bleed class="proof-scroll ml-3 mr-3 overflow-x-auto pb-1 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus" tabindex="0" aria-label={`Code: ${label}`} role="group">
     <div class="min-w-max font-mono text-code leading-7 text-syn-default [tab-size:2]">
       {lines.map((line, i) => (
         <div class={`grid grid-cols-[1fr_2.75rem] items-center sm:grid-cols-[1fr_7rem] ${ticks[i] !== undefined || failedLines.includes(i) ? 'max-sm:min-h-11' : ''}`}>
@@ -51,4 +51,5 @@ const lineHtml = lines.map((line) => {
 </figure>
 <style>
   figure :global(pre) { background: transparent !important; margin: 0; }
+  .proof-scroll:focus-visible { outline-offset: -2px; }
 </style>

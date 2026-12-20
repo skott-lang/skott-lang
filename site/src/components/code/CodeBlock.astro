@@ -10,7 +10,8 @@ const { code, lang = 'plaintext', nested = false, label, copy = true, class: cls
 const highlighter = await createHighlighter({ themes: [synTheme], langs: ['plaintext', 'json', 'bash', 'toml', 'typescript'] });
 try { await highlighter.loadLanguage(skottGrammar as never); } catch { /* fall back to plaintext highlighting below */ }
 const useLang = highlighter.getLoadedLanguages().includes(lang as never) ? lang : 'plaintext';
-const html = highlighter.codeToHtml(code.trimEnd(), { lang: useLang, theme: 'skott-syn' });
+// Shiki adds tabindex=0 to <pre>; the host div is the one focusable scroller (avoids a nested tab stop whose ring clips).
+const html = highlighter.codeToHtml(code.trimEnd(), { lang: useLang, theme: 'skott-syn' }).replace(/\stabindex="0"/g, '');
 ---
 <figure
   class={`${nested ? 'rounded-sm border border-line bg-code-nested shadow-none-edge' : 'glass-code rounded-md'} overflow-hidden ${cls}`}
@@ -24,14 +25,16 @@ const html = highlighter.codeToHtml(code.trimEnd(), { lang: useLang, theme: 'sko
     role="group"
     aria-label={label ? `Code: ${label}` : 'Code'}
     data-bleed
-    class="shiki-host overflow-x-auto pb-1 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
+    class="shiki-host mr-3 overflow-x-auto pb-1 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
     tabindex="0"
     set:html={html}
   />
 </figure>
 <style>
+  .shiki-host:focus-visible { outline-offset: -2px; }
+  .shiki-host :global(pre:focus-visible) { outline-offset: -2px; }
   .shiki-host :global(pre) {
-    overflow-x: auto;
+    overflow-x: visible;
     padding: 1rem 1.25rem;
     font-family: var(--font-mono);
     font-size: var(--text-code);

@@ -135,7 +135,7 @@ const sections = [
     <PageContainer class="pb-10 pt-28 sm:pb-12 lg:pb-16">
       <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
         <SegmentedControl form="links" label="Backdrop" items={['Live stage', 'Brightest still']} selected={backdrop === 'still' ? 1 : 0} hrefs={['/design-system?backdrop=live', '/design-system?backdrop=still']} />
-        <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Backdrop: {backdrop === 'still' ? 'still-L04 (brightest, mean luma 203), no scrim' : 'live WebGL stage'} · also ?backdrop=live|still</p>
+        <p class="glass-chip inline-flex rounded-[15px] px-3 py-2 font-sans text-caption text-ink-100">Backdrop: {backdrop === 'still' ? 'still-L04 (brightest, mean luma 203), no scrim' : 'live WebGL stage'} · also ?backdrop=live|still</p>
       </div>
 
       <div class="mt-8">
@@ -178,7 +178,7 @@ const sections = [
                   ['syn-punct', '#A3AEC6', 'text-syn-punct', '{ } ( ) ;'],
                   ['syn-default / syn-fn', '#EDEFF5', 'text-syn-default', 'next balance'],
                 ].map(([tok, hex, cls, sample]) => (
-                  <li class="grid grid-cols-[7rem_4.5rem_minmax(0,1fr)] items-baseline gap-3 font-mono text-caption"><span class="text-ink-100">{tok}</span><span class="text-ink-300">{hex}</span><span class={cls}>{sample}</span></li>
+                  <li class="grid grid-cols-[5.25rem_4rem_minmax(0,1fr)] items-baseline gap-3 font-mono text-caption"><span class="text-ink-100">{tok}</span><span class="text-ink-300">{hex}</span><span class={`${cls} min-w-0`}>{sample}</span></li>
                 ))}
               </ul>
             </GlassPanel>
@@ -204,7 +204,7 @@ const sections = [
               <h3 class="font-sans text-h3 font-semibold text-ink-100">Spacing</h3>
               <ul class="mt-4 flex flex-col gap-2">
                 {[1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24].map((s) => (
-                  <li class="grid grid-cols-[2.5rem_minmax(0,1fr)_auto] items-center gap-3">
+                  <li class="grid grid-cols-[2.5rem_minmax(0,1fr)_6.75rem] items-center gap-3">
                     <span class="font-mono text-caption text-ink-300">{s}</span>
                     <span class="min-w-0"><span class="block h-3 rounded-xs bg-bright" style={`width:calc(var(--spacing) * ${s})`} aria-hidden="true"></span></span>
                     <span class="whitespace-nowrap font-mono text-caption text-ink-300">--spacing × {s}</span>
@@ -275,7 +275,7 @@ const sections = [
               </Specimen>
               <div class="mt-5" data-glass="solid">
                 <div class="flex flex-col gap-3">
-                  <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-mono text-caption text-ink-100">Fallback — data-glass=&quot;solid&quot; (solid fills, blur off)</p>
+                  <p class="glass-chip inline-flex rounded-[15px] px-3 py-2 font-mono text-caption text-ink-100">Fallback — data-glass=&quot;solid&quot; (solid fills, blur off)</p>
                   <div class="glass-nav rounded-[28px] px-5 py-3"><p class="font-sans text-small font-semibold text-ink-100">glass-nav solid</p></div>
                   <div class="glass-panel rounded-md p-5"><p class="font-sans text-small font-semibold text-ink-100">glass-panel solid</p></div>
                   <div class="glass-code rounded-md p-5"><p class="font-sans text-small font-semibold text-ink-100">glass-code solid</p></div>
@@ -479,7 +479,7 @@ const sections = [
                 <Specimen on="still" title="Nav shrunk (data-shrunk=true, h-13)">
                   <Nav static shrunk current="Docs" />
                 </Specimen>
-                <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Mobile bar ≤640: resize to 375 — links collapse to the burger. Trigger: burger IconButton (aria-controls=&quot;mobile-sheet&quot;). The real fixed Nav also stays mounted at the top of this page via Base.</p>
+                <p class="glass-chip inline-flex rounded-[15px] px-3 py-2 font-sans text-caption text-ink-100">Mobile bar ≤640: resize to 375 — links collapse to the burger. Trigger: burger IconButton (aria-controls=&quot;mobile-sheet&quot;). The real fixed Nav also stays mounted at the top of this page via Base.</p>
               </div>
             </div>
 
@@ -492,7 +492,7 @@ const sections = [
                   <IconButton icon="x" label="Close menu" expanded={true} controls="mobile-sheet" />
                 </div>
                 <div class="mt-3"><MobileSheet static open current="Docs" /></div>
-                <p class="mt-3 glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Close: burger, Esc, link tap. Focus trapped inside, returns to the burger.</p>
+                <p class="mt-3 glass-chip inline-flex rounded-[15px] px-3 py-2 font-sans text-caption text-ink-100">Close: burger, Esc, link tap. Focus trapped inside, returns to the burger.</p>
               </Specimen>
             </div>
 
@@ -508,7 +508,7 @@ const sections = [
                 <div class="hidden lg:block"><ChapterRail static current={1} hoverIndex={2} focusIndex={3} /></div>
                 <p class="font-sans text-caption text-ink-300 lg:hidden">Not rendered below 1025</p>
               </Specimen>
-              <p class="mt-2 glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">States: idle · current (Syntax) · hover label open (MCP) · focus label open (Jeeves) · hidden (data-hidden=true, caption only).</p>
+              <p class="mt-2 glass-chip inline-flex rounded-[15px] px-3 py-2 font-sans text-caption text-ink-100">States: idle · current (Syntax) · hover label open (MCP) · focus label open (Jeeves) · hidden (data-hidden=true, caption only).</p>
             </div>
 
             <div>
@@ -534,7 +534,7 @@ const sections = [
               </div>
               <ul class="mt-4 flex flex-col gap-2">
                 {[['max-w-page', '79rem'], ['max-w-wide', '55rem'], ['max-w-read', '47.5rem'], ['max-w-narrow', '40rem'], ['max-w-popover', '21.25rem']].map(([cls, px]) => (
-                  <li class="flex items-center gap-3"><span class="font-mono text-caption text-ink-100">{cls}</span><span class="h-3 flex-1 rounded-xs border border-dashed border-line-strong" aria-hidden="true" /><span class="font-mono text-caption text-ink-300">{px}</span></li>
+                  <li class="grid grid-cols-[7rem_minmax(0,1fr)_4rem] items-center gap-3"><span class="font-mono text-caption text-ink-100">{cls}</span><span class="h-3 min-w-0 rounded-xs border border-dashed border-line-strong" aria-hidden="true" /><span class="text-right font-mono text-caption text-ink-300">{px}</span></li>
                 ))}
               </ul>
             </GlassPanel>
@@ -600,7 +600,7 @@ const sections = [
                   <CodeBlock code={'[tool.skott]\ncompiler = "rattle-3f9a2c1"'} lang="toml" label="toml" />
                   <CodeBlock code="skott init --compiler-lock compiler.lock && skott check --json ./src/payments.skott --remote ci-runner-01" lang="bash" label="long line (inner scroll)" />
                 </div>
-                <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Scrolled state: the long-line block scrolls inside its own pre (focus ring inset); the page never scrolls sideways. No-header variant N/A by rule — Copy still sits in a header row.</p>
+                <p class="glass-chip inline-flex rounded-[15px] px-3 py-2 font-sans text-caption text-ink-100">Scrolled state: the long-line block scrolls inside its own pre (focus ring inset); the page never scrolls sideways. No-header variant N/A by rule — Copy still sits in a header row.</p>
               </div>
             </div>
 
@@ -610,7 +610,7 @@ const sections = [
               <div class="mt-4 flex flex-col gap-5">
                 <ProofCode code={heroCode} ticks={{ 1: 'requires amount > 0', 2: 'requires amount <= balance', 3: 'ensures result == old(balance) - amount' }} />
                 <div>
-                  <p class="glass-chip mb-2 inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Failed state</p>
+                  <p class="glass-chip mb-2 inline-flex rounded-[15px] px-3 py-2 font-sans text-caption text-ink-100">Failed state</p>
                   <ProofCode code={failedCode} ticks={{ 1: 'requires amount > 0' }} failedLines={[2]} label="Failed line sample" />
                 </div>
                 <div class="flex flex-wrap gap-5">
@@ -618,7 +618,7 @@ const sections = [
                   <StateCell caption="failed (static)"><ProofTick statement="" ariaLabel="Failed: ensures result >= 0" failed static /></StateCell>
                   <StateCell caption="live tick"><ProofTick statement="requires amount > 0" ariaLabel="Proved: requires amount > 0" /></StateCell>
                 </div>
-                <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">Tick states: proved default/hover/focus/active live on the tick above; failed = circle-x + “failed”, dashed border, no claim. Appear animation replays via the rise/tick-pop tiles in Tokens.</p>
+                <p class="glass-chip inline-flex rounded-[15px] px-3 py-2 font-sans text-caption text-ink-100">Tick states: proved default/hover/focus/active live on the tick above; failed = circle-x + “failed”, dashed border, no claim. Appear animation replays via the rise/tick-pop tiles in Tokens.</p>
               </div>
             </div>
 
@@ -742,7 +742,7 @@ const sections = [
               <div class="mt-4 max-w-popover">
                 <Toc items={[{ href: '#toc', label: 'Install', current: true }, { href: '#toc', label: 'First project' }, { href: '#toc', label: 'Requires', depth: 1 }, { href: '#toc', label: 'Check it' }, { href: '#toc', label: 'Next steps' }]} hoverIndex={1} focusIndex={2} />
               </div>
-              <p class="mt-2 glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">States: default · hover · focus · active · current. Below 1025: caption “Not rendered below 1025” (the sticky rail nav at the right of this page behaves the same).</p>
+              <p class="mt-2 glass-chip inline-flex rounded-[15px] px-3 py-2 font-sans text-caption text-ink-100">States: default · hover · focus · active · current. Below 1025: caption “Not rendered below 1025” (the sticky rail nav at the right of this page behaves the same).</p>
             </div>
 
             <div>
@@ -755,7 +755,7 @@ const sections = [
                 <Specimen on="still" title="Empty"><div class="max-w-narrow"><Search state="empty" query="zzz" label="Search the docs (empty)" static /></div></Specimen>
                 <Specimen on="still" title="Error"><div class="max-w-narrow"><Search state="error" label="Search the docs (error)" static /></div></Specimen>
                 <Specimen on="still" title="JS off"><div class="max-w-narrow"><Search state="nojs" label="Search the docs (nojs)" static /></div></Specimen>
-                <p class="glass-chip inline-flex rounded-[15px] px-3 py-1.5 font-sans text-caption text-ink-100">At 375 the dropdown is the full-width sheet variant. Close: Esc / outside / blur. `/` focuses the field.</p>
+                <p class="glass-chip inline-flex rounded-[15px] px-3 py-2 font-sans text-caption text-ink-100">At 375 the dropdown is the full-width sheet variant. Close: Esc / outside / blur. `/` focuses the field.</p>
               </div>
             </div>
 
@@ -791,11 +791,11 @@ const sections = [
                 <Callout title="Measure yours:">Run <code>skott bench</code> on your machine and compare the token ledger with the published run.</Callout>
                 <StaticTable label="Grammar coverage (article)" heads={['Construct', 'Status']} rows={[{ cells: [{ text: 'fn' }, { status: 'lowered' }] }, { cells: [{ text: 'namespace' }, { status: 'rejected' }] }]} />
               </ArticleSurface>
-              <div class="flex flex-wrap gap-5">
-                <StateCell caption="link default"><a href="#article" class="inline-flex min-h-[44px] items-center font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45">a link</a></StateCell>
-                <StateCell caption="link hover"><a href="#article" class="inline-flex min-h-[44px] items-center font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
-                <StateCell caption="link focus"><a href="#article" class={`inline-flex min-h-[44px] items-center font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45 ${focusCls}`}>a link</a></StateCell>
-                <StateCell caption="link active"><a href="#article" class="inline-flex min-h-[44px] items-center bg-fill-ghost font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
+              <div class="glass-panel flex flex-wrap gap-5 rounded-md p-4">
+                <StateCell caption="link default"><a href="#article" class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45">a link</a></StateCell>
+                <StateCell caption="link hover"><a href="#article" class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
+                <StateCell caption="link focus"><a href="#article" class={`inline-flex min-h-[44px] min-w-[44px] items-center justify-center px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45 ${focusCls}`}>a link</a></StateCell>
+                <StateCell caption="link active"><a href="#article" class="inline-flex min-h-[44px] min-w-[44px] items-center justify-center bg-fill-ghost px-2 font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
               </div>
             </div>
           </Section>
