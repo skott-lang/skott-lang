@@ -53,6 +53,11 @@ not paste secrets or private code into an assistant.
 If a PR was substantially drafted with an AI assistant, say so briefly
 in the PR description so reviewers know where to look first.
 
+AI agents must not pass `--unsafe-no-sandbox` (or any equivalent unsandboxed
+compiler invocation): the interim flag requires a human typing `yes` on a
+TTY (INTERIM-UNSAFE, E02-S07). Agents always use the sandboxed path, or stop
+and ask the human operator.
+
 ## Pull requests
 
 1. Branch from `main`; keep the change focused on one topic.
