@@ -1,8 +1,54 @@
 import type { Diagnostic } from "@skott-lang/protocol";
 import { parseRattle3237c149, REV_PREFIX } from "./parsers/3237c149.ts";
 
-/** Rattle compiler driver. Stub; see later epics. */
+/** Rattle compiler driver: pin/ensure, adapter checks, doctor probes, parsers. */
 export const PACKAGE_NAME = "@skott-lang/compiler-adapter" as const;
+
+export {
+  FIRST_BUILD_MESSAGE,
+  EnsureError,
+  compilerCacheDir,
+  ensureCompiler,
+  type CacheMarker,
+  type EnsureOptions,
+  type EnsureResult,
+} from "./ensure.ts";
+export {
+  canonicalManifestText,
+  computeCanonicalManifestHash,
+} from "./manifest.ts";
+export {
+  SUPPORTED_REV_PREFIX,
+  compilerAdapterForRev,
+  getCompilerAdapter,
+  rattleAnthropicAdapter,
+  registerCompilerAdapter,
+  registeredCompilerAdapters,
+  supportsPinnedRev,
+  type CompilerAdapter,
+} from "./adapter.ts";
+export {
+  buildSource,
+  checkSources,
+  generateCrateFiles,
+  sanitizedCrateName,
+  sourceKindOf,
+  type BuildResult,
+  type CheckOptions,
+  type CheckResult,
+  type CheckRow,
+  type ColumnResult,
+  type SandboxRunner,
+  type SourceInput,
+  type SourceKind,
+} from "./check.ts";
+export {
+  defaultDoctorSeams,
+  runDoctor,
+  type DoctorCheck,
+  type DoctorResult,
+  type DoctorSeams,
+} from "./doctor.ts";
 
 export {
   REV_PREFIX,

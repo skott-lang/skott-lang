@@ -1,0 +1,157 @@
+import { readFileSync, statfsSync } from "node:fs";
+import { homedir, totalmem } from "node:os";
+import { join } from "node:path";
+import { captureReadonly, whichInPath } from "@skott-lang/policy-sandbox";
+
+/**
+ * `skott doctor` probes (E02-S07 AC2): read-only host preflight. Each
+ * check reports ok/fail with a fix hint; any fail makes the overall
+ * result exit 3. All probes are injectable seams for tests.
+ */
+
+export interface DoctorCheck {
+  id: string;
+  label: string;
+  ok: boolean;
+  detail: string;
+  hint?: string;
+}
+
+export interface DoctorResult {
+  checks: DoctorCheck[];
+  ok: boolean;
+  exitCode: 0 | 3;
+}
+
+export interface DoctorSeams {
+  totalMemBytes: () => number;
+  detectAvx2: () => boolean;
+  freeDiskBytes: (path: string) => number;
+  which: (name: string) => string | null;
+  diskPath: string;
+}
+
+const GIB = 1024 ** 3;
+
+export function defaultDoctorSeams(pathEnv: string = process.env.PATH ?? "", extraDirs: readonly string[] = []): DoctorSeams {
+  const dirs = [join(homedir(), ".cargo", "bin"), ...extraDirs];
+  return {
+    totalMemBytes: () => totalmem(),
+    detectAvx2: detectAvx2Default,
+    freeDiskBytes: (path) => {
+      const st = statfsSync(path);
+      return st.bavail * st.bsize;
+    },
+    which: (name) => whichInPath(name, pathEnv, dirs),
+    diskPath: homedir(),
+  };
+}
+
+
+function detectAvx2Default(): boolean {
+  // AVX2 is an x86-64 feature; arm64 hosts (incl. Apple Silicon) cannot have it.
+  if (process.arch !== "x64") return false;
+  if (process.platform === "linux") {
+    try {
+      return /(^|\s)avx2(\s|$)/.test(readFileSync("/proc/cpuinfo", "utf8"));
+    } catch (error) {
+      console.error("[compiler-adapter.doctor] reading /proc/cpuinfo failed", error);
+      return false;
+    }
+  }
+  if (process.platform === "darwin") {
+    const res = captureReadonly(["sysctl", "-n", "machdep.cpu.features"]);
+    return res.exitCode === 0 && /(^|\s)AVX2(\s|$)/.test(res.stdout.trim());
+  }
+  return false;
+}
+
+export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Promise<DoctorResult> {
+  const checks: DoctorCheck[] = [];
+  const push = (c: DoctorCheck) => checks.push(c);
+
+  const ramGiB = seams.totalMemBytes() / GIB;
+  push({
+    id: "ram",
+    label: "RAM",
+    ok: ramGiB >= 32,
+    detail: `${ramGiB.toFixed(1)} GiB (need >= 32 GiB)`,
+    hint: "free RAM or use a build host with at least 32 GiB (e.g. r38)",
+  });
+
+  const avx2 = seams.detectAvx2();
+  push({
+    id: "avx2",
+    label: "AVX2",
+    ok: avx2,
+    detail: avx2 ? "AVX2 present" : "AVX2 not present",
+    hint: "the compiler needs an x86-64 CPU with AVX2; use r38 or another AVX2 host",
+  });
+
+  let freeGiB = -1;
+  try {
+    freeGiB = seams.freeDiskBytes(seams.diskPath) / GIB;
+  } catch (error) {
+    console.error("[compiler-adapter.doctor] free-disk probe failed", error);
+  }
+  push({
+    id: "disk",
+    label: "free disk",
+    ok: freeGiB >= 32,
+    detail: freeGiB >= 0 ? `${freeGiB.toFixed(1)} GiB free at ${seams.diskPath} (need >= 32 GiB)` : "free disk unknown",
+    hint: "free at least 32 GiB for the compiler cache and Bazel outputs",
+  });
+
+  const bash = seams.which("bash");
+  const coreutils = ["ls", "uname", "head"].map((n) => seams.which(n));
+  const missingCore = ["ls", "uname", "head"].filter((_, i) => coreutils[i] === null);
+  push({
+    id: "bash-coreutils",
+    label: "bash/coreutils",
+    ok: bash !== null && missingCore.length === 0,
+    detail:
+      bash !== null && missingCore.length === 0
+        ? `bash at ${bash}; coreutils present`
+        : `bash ${bash ?? "missing"}; missing coreutils: ${missingCore.join(", ") || "none"}`,
+    hint: "install bash and coreutils (macOS: `brew install coreutils`)",
+  });
+
+  const bazelisk = seams.which("bazelisk") ?? seams.which("bazel");
+  push({
+    id: "bazelisk",
+    label: "bazelisk",
+    ok: bazelisk !== null,
+    detail: bazelisk !== null ? bazelisk : "bazelisk/bazel not on PATH",
+    hint: "install bazelisk (https://github.com/bazelbuild/bazelisk/releases)",
+  });
+
+  const rustup = seams.which("rustup");
+  push({
+    id: "rustup",
+    label: "rustup",
+    ok: rustup !== null,
+    detail: rustup !== null ? rustup : "rustup not on PATH",
+    hint: "install rustup (https://rustup.rs) — the compiler bootstrap needs it",
+  });
+
+  const systemdRun = seams.which("systemd-run");
+  push({
+    id: "systemd-run",
+    label: "systemd-run",
+    ok: systemdRun !== null,
+    detail: systemdRun !== null ? systemdRun : "systemd-run not present (resource limits fall back to timeout/ulimit)",
+    hint: "optional: present on systemd hosts; absence only loses cgroup limits",
+  });
+
+  const prlimit = seams.which("prlimit");
+  push({
+    id: "prlimit",
+    label: "prlimit",
+    ok: prlimit !== null,
+    detail: prlimit !== null ? prlimit : "prlimit not present",
+    hint: "install util-linux (provides prlimit) for per-run resource limits",
+  });
+
+  const ok = checks.every((c) => c.ok);
+  return { checks, ok, exitCode: ok ? 0 : 3 };
+}

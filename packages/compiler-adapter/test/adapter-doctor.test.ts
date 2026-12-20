@@ -1,0 +1,158 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import {
+  checkSources,
+  compilerAdapterForRev,
+  generateCrateFiles,
+  rattleAnthropicAdapter,
+  runDoctor,
+  type CheckOptions,
+  type DoctorSeams,
+  type SandboxRunner,
+} from "../src/index.ts";
+
+const REV = "3237c1496bb7566637d2bacf51c67d8c984d4e56";
+
+test("CompilerAdapter registration: supports true only for the pinned rev range (AC4)", () => {
+  assert.equal(rattleAnthropicAdapter.id, "rattle-anthropic");
+  assert.equal(rattleAnthropicAdapter.supports(REV), true);
+  assert.equal(rattleAnthropicAdapter.supports("3237c149" + "0".repeat(32)), true);
+  assert.equal(rattleAnthropicAdapter.supports("3237c149" + "0".repeat(31)), false, "short rev");
+  assert.equal(rattleAnthropicAdapter.supports("main"), false, "branch name");
+  assert.equal(rattleAnthropicAdapter.supports("0000000000000000000000000000000000000000"), false);
+  assert.equal(rattleAnthropicAdapter.supports(REV.toUpperCase()), false);
+  assert.equal(compilerAdapterForRev(REV)?.id, "rattle-anthropic");
+  assert.equal(compilerAdapterForRev("0".repeat(40)), null);
+});
+
+test("adapter parseDiagnostics reuses the per-rev parser (AC4)", () => {
+  const text =
+    "error: expected `i64`, found `bool`\n  --> tests/x/src/main.rt:42:5\n   |\n42 | left + true\n   |        ^^^^\nfound 1 error\n";
+  const diags = rattleAnthropicAdapter.parseDiagnostics(REV, text);
+  assert.equal(diags[0]?.code, "RATTLE-TYPE-BORROW");
+});
+
+function fakeRunner(results: Record<string, number>): { runner: SandboxRunner; calls: string[][] } {
+  const calls: string[][] = [];
+  const runner: SandboxRunner = async (spec) => {
+    calls.push([...spec.argv]);
+    const target = spec.argv[spec.argv.length - 1] ?? "";
+    const code = results[target] ?? 0;
+    return {
+      exitCode: code,
+      stdout: "",
+      stderr: code === 0 ? "" : "error: expected `i64`, found `bool`\n  --> src/main.rt:1:1\n   |\n1 | x\n   | ^\nfound 1 error\n",
+    };
+  };
+  return { runner, calls };
+}
+
+function checkOpts(runner: SandboxRunner, tree: string): CheckOptions {
+  return {
+    rev: REV,
+    compilerTree: tree,
+    bazelPath: "/fake/bazel",
+    outputUserRoot: "/fake/bazel-root",
+    projectRoot: tree,
+    actor: "cli",
+    runner,
+  };
+}
+
+test("check: .rt and .rs take the same generated wrapper, unproved then proved, both columns kept (AC6)", async () => {
+  const tree = mkdtempSync(join(tmpdir(), "skott-check-"));
+  const { runner, calls } = fakeRunner({});
+  const result = await rattleAnthropicAdapter.check(
+    [
+      { path: "main.rt", content: "rt body", aux: [{ path: "proofs/Lib.antt", content: "pub x" }] },
+      { path: "temporaries/main.rs", content: "rs body" },
+    ],
+    checkOpts(runner, tree),
+  );
+  assert.equal(result.accepted, true);
+  assert.equal(result.rows.length, 2);
+  for (const row of result.rows) {
+    assert.equal(row.unproved?.ok, true, row.source);
+    assert.equal(row.proved?.ok, true, row.source);
+    assert.equal(row.verdict, "accepted");
+  }
+  // Order: unproved target before proved target, per source.
+  const targets = calls.map((c) => c[c.length - 1] ?? "");
+  assert.match(targets[0] ?? "", /_unproved$/);
+  assert.match(targets[1] ?? "", /:main$/);
+  assert.match(targets[2] ?? "", /_unproved$/);
+  assert.match(targets[3] ?? "", /:main_2$/); // second "main" source deduped to main_2
+  // Both crates generated under the same wrapper dir.
+  assert.ok(existsSync(join(tree, "tests", "skott_e02s07", "main", "src", "main.rt")));
+  assert.equal(readFileSync(join(tree, "tests", "skott_e02s07", "main", "proofs", "Lib.antt"), "utf8"), "pub x");
+  assert.ok(existsSync(join(tree, "tests", "skott_e02s07", "main_2", "src", "main.rs")));
+  const rsBuild = readFileSync(join(tree, "tests", "skott_e02s07", "main_2", "BUILD.bazel"), "utf8");
+  assert.match(rsBuild, /proved = False/);
+  assert.match(rsBuild, /root = "src\/main\.rs"/);
+});
+
+test("check: a program passing unproved and failing proved is rejected, both columns shown (AC6)", async () => {
+  const tree = mkdtempSync(join(tmpdir(), "skott-check-"));
+  const { runner } = fakeRunner({ "//tests/skott_e02s07/main:main": 1 });
+  const result = await checkSources([{ path: "main.rt", content: "x" }], checkOpts(runner, tree));
+  assert.equal(result.accepted, false);
+  const row = result.rows[0];
+  assert.equal(row?.unproved?.ok, true);
+  assert.equal(row?.proved?.ok, false);
+  assert.equal(row?.verdict, "rejected");
+  assert.equal(row?.proved?.diagnostics[0]?.code, "RATTLE-TYPE-BORROW");
+});
+
+test("check: an .rs source is accepted only when the proved column passes (AC6)", async () => {
+  const tree = mkdtempSync(join(tmpdir(), "skott-check-"));
+  const { runner } = fakeRunner({ "//tests/skott_e02s07/main:main_unproved": 0, "//tests/skott_e02s07/main:main": 1 });
+  const result = await checkSources([{ path: "main.rs", content: "x" }], checkOpts(runner, tree));
+  assert.equal(result.rows[0]?.kind, "rs");
+  assert.equal(result.rows[0]?.verdict, "rejected");
+  const files = generateCrateFiles("demo", "rs", "body");
+  assert.equal(files.sourceRelPath, "src/main.rs");
+  await assert.rejects(checkSources([{ path: "main.txt", content: "" }], checkOpts(runner, tree)), /only \.rt and \.rs/);
+});
+
+function doctorSeams(over: Partial<DoctorSeams> = {}): DoctorSeams {
+  return {
+    totalMemBytes: () => 64 * 1024 ** 3,
+    detectAvx2: () => true,
+    freeDiskBytes: () => 100 * 1024 ** 3,
+    which: (name) => `/usr/bin/${name}`,
+    diskPath: "/tmp",
+    ...over,
+  };
+}
+
+test("doctor: all probes ok -> exit 0 (AC2)", async () => {
+  const result = await runDoctor(doctorSeams());
+  assert.equal(result.ok, true);
+  assert.equal(result.exitCode, 0);
+  assert.deepEqual(
+    result.checks.map((c) => c.id),
+    ["ram", "avx2", "disk", "bash-coreutils", "bazelisk", "rustup", "systemd-run", "prlimit"],
+  );
+});
+
+test("doctor: AVX2 missing -> fail with hint and exit 3 (AC2, the Mac case)", async () => {
+  const result = await runDoctor(doctorSeams({ detectAvx2: () => false }));
+  assert.equal(result.ok, false);
+  assert.equal(result.exitCode, 3);
+  const avx = result.checks.find((c) => c.id === "avx2");
+  assert.equal(avx?.ok, false);
+  assert.match(avx?.hint ?? "", /AVX2/);
+});
+
+test("doctor: low RAM and missing tools each fail closed with hints (AC2)", async () => {
+  const result = await runDoctor(
+    doctorSeams({ totalMemBytes: () => 8 * 1024 ** 3, which: () => null }),
+  );
+  assert.equal(result.exitCode, 3);
+  const failed = result.checks.filter((c) => !c.ok).map((c) => c.id);
+  assert.ok(failed.includes("ram") && failed.includes("bazelisk") && failed.includes("rustup"), failed.join(","));
+  for (const c of result.checks.filter((c) => !c.ok)) assert.ok(c.hint && c.hint.length > 0, c.id);
+});
