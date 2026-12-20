@@ -1,0 +1,9 @@
+# Skott project config — compiler pin fixture (E01-S04 / SPK1, M0 gate).
+# sha256 method is provisional: a deterministic tree archive of rev
+# (git archive -> normalized tar, sorted, mtime 0, owner/group 0,
+# gzip -n; exact pipeline and both build hashes in docs/gates/M0-spk1.md).
+# E02-S07 replaces this with a canonical manifest hash and re-pins.
+[compiler]
+repo = "https://github.com/anthropics/rattle"
+rev = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+sha256 = "d6b5f14971c77282537661b74d0e676ac5c160f83abc664d25ba955c5d9bb1b4"
