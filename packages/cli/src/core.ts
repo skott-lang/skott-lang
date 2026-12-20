@@ -15,12 +15,17 @@ import {
   auditAllowRecord,
   auditRefusalRecord,
   defaultGateSeams,
+  getJob,
   runSandboxed,
   SandboxRefusal,
+  startJob,
   type GateSeams,
+  type GetJobOptions,
   type RunResult,
   type RunSpec,
+  type StartJobResult,
 } from "@skott-lang/policy-sandbox";
+import type { JobView } from "@skott-lang/protocol";
 
 /**
  * Core services shared by cli / mcp / jeeves / bench. Every function
@@ -30,6 +35,16 @@ import {
  */
 export const CORE_PACKAGE_NAME = "@skott-lang/cli/core" as const;
 export { FIRST_BUILD_MESSAGE };
+
+/** E03-S04 (R20): start a detached job; returns {jobId} immediately (AC1). The inner command spawns only via policy-sandbox runSandboxed inside the host. */
+export function coreStartJob(args: { spec: RunSpec & { actor: Actor }; jobsRoot?: string; queueDir?: string; host?: string }): StartJobResult {
+  return startJob({ spec: args.spec, ...(args.jobsRoot !== undefined ? { jobsRoot: args.jobsRoot } : {}), ...(args.queueDir !== undefined ? { queueDir: args.queueDir } : {}), ...(args.host !== undefined ? { host: args.host } : {}) });
+}
+
+/** E03-S04: read tier `skott_get_job {jobId, sinceSeq?, severity?, limit?}` (AC2/AC3). */
+export function coreGetJob(args: { jobId: string } & GetJobOptions): JobView {
+  return getJob(args.jobId, args);
+}
 
 export async function runCompilerStep(
   spec: RunSpec & { actor: Actor },

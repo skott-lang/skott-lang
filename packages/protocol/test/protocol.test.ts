@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DiagnosticSchema, SCHEMA_VERSION, toUtf16Col } from "../src/index.ts";
+import { DiagnosticSchema, GetJobInputSchema, JobSchema, JobViewSchema, SCHEMA_VERSION, toUtf16Col } from "../src/index.ts";
 import type { Diagnostic } from "../src/index.ts";
 
 const sample: Diagnostic = {
@@ -65,6 +65,55 @@ test("toUtf16Col: start and end-of-line positions", () => {
   assert.equal(toUtf16Col(line, 1, "codepoint"), 1);
   assert.equal(toUtf16Col(line, 11, "byte"), 6); // one past last byte
   assert.equal(toUtf16Col(line, 6, "utf16"), 6); // one past last UTF-16 unit
+});
+
+// E03-S04: provisional Job model (architecture-base R20).
+test("Job parses the architecture shape incl. result and progress", () => {
+  const job = JobSchema.parse({
+    schemaVersion: 1,
+    id: "01J00000000000000000000000",
+    kind: "check",
+    state: "succeeded",
+    createdAt: "2026-12-20T00:00:00.000Z",
+    startedAt: "2026-12-20T00:00:01.000Z",
+    endedAt: "2026-12-20T00:00:05.000Z",
+    host: "local",
+    progress: { seq: 3, phase: "succeeded", pct: 100, lastLine: "exit 0" },
+    result: { exit: 0, diagnostics: [], artifacts: [] },
+    logPath: ".skott/jobs/01J00000000000000000000000/log.ndjson",
+    pid: 1234,
+    pidStartedAt: "98765",
+  });
+  assert.equal(job.result?.exit, 0);
+  assert.equal(job.progress.seq, 3);
+});
+
+test("Job rejects exit outside 0..4, unknown state, and unknown keys (strict)", () => {
+  const base = {
+    schemaVersion: 1, id: "x", kind: "build", state: "running",
+    createdAt: "2026-12-20T00:00:00.000Z", host: "r38",
+    progress: { seq: 0, phase: "queued", lastLine: "" },
+    logPath: "log.ndjson",
+  };
+  assert.equal(JobSchema.safeParse({ ...base, result: { exit: 5, diagnostics: [], artifacts: [] } }).success, false);
+  assert.equal(JobSchema.safeParse({ ...base, state: "exploded" }).success, false);
+  assert.equal(JobSchema.safeParse({ ...base, surprise: true }).success, false);
+  assert.equal(JobSchema.safeParse(base).success, true);
+});
+
+test("JobView carries the get_job delta; GetJobInput validates since/severity/limit", () => {
+  const view = JobViewSchema.parse({
+    schemaVersion: 1, id: "x", kind: "check", state: "running",
+    createdAt: "2026-12-20T00:00:00.000Z", host: "local",
+    progress: { seq: 2, phase: "running", lastLine: "hi" }, logPath: "log.ndjson",
+    entries: [{ seq: 2, ts: "2026-12-20T00:00:01.000Z", phase: "running", lastLine: "hi", severity: "error" }],
+    nextSinceSeq: 2, hasMore: false,
+  });
+  assert.equal(view.entries[0]?.severity, "error");
+  assert.equal(GetJobInputSchema.safeParse({ jobId: "x", sinceSeq: 2, severity: "warning", limit: 10 }).success, true);
+  assert.equal(GetJobInputSchema.safeParse({ jobId: "x", sinceSeq: -1 }).success, false);
+  assert.equal(GetJobInputSchema.safeParse({ jobId: "x", limit: 0 }).success, false);
+  assert.equal(GetJobInputSchema.safeParse({ jobId: "x", severity: "fatal" }).success, false);
 });
 
 test("toUtf16Col: rejects out-of-range and mid-character byte columns", () => {

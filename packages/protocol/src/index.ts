@@ -217,3 +217,102 @@ export const AuditRecordSchema = z.strictObject({
   jobId: z.string().min(1).optional(),
 });
 export type AuditRecord = z.infer<typeof AuditRecordSchema>;
+
+/**
+ * PROVISIONAL Job model (E03-S04; frozen at the E02-S11/E03-S08 freeze).
+ * Fields are exactly architecture-base.md "### Job model (long builds,
+ * R20)"; the marked additions below are fields that text is silent on
+ * but the E03-S04 ACs need:
+ * - `pid` / `pidStartedAt`: lost-state detection and flock stale-reclaim
+ *   (AC3/AC4) need the holder pid and its start time (pid-reuse guard).
+ * - `JobProgressEntry.severity`: `skott_get_job` severity filtering (AC2).
+ * - `JobView.entries`/`nextSinceSeq`: the get_job delta payload (AC2).
+ * No other field is invented.
+ */
+export const JOB_MODEL_PROVISIONAL = true as const;
+
+/** ErrorObject (architecture-base: MCP tools row). */
+export const ErrorObjectSchema = z.strictObject({
+  code: z.string().min(1),
+  message: z.string(),
+  retryable: z.boolean(),
+  tier: PolicyTierSchema.optional(),
+});
+export type ErrorObject = z.infer<typeof ErrorObjectSchema>;
+
+export const JobKindSchema = z.enum(["check", "build", "bake", "bench", "setup"]);
+export type JobKind = z.infer<typeof JobKindSchema>;
+
+export const JobStateSchema = z.enum(["queued", "running", "succeeded", "failed", "cancelled", "lost"]);
+export type JobState = z.infer<typeof JobStateSchema>;
+
+/** CLI exit table (architecture-base CLI surface): 0 ok, 1 proof/check failed, 2 usage, 3 environment missing, 4 policy refused. */
+export const JOB_EXIT_CODES = [0, 1, 2, 3, 4] as const;
+export type JobExitCode = (typeof JOB_EXIT_CODES)[number];
+
+export const JobResultSchema = z.strictObject({
+  exit: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  diagnostics: z.array(DiagnosticSchema),
+  artifacts: z.array(z.string()),
+});
+export type JobResult = z.infer<typeof JobResultSchema>;
+
+/** One append-only progress entry (`<job>/log.ndjson`); `seq` is strictly increasing per job from 1. */
+export const JobProgressEntrySchema = z.strictObject({
+  seq: z.number().int().min(1),
+  ts: z.string().min(1),
+  phase: z.string().min(1),
+  pct: z.number().min(0).max(100).optional(),
+  lastLine: z.string(),
+  severity: z.enum(["info", "error", "warning", "note"]),
+});
+export type JobProgressEntry = z.infer<typeof JobProgressEntrySchema>;
+export type JobEntrySeverity = JobProgressEntry["severity"];
+
+export const JobProgressSchema = z.strictObject({
+  seq: z.number().int().min(0),
+  phase: z.string().min(1),
+  pct: z.number().min(0).max(100).optional(),
+  lastLine: z.string(),
+});
+export type JobProgress = z.infer<typeof JobProgressSchema>;
+
+/** The stored job snapshot (`<job>/job.json`), architecture-base Job model R20. */
+export const JobSchema = z.strictObject({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  id: z.string().min(1),
+  kind: JobKindSchema,
+  state: JobStateSchema,
+  createdAt: z.string().min(1),
+  startedAt: z.string().min(1).optional(),
+  endedAt: z.string().min(1).optional(),
+  host: z.string().min(1),
+  progress: JobProgressSchema,
+  result: JobResultSchema.optional(),
+  error: ErrorObjectSchema.optional(),
+  logPath: z.string().min(1),
+  /** Detached host pid (AC-added; see provisional note). */
+  pid: z.number().int().positive().optional(),
+  /** /proc start-time ticks of `pid` (AC-added; pid-reuse guard for lost/reclaim). */
+  pidStartedAt: z.string().min(1).optional(),
+});
+export type Job = z.infer<typeof JobSchema>;
+
+/** `skott_get_job` payload: the stored Job plus the filtered progress delta (AC2). */
+export const JobViewSchema = JobSchema.extend({
+  entries: z.array(JobProgressEntrySchema),
+  /** seq of the last returned entry (0 when none): pass as next sinceSeq. */
+  nextSinceSeq: z.number().int().min(0),
+  /** True when `limit` cut the delta (more entries remain after nextSinceSeq). */
+  hasMore: z.boolean(),
+});
+export type JobView = z.infer<typeof JobViewSchema>;
+
+/** `skott_get_job` input (architecture MCP table: `{jobId, sinceSeq?, severity?, limit?}`). */
+export const GetJobInputSchema = z.strictObject({
+  jobId: z.string().min(1),
+  sinceSeq: z.number().int().min(0).optional(),
+  severity: JobProgressEntrySchema.shape.severity.optional(),
+  limit: z.number().int().positive().optional(),
+});
+export type GetJobInput = z.infer<typeof GetJobInputSchema>;

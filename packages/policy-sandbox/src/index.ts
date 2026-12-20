@@ -1289,3 +1289,38 @@ export function wrapModelData(text: string): ModelData {
   const data = body.endsWith("\n") || body.length === 0 ? `${body}${MODEL_DATA_TRUNCATION_MARKER}` : `${body}\n${MODEL_DATA_TRUNCATION_MARKER}`;
   return { data, truncated: true };
 }
+
+// E03-S04: detached job runner (R20). Re-exported here so every caller
+// reaches jobs through the one policy-sandbox package; the inner
+// command still spawns only through runSandboxed above.
+export {
+  DEFAULT_GET_JOB_LIMIT,
+  MAX_GET_JOB_LIMIT,
+  acquireQueueLock,
+  appendJobEntry,
+  assertSafeJobId,
+  defaultPidAlive,
+  defaultPidStartedAt,
+  deriveJobState,
+  filterJobEntries,
+  getJob,
+  isHolderStale,
+  jobDirFor,
+  newJobId,
+  normalizeJobExit,
+  parseProcStartTime,
+  queueLockPathFor,
+  readJobEntries,
+  readJobFile,
+  readQueueHolder,
+  reclaimStaleLockIfNeeded,
+  runJobHost,
+  startJob,
+  writeJobFile,
+  type GetJobOptions,
+  type JobPidSeams,
+  type QueueHolderInfo,
+  type QueueLockHandle,
+  type StartJobOptions,
+  type StartJobResult,
+} from "./jobs.ts";
