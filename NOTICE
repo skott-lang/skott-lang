@@ -1,0 +1,32 @@
+Skott
+Copyright the Skott contributors
+
+This product includes software developed under the Apache License,
+Version 2.0 (see the LICENSE file for the full text).
+
+Credits
+-------
+This project credits Rattle, Apache-2.0: Skott is a layer over a Rattle
+compiler fork and builds on work licensed under the Apache License,
+Version 2.0. The Rattle compiler itself is not redistributed by this
+repository; see docs/LICENSING.md.
+
+Not affiliated
+--------------
+Skott is not affiliated with Anthropic, Marvel or Rattle's authors.
+Skott is an independent project and is not endorsed by, sponsored by,
+or connected with any of them.
+
+Ported corpus
+--------------
+The ported corpus in this repository was ported from material under
+the Apache License, Version 2.0, namely the anthropics/rattle
+tests/first_programs test programs (Apache-2.0, anthropics/rattle
+tests/first_programs). Ported sources are carried as original Skott
+sources plus a sha256 lock of the originals; no file copied from
+anthropics/rattle is redistributed by this repository.
+
+Licence summary
+---------------
+Code: Apache-2.0 (see LICENSE).
+Site prose: CC BY 4.0 (see docs/LICENSING.md).
