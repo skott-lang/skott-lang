@@ -1,0 +1,65 @@
+---
+import { Eye, Shield, Pencil } from '@lucide/astro';
+import Disclosure from '../ui/Disclosure.astro';
+import CodeBlock from './CodeBlock.astro';
+/** MCP tools: table ≥641 (Name · What it does · Tier glyph+word · Schema disclosure), stacked cards ≤640. */
+interface Props { tools: { name: string; purpose: string; tier: 'Read-only' | 'Sandboxed run' | 'Project write'; schemaIn?: string; schemaOut?: string }[] }
+const { tools } = Astro.props;
+const tierIcon = { 'Read-only': Eye, 'Sandboxed run': Shield, 'Project write': Pencil } as const;
+const tierCls = 'inline-flex items-center gap-1.5 whitespace-nowrap font-sans text-small text-ink-100';
+---
+<div>
+  <p class="mb-3 font-sans text-caption text-ink-300">{tools.length} tools</p>
+  <div class="hidden overflow-hidden rounded-sm border border-line sm:block">
+    <table class="w-full border-collapse font-sans text-small">
+      <thead>
+        <tr>
+          <th scope="col" class="h-11 whitespace-nowrap px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Name</th>
+          <th scope="col" class="h-11 whitespace-nowrap px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">What it does</th>
+          <th scope="col" class="h-11 whitespace-nowrap px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Tier</th>
+          <th scope="col" class="h-11 whitespace-nowrap px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Schema</th>
+        </tr>
+      </thead>
+      <tbody>
+        {tools.map((t) => {
+          const Icon = tierIcon[t.tier];
+          return (
+            <tr>
+              <td class="border-t border-line px-4 py-3 align-top"><code class="whitespace-nowrap font-mono text-small text-ink-100">{t.name}</code></td>
+              <td class="border-t border-line px-4 py-3 align-top text-ink-200">{t.purpose}</td>
+              <td class="border-t border-line px-4 py-3 align-top"><span class={tierCls}><Icon size={16} stroke-width={1.75} aria-hidden="true" class="shrink-0" />{t.tier}</span></td>
+              <td class="border-t border-line px-4 py-3 align-top">
+                <Disclosure title="Schema">
+                  <p class="mb-2 font-semibold text-ink-100">Input</p>
+                  <CodeBlock code={t.schemaIn ?? '{}'} lang="json" nested copy={false} />
+                  <p class="mb-2 mt-4 font-semibold text-ink-100">Output</p>
+                  <CodeBlock code={t.schemaOut ?? '{}'} lang="json" nested copy={false} />
+                </Disclosure>
+              </td>
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  </div>
+  <ul class="flex flex-col gap-2 sm:hidden">
+    {tools.map((t) => {
+      const Icon = tierIcon[t.tier];
+      return (
+        <li class="rounded-sm border border-line bg-fill-rest px-4 py-3 shadow-none-edge">
+          <code class="whitespace-nowrap font-mono text-small text-ink-100">{t.name}</code>
+          <p class="mt-1 font-sans text-small text-ink-200">{t.purpose}</p>
+          <p class="mt-2"><span class={tierCls}><Icon size={16} stroke-width={1.75} aria-hidden="true" class="shrink-0" />{t.tier}</span></p>
+          <div class="mt-2">
+            <Disclosure title="Schema">
+              <p class="mb-2 font-semibold text-ink-100">Input</p>
+              <CodeBlock code={t.schemaIn ?? '{}'} lang="json" nested copy={false} />
+              <p class="mb-2 mt-4 font-semibold text-ink-100">Output</p>
+              <CodeBlock code={t.schemaOut ?? '{}'} lang="json" nested copy={false} />
+            </Disclosure>
+          </div>
+        </li>
+      );
+    })}
+  </ul>
+</div>

@@ -1,0 +1,7 @@
+---
+import BaseLogo from '../Logo.astro';
+/** The single logo slot (size-7 in nav); delegates to components/Logo.astro so there is one mark definition. */
+interface Props { size?: number; maskId?: string }
+const { size = 28, maskId = 'ma-ui-logo' } = Astro.props;
+---
+<span class="inline-flex text-ink-100"><BaseLogo size={size} maskId={maskId} /></span>

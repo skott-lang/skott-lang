@@ -1,0 +1,9 @@
+---
+/** One forced-state cell with its caption (default · hover · focus · active · disabled…). */
+interface Props { caption: string }
+const { caption } = Astro.props;
+---
+<div class="flex flex-col items-start gap-2">
+  <slot />
+  <span class="font-sans text-caption text-ink-300">{caption}</span>
+</div>

@@ -1,0 +1,64 @@
+---
+import { LoaderCircle } from '@lucide/astro';
+import Input from '../ui/Input.astro';
+/** Search field + dropdown. state: idle|results|loading|empty|error|nojs. static: gallery/static positioning (relative wrapper). query: current query text. */
+interface Props {
+  state?: 'idle' | 'results' | 'loading' | 'empty' | 'error' | 'nojs';
+  query?: string;
+  label?: string;
+  static?: boolean;
+  class?: string;
+}
+const { state = 'idle', query = '', label = 'Search the docs', static: isStatic = false, class: cls = '' } = Astro.props;
+const results = [
+  { href: '/docs/#contracts', title: 'Contracts · requires and ensures', excerpt: 'requires amount > 0 must hold for every call.' },
+  { href: '/docs/#install', title: 'Getting started · install', excerpt: 'Install the CLI and run your first check.' },
+  { href: '/docs/#mcp', title: 'MCP · check tool', excerpt: 'The check tool proves contracts over MCP.' },
+] as const;
+---
+<div class={`relative ${cls}`}>
+  <Input label={label} id={undefined} value={query || undefined} placeholder="Search the docs" />
+  {
+    state === 'results' && (
+      <div class={`glass-popover animate-pop-in z-dropdown mt-2 max-h-[26rem] overflow-y-auto rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`} role="listbox" aria-label="Search results">
+        <p class="px-3 py-1.5 font-sans text-caption text-ink-300" role="status">{results.length} results</p>
+        {results.map((r, i) => (
+          <a href={r.href} role="option" aria-selected={i === 0 ? 'true' : 'false'} class={`block min-h-11 rounded-sm px-3 py-2.5 transition-colors duration-150 hover:bg-fill-ghost focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${i === 0 ? 'bg-fill-current' : ''}`}>
+            <span class="block font-sans text-small font-semibold text-ink-100">{r.title}</span>
+            <span class="mt-0.5 line-clamp-2 block font-sans text-caption text-ink-300">{r.excerpt}</span>
+          </a>
+        ))}
+      </div>
+    )
+  }
+  {
+    state === 'loading' && (
+      <div class={`glass-popover animate-pop-in z-dropdown mt-2 rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`}>
+        <p class="flex items-center gap-2 px-3 py-2.5 font-sans text-small text-ink-100" role="status">
+          <LoaderCircle size={16} stroke-width={1.75} aria-hidden="true" class="animate-spin motion-reduce:animate-none" />Loading search…
+        </p>
+      </div>
+    )
+  }
+  {
+    state === 'empty' && (
+      <div class={`glass-popover animate-pop-in z-dropdown mt-2 rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`} role="status">
+        <p class="px-3 py-2.5 font-sans text-small text-ink-100">No pages match “{query || 'zzz'}”. Try “requires”, “install” or “macOS”.</p>
+      </div>
+    )
+  }
+  {
+    state === 'error' && (
+      <div class={`glass-popover animate-pop-in z-dropdown mt-2 rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`} role="alert">
+        <p class="px-3 py-2.5 font-sans text-small text-ink-100">Search is unavailable. Browse the docs index in the sidebar.</p>
+      </div>
+    )
+  }
+  {
+    state === 'nojs' && (
+      <div class="glass-popover mt-2 rounded-md p-2" role="status">
+        <p class="px-3 py-2.5 font-sans text-small text-ink-100">Search needs JavaScript. <a href="/docs/" class="text-ink-100 underline underline-offset-[3px] decoration-white/45 hover:decoration-white">Docs index</a></p>
+      </div>
+    )
+  }
+</div>

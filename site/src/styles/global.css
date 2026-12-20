@@ -507,3 +507,7 @@ nav.top .nav-in{background:var(--nav-fill);border:1px solid var(--line);backdrop
 #screenWrap{width:100%;max-width:880px;margin-inline:auto}
 nav.top .nav-in{border-radius:999px}
 @media(max-width:900px){.hero-glass{padding:24px 18px}}
+/* DS cascade fix: the legacy unlayered `a{color}` above would otherwise beat layered
+   Tailwind text utilities on anchor buttons/links (bright fills, skip chip). */
+a.text-bright-foreground{color:var(--color-bright-foreground)}
+a.text-void-1{color:var(--color-void-1)}

@@ -1,0 +1,17 @@
+---
+import { Check, CircleX } from '@lucide/astro';
+import ProofPopover from '../../islands/ProofPopover.svelte';
+/** Tick with popover (live island). failed=true renders circle-x + "failed", dashed, no claim. Forced static render when `static` (gallery state rows). */
+interface Props { statement: string; ariaLabel: string; failed?: boolean; static?: boolean; defaultOpen?: boolean }
+const { statement, ariaLabel, failed = false, static: isStatic = false, defaultOpen = false } = Astro.props;
+---
+{
+  isStatic ? (
+    <span class={`relative inline-flex h-6 items-center gap-1.5 rounded-full border px-1.5 font-sans text-caption transition-colors duration-150 sm:px-2.5 ${failed ? 'border-dashed border-line-strong bg-fill-rest text-ink-100' : 'border-focus bg-fill-rest text-focus'}`} aria-label={ariaLabel}>
+      {failed ? <CircleX size={14} stroke-width={1.75} aria-hidden="true" /> : <Check size={14} stroke-width={2.5} aria-hidden="true" />}
+      <span class="max-sm:sr-only font-medium text-ink-100">{failed ? 'failed' : 'proved'}</span>
+    </span>
+  ) : (
+    <ProofPopover client:load statement={statement} ariaLabel={ariaLabel} failed={failed} defaultOpen={defaultOpen} />
+  )
+}

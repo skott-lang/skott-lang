@@ -1,0 +1,34 @@
+---
+import CopyButtonIsland from '../../islands/CopyButton.svelte';
+import { Copy, Check } from '@lucide/astro';
+/** size: header (code header) | inline (CommandLine); text: copied string; forced: static Copied/failure/JS-off render for the gallery. */
+interface Props { text: string; size?: 'header' | 'inline'; forced?: 'copied' | 'failure' | 'nojs' }
+const { text, size = 'header', forced } = Astro.props;
+const cls =
+  size === 'header'
+    ? 'relative inline-flex h-8 min-w-[8rem] items-center justify-center gap-1.5 rounded-sm border border-line-strong bg-fill-rest px-3 font-sans text-small font-semibold text-ink-100 transition-colors duration-150 hover:bg-fill-hover active:bg-fill-active after:absolute after:-inset-1.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus'
+    : 'relative inline-flex h-10 min-w-[8.25rem] items-center justify-center gap-1.5 rounded-xs border border-line-strong bg-fill-rest px-3 font-sans text-small font-semibold text-ink-100 transition-colors duration-150 hover:bg-fill-hover active:bg-fill-active after:absolute after:-inset-0.5 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus';
+---
+{
+  forced === 'copied' ? (
+    <button type="button" class={cls} aria-disabled="true">
+      <Check size={14} stroke-width={2.5} aria-hidden="true" />Copied
+    </button>
+  ) : forced === 'failure' ? (
+    <span class="inline-flex items-center gap-2">
+      <button type="button" class={cls}>
+        <Copy size={14} stroke-width={1.75} aria-hidden="true" />Copy
+      </button>
+      <span class="font-sans text-small text-ink-100" role="status">Copy failed. Select the text and copy it manually.</span>
+    </span>
+  ) : forced === 'nojs' ? (
+    <span class="inline-flex items-center gap-2">
+      <button type="button" class={`${cls} hidden`} hidden aria-hidden="true" tabindex="-1">
+        <Copy size={14} stroke-width={1.75} aria-hidden="true" />Copy
+      </button>
+      <span class="font-sans text-caption text-ink-300">hidden without JavaScript</span>
+    </span>
+  ) : (
+    <CopyButtonIsland client:load text={text} size={size} />
+  )
+}

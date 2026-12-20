@@ -1,0 +1,46 @@
+---
+import Button from '../ui/Button.astro';
+/** Mobile sheet (id=mobile-sheet). static: gallery-only relative positioning. open: forced open (gallery). current: current row label. */
+interface Props { static?: boolean; open?: boolean; current?: string }
+const { static: isStatic = false, open = false, current } = Astro.props;
+const links = [
+  { label: 'Home', href: '/' },
+  { label: 'Docs', href: '/docs/' },
+  { label: 'Benchmark', href: '/benchmark/' },
+  { label: 'Jeeves & MCP', href: '/#mcp' },
+  { label: 'Blog', href: 'https://github.com/skott-lang/skott/releases' },
+  { label: 'GitHub', href: 'https://github.com/skott-lang/skott' },
+] as const;
+---
+<div
+  id="mobile-sheet"
+  data-mobile-sheet
+  hidden={!open || undefined}
+  class={`glass-popover z-overlay rounded-md p-2 ${isStatic ? 'relative animate-sheet-in' : 'fixed inset-x-3 top-[4.75rem] animate-sheet-in'}`}
+>
+  <nav aria-label="Mobile">
+    {links.map((l) => (
+      <a
+        href={l.href}
+        aria-current={current === l.label ? 'page' : undefined}
+        class="flex h-11 items-center rounded-sm px-4 font-sans text-body font-semibold text-ink-100 transition-colors duration-150 hover:bg-fill-ghost active:bg-fill-active aria-[current=page]:bg-fill-current focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
+      >{l.label}</a>
+    ))}
+    <div class="mt-2"><Button variant="primary" href="/#install" class="w-full">Install</Button></div>
+  </nav>
+</div>
+{
+  !isStatic && (
+    <script is:inline>
+      (() => {
+        const sheet = document.querySelector('[data-mobile-sheet]');
+        const burger = document.querySelector('[aria-controls="mobile-sheet"]');
+        if (!sheet || !burger) return;
+        const set = (v) => { sheet.hidden = !v; burger.setAttribute('aria-expanded', String(v)); if (v) sheet.querySelector('a')?.focus(); };
+        burger.addEventListener('click', () => set(sheet.hidden));
+        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) { set(false); burger.focus(); } });
+        sheet.addEventListener('click', (e) => { if (e.target.closest('a')) set(false); });
+      })();
+    </script>
+  )
+}

@@ -1,0 +1,10 @@
+---
+import { Lightbulb } from '@lucide/astro';
+/** Note callout: title (e.g. "Measure yours:") + body slot. */
+interface Props { title: string; class?: string }
+const { title, class: cls = '' } = Astro.props;
+---
+<div role="note" class={`flex gap-3 rounded-sm border border-line bg-fill-rest p-4 shadow-none-edge ${cls}`}>
+  <Lightbulb size={20} stroke-width={1.75} aria-hidden="true" class="shrink-0 text-ink-200" />
+  <p class="font-sans text-small text-ink-200"><span class="font-semibold text-ink-100">{title}</span> <slot /></p>
+</div>

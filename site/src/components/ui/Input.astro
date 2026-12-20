@@ -1,0 +1,33 @@
+---
+import { Search } from '@lucide/astro';
+/** Search/text field: label (sr-only unless showLabel), placeholder, value, disabled, stateClass (forced focus/hover in gallery). */
+interface Props {
+  label: string;
+  placeholder?: string;
+  value?: string;
+  disabled?: boolean;
+  showLabel?: boolean;
+  stateClass?: string;
+  id?: string;
+  name?: string;
+  type?: 'search' | 'text' | 'email';
+}
+const { label, placeholder = 'Search the docs', value, disabled = false, showLabel = false, stateClass = '', id, name, type = 'search' } = Astro.props;
+---
+<div class="relative w-full">
+  <label for={id} class={showLabel ? 'mb-2 block font-sans text-small font-semibold text-ink-100' : 'sr-only'}>{label}</label>
+  <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-300" aria-hidden="true">
+    <Search size={16} stroke-width={1.75} />
+  </span>
+  <input
+    id={id}
+    name={name}
+    type={type}
+    value={value}
+    placeholder={placeholder}
+    disabled={disabled || undefined}
+    autocomplete="off"
+    class={`h-11 w-full rounded-sm border border-line-control bg-input-fill pl-10 pr-12 font-sans text-body text-ink-100 placeholder:text-ink-300 transition-colors duration-150 hover:bg-fill-rest focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus disabled:cursor-not-allowed disabled:border-dashed disabled:text-ink-disabled ${stateClass}`}
+  />
+  <kbd class="pointer-events-none absolute inset-y-0 right-3 hidden items-center font-mono text-caption text-ink-300 [@media(pointer:fine)]:flex" aria-hidden="true">/</kbd>
+</div>

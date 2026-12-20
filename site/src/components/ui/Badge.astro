@@ -1,0 +1,6 @@
+---
+/** Static pill label; never interactive. stateClass: gallery-only slot. */
+interface Props { stateClass?: string; class?: string }
+const { stateClass = '', class: cls = '' } = Astro.props;
+---
+<span class={`inline-flex h-6 w-fit items-center gap-1.5 self-start whitespace-nowrap rounded-full border border-line-strong bg-fill-rest px-2.5 font-sans text-caption font-medium leading-none text-ink-100 ${stateClass} ${cls}`}><slot /></span>

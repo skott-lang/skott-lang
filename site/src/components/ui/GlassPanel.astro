@@ -1,0 +1,11 @@
+---
+/** variant: standard (16px, p-5/6/8) | statement (24px, p-6/8/10) | nested (flat, no blur — inside a panel only). */
+interface Props { variant?: 'standard' | 'statement' | 'nested'; class?: string }
+const { variant = 'standard', class: cls = '' } = Astro.props;
+const clsMap = {
+  standard: 'glass-panel rounded-md p-5 sm:p-6 lg:p-8',
+  statement: 'glass-panel rounded-lg p-6 sm:p-8 lg:p-10',
+  nested: 'rounded-sm border border-line bg-fill-rest p-4 shadow-none-edge',
+} as const;
+---
+<div class={`${clsMap[variant]} ${cls}`}><slot /></div>

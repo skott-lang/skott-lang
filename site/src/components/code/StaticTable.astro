@@ -1,0 +1,34 @@
+---
+import StatusLabel from '../ui/StatusLabel.astro';
+/** Accessible data table in a labelled scroll frame. rows cells: {text} or {status: variant}. numericCol: index rendered right-aligned tabular. */
+interface Props {
+  heads: string[];
+  rows: { cells: ({ text: string } | { status: 'proved' | 'lowered' | 'stable' | 'pending' | 'experimental' | 'passthrough' | 'failed' | 'rejected' | 'capped' })[] }[];
+  label: string;
+  numericCol?: number;
+  class?: string;
+}
+const { heads, rows, label, numericCol, class: cls = '' } = Astro.props;
+---
+<div class={`overflow-x-auto rounded-sm border border-line focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${cls}`} tabindex="0" role="region" aria-label={label}>
+  <table class="w-full min-w-[32rem] border-collapse font-sans text-small">
+    <thead>
+      <tr>
+        {heads.map((h, i) => (
+          <th scope="col" class={`h-11 whitespace-nowrap px-4 text-caption font-medium uppercase tracking-[.08em] text-ink-300 ${i === numericCol ? 'text-right' : 'text-left'} max-sm:sticky max-sm:left-0 max-sm:z-docked max-sm:border-r max-sm:border-line max-sm:bg-void-3 ${i === 0 ? 'max-sm:sticky max-sm:left-0' : ''}`}>{h}</th>
+        ))}
+      </tr>
+    </thead>
+    <tbody>
+      {rows.map((row) => (
+        <tr>
+          {row.cells.map((cell, i) => (
+            <td class={`border-t border-line px-4 py-3 align-top text-ink-200 ${i === numericCol ? 'whitespace-nowrap text-right tabular-nums' : ''} ${i === 0 ? 'max-sm:sticky max-sm:left-0 max-sm:z-docked max-sm:border-r max-sm:border-line max-sm:bg-void-3' : ''}`}>
+              {'status' in cell ? <StatusLabel variant={cell.status} /> : <span class={i === numericCol ? 'whitespace-nowrap' : ''}>{cell.text}</span>}
+            </td>
+          ))}
+        </tr>
+      ))}
+    </tbody>
+  </table>
+</div>

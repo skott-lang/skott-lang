@@ -1,0 +1,863 @@
+---
+import Base from '../layouts/Base.astro';
+import Stage from '../components/layout/Stage.astro';
+import PageContainer from '../components/layout/PageContainer.astro';
+import PageHeader from '../components/layout/PageHeader.astro';
+import Nav from '../components/layout/Nav.astro';
+import MobileSheet from '../components/layout/MobileSheet.astro';
+import Footer from '../components/layout/Footer.astro';
+import ChapterRail from '../components/layout/ChapterRail.astro';
+import DocsShell from '../components/layout/DocsShell.astro';
+import NotFoundPanel from '../components/layout/NotFoundPanel.astro';
+import Button from '../components/ui/Button.astro';
+import IconButton from '../components/ui/IconButton.astro';
+import CopyButton from '../components/ui/CopyButton.astro';
+import Chip from '../components/ui/Chip.astro';
+import Badge from '../components/ui/Badge.astro';
+import StatusLabel from '../components/ui/StatusLabel.astro';
+import SegmentedControl from '../components/ui/SegmentedControl.astro';
+import Disclosure from '../components/ui/Disclosure.astro';
+import Input from '../components/ui/Input.astro';
+import Logo from '../components/ui/Logo.astro';
+import GlassPanel from '../components/ui/GlassPanel.astro';
+import SkipLink from '../components/ui/SkipLink.astro';
+import CodeBlock from '../components/code/CodeBlock.astro';
+import ProofCode from '../components/code/ProofCode.astro';
+import ProofTick from '../components/code/ProofTick.astro';
+import ProofList from '../components/code/ProofList.astro';
+import CommandLine from '../components/code/CommandLine.astro';
+import BenchStrip from '../components/code/BenchStrip.astro';
+import BenchBar from '../components/code/BenchBar.astro';
+import ToolList from '../components/code/ToolList.astro';
+import ToolTable from '../components/code/ToolTable.astro';
+import StaticTable from '../components/code/StaticTable.astro';
+import Toc from '../components/code/Toc.astro';
+import Search from '../components/code/Search.astro';
+import PostCard from '../components/code/PostCard.astro';
+import PrevNext from '../components/code/PrevNext.astro';
+import ArticleSurface from '../components/code/ArticleSurface.astro';
+import Callout from '../components/code/Callout.astro';
+import ReplayTile from '../islands/ReplayTile.svelte';
+import Specimen from './_ds/Specimen.astro';
+import StateCell from './_ds/StateCell.astro';
+import Section from './_ds/Section.astro';
+
+const backdrop = Astro.url.searchParams.get('backdrop') === 'still' ? 'still' : 'live';
+
+const heroCode = `fn Withdraw(balance: i64, amount: i64) -> i64
+  requires amount > 0
+  requires amount <= balance
+  ensures result == old(balance) - amount
+{
+  let mut next = balance;
+  next = next - amount;
+  return next;
+}`;
+
+const failedCode = `fn Withdraw(balance: i64, amount: i64) -> i64
+  requires amount > 0
+  ensures result >= 0
+{ return balance - amount; }`;
+
+const syntaxCode = `// contracts are checked, not trusted
+fn Withdraw(balance: i64, amount: i64) -> i64
+  requires amount > 0
+  ensures result == old(balance) - amount
+  record Receipt { total: 42 }
+{
+  let mut next = balance;
+  switch amount { 0 => "zero" }
+  return next;
+}`;
+
+const colours: [string, string, string, boolean?][] = [
+  ['void-1', 'bg-void-1', '#05070B'], ['void-2', 'bg-void-2', '#0A0E14'], ['void-3', 'bg-void-3', '#101620'], ['void-4', 'bg-void-4', '#172030'],
+  ['ink-100', 'bg-ink-100', '#EDEFF5'], ['ink-200', 'bg-ink-200', '#C4CCDD'], ['ink-300', 'bg-ink-300', '#B4BED2'], ['ink-disabled', 'bg-ink-disabled', '#8F9AB2'],
+  ['focus', 'bg-focus', '#FFFFFF'], ['line', 'bg-line', 'rgb(255 255 255/.16)', true], ['line-strong', 'bg-line-strong', 'rgb(255 255 255/.28)', true], ['line-control', 'bg-line-control', 'rgb(255 255 255/.50)', true],
+  ['fill-rest', 'bg-fill-rest', 'rgb(255 255 255/.06)', true], ['fill-hover', 'bg-fill-hover', 'rgb(255 255 255/.16)', true], ['fill-ghost', 'bg-fill-ghost', 'rgb(255 255 255/.10)', true], ['fill-current', 'bg-fill-current', 'rgb(255 255 255/.16)', true],
+  ['fill-active', 'bg-fill-active', 'rgb(5 7 11/.40)', true], ['bright', 'bg-bright', 'rgb(255 255 255/.86)', true], ['bright-hover', 'bg-bright-hover', 'rgb(255 255 255/.94)', true], ['bright-active', 'bg-bright-active', 'rgb(255 255 255/.78)', true],
+  ['bright-foreground', 'bg-bright-foreground', '#05070B'], ['code-nested', 'bg-code-nested', 'rgb(5 7 11/.50)', true], ['input-fill', 'bg-input-fill', 'rgb(5 7 11/.35)', true], ['selection', 'bg-selection', 'rgb(255 255 255/.18)', true],
+  ['arm-1', 'bg-arm-1', '#EDEFF5'], ['arm-2', 'bg-arm-2', '#B4BED2'],
+  ['arm-3', 'bg-[repeating-linear-gradient(45deg,var(--color-arm-3)_0_6px,transparent_6px_12px)]', 'hatch #EDEFF5', true],
+  ['arm-4', 'bg-[radial-gradient(circle,var(--color-arm-4)_0_1.5px,transparent_2px)] bg-[length:8px_8px]', 'dots #C4CCDD', true],
+];
+
+const typeRows: [string, string, string][] = [
+  ['hero', 'font-display text-hero font-bold uppercase tracking-[.06em]', '40 → 72'],
+  ['h1', 'font-display text-h1 font-bold uppercase tracking-[.06em]', '19 → 36'],
+  ['h2', 'font-display text-h2 font-bold uppercase tracking-[.06em]', '16.5 → 26'],
+  ['h3', 'font-sans text-h3 font-semibold', '18'],
+  ['h4', 'font-sans text-h4 font-semibold', '16'],
+  ['lede', 'font-sans text-lede', '16 → 19'],
+  ['body', 'font-sans text-body', '16'],
+  ['small', 'font-sans text-small', '14'],
+  ['caption', 'font-sans text-caption', '12'],
+  ['kicker', 'font-display text-kicker uppercase tracking-[.24em]', '12'],
+  ['code', 'font-mono text-code', '13 → 14'],
+  ['code-inline', 'font-mono text-code-inline', 'relative'],
+];
+
+const tools = [
+  { name: 'check', purpose: 'Prove every contract in a file and report what held.', tier: 'Read-only' as const, schemaIn: '{"file":"src/payments.skott"}', schemaOut: '{"proved":2,"failed":0}' },
+  { name: 'diagnostics', purpose: 'List compiler and checker diagnostics with locations.', tier: 'Read-only' as const, schemaIn: '{"file":"src/payments.skott"}', schemaOut: '{"diagnostics":[]}' },
+  { name: 'lemma_lookup', purpose: 'Find lemmas that discharge a pending contract.', tier: 'Read-only' as const, schemaIn: '{"contract":"requires amount > 0"}', schemaOut: '{"lemmas":["amount_pos"]}' },
+  { name: 'pending_proofs', purpose: 'Show contracts still awaiting a checker run.', tier: 'Sandboxed run' as const, schemaIn: '{}', schemaOut: '{"pending":[]}' },
+  { name: 'translate', purpose: 'Translate a Skott file to the generated .rt form.', tier: 'Project write' as const, schemaIn: '{"file":"src/payments.skott"}', schemaOut: '{"written":"src/payments.rt"}' },
+];
+
+const focusCls = 'outline-2 outline-offset-2 outline-focus';
+const btnStates = (hover: string, active: string) => [
+  { caption: 'default', cls: '', disabled: false },
+  { caption: 'hover', cls: hover, disabled: false },
+  { caption: 'focus', cls: focusCls, disabled: false },
+  { caption: 'active', cls: `${active} scale-[.98]`, disabled: false },
+  { caption: 'disabled', cls: '', disabled: true },
+];
+const primaryStates = btnStates('bg-bright-hover', 'bg-bright-active');
+const secondaryStates = btnStates('bg-fill-hover', 'bg-fill-active');
+const ghostStates = btnStates('bg-fill-ghost', 'bg-fill-active border border-line-strong shadow-none-edge');
+
+const sections = [
+  { href: '#tokens', label: 'Tokens' },
+  { href: '#primitives', label: 'Primitives' },
+  { href: '#layout', label: 'Layout' },
+  { href: '#code-proof', label: 'Code and proof' },
+  { href: '#bench-tools', label: 'Bench and tools' },
+  { href: '#docs-content', label: 'Docs and content' },
+  { href: '#page-samples', label: 'Page-level samples' },
+];
+---
+<Base title="Component gallery — Skott design system">
+  <meta slot="head" name="robots" content="noindex" />
+  <Stage variant={backdrop === 'still' ? 'still' : 'live'} />
+  <main id="main" class="relative z-docked">
+    <PageContainer class="pb-10 pt-28 sm:pb-12 lg:pb-16">
+      <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <SegmentedControl form="links" label="Backdrop" items={['Live stage', 'Brightest still']} selected={backdrop === 'still' ? 1 : 0} hrefs={['/design-system?backdrop=live', '/design-system?backdrop=still']} />
+        <p class="font-sans text-caption text-ink-300">Backdrop: {backdrop === 'still' ? 'still-L04 (brightest, mean luma 203), no scrim' : 'live WebGL stage'} · also ?backdrop=live|still</p>
+      </div>
+
+      <div class="mt-8">
+        <PageHeader kicker="Design system" title="Component gallery" lede="Every Skott component with its variants and states, over the live stage and over the brightest still. Dev only.">
+          <StatusLabel slot="right" variant="experimental" label="Dev only" />
+        </PageHeader>
+      </div>
+
+      <div class="mt-10 grid gap-8 lg:grid-cols-[minmax(0,1fr)_13rem]">
+        <div class="flex min-w-0 flex-col gap-16">
+
+          <Section id="tokens" title="§T Tokens">
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Colour</h3>
+              <p class="mt-2 font-mono text-caption text-ink-300">No accent, warning, error or success colour exists.</p>
+              <ul class="mt-5 grid grid-cols-2 gap-4 sm:grid-cols-3 lg:grid-cols-4">
+                {colours.map(([name, cls, hex, alpha]) => (
+                  <li class="flex flex-col gap-1.5">
+                    <span class={alpha ? `size-12 rounded-sm border border-line bg-[repeating-conic-gradient(rgb(255_255_255/0.28)_0%_25%,rgb(12_16_24/1)_0%_50%)] bg-[length:16px_16px]` : `size-12 rounded-sm border border-line ${cls}`}>
+                      {alpha && <span class={`block size-12 rounded-sm ${cls}`} />}
+                    </span>
+                    <span class="font-mono text-caption text-ink-100">{name}</span>
+                    <span class="font-mono text-caption text-ink-300">{hex}</span>
+                  </li>
+                ))}
+              </ul>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Syntax</h3>
+              <div class="mt-4"><CodeBlock code={syntaxCode} lang="skott" nested label="skott" /></div>
+              <ul class="mt-4 grid gap-2 sm:grid-cols-2">
+                {[
+                  ['syn-kw', '#FFA24D', 'text-syn-kw', 'fn mut record switch let'],
+                  ['syn-contract', '#A9C7F5', 'text-syn-contract font-bold', 'requires ensures old'],
+                  ['syn-type', '#FFCB8A', 'text-syn-type', 'Withdraw i64'],
+                  ['syn-str', '#FFE9D2', 'text-syn-str', '"zero"'],
+                  ['syn-num', '#FF8C42', 'text-syn-num', '42'],
+                  ['syn-comment', '#A3AEC6', 'text-syn-comment italic', '// contracts'],
+                  ['syn-punct', '#A3AEC6', 'text-syn-punct', '{ } ( ) ;'],
+                  ['syn-default / syn-fn', '#EDEFF5', 'text-syn-default', 'next balance'],
+                ].map(([tok, hex, cls, sample]) => (
+                  <li class="flex items-baseline gap-3 font-mono text-caption"><span class="text-ink-100">{tok}</span><span class="text-ink-300">{hex}</span><span class={cls}>{sample}</span></li>
+                ))}
+              </ul>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Type scale</h3>
+              <div class="mt-4 flex flex-col gap-4">
+                {typeRows.map(([name, cls, size]) => (
+                  <div class="grid grid-cols-[minmax(0,1fr)_7rem] items-baseline gap-4">
+                    <p class={`${cls} text-ink-100`}>{name === 'code-inline' ? <>Write less. <code class="font-mono text-code-inline">Prove it.</code></> : name === 'body' || name === 'lede' || name === 'small' ? 'The checker, not the model, decides what is proved.' : 'Write less. Prove it.'}</p>
+                    <p class="text-right font-mono text-caption text-ink-300">{name}<br />{size}</p>
+                  </div>
+                ))}
+              </div>
+              <ul class="mt-6 flex flex-col gap-2 font-sans text-small text-ink-200">
+                <li><span class="font-display font-normal">Syncopate 400 / 700</span> — display only, uppercase.</li>
+                <li><span class="font-sans font-normal">Geist Sans 400 / 500 / 600</span> — body and UI.</li>
+                <li><span class="font-mono font-normal">Geist Mono 400 / 500</span> — code, commands, proof statements.</li>
+              </ul>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Spacing</h3>
+              <ul class="mt-4 flex flex-col gap-2">
+                {[1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24].map((s) => (
+                  <li class="flex items-center gap-3">
+                    <span class="w-10 font-mono text-caption text-ink-300">{s}</span>
+                    <span class="h-3 rounded-xs bg-bright" style={`width:calc(var(--spacing) * ${s})`} aria-hidden="true"></span>
+                    <span class="font-mono text-caption text-ink-300">--spacing × {s}</span>
+                  </li>
+                ))}
+              </ul>
+              <div class="mt-6 overflow-x-auto rounded-sm border border-line" tabindex="0" role="region" aria-label="Spacing rhythm">
+                <table class="w-full min-w-[28rem] border-collapse font-sans text-small">
+                  <thead><tr><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Role</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">≤640</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">641–1024</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">≥1025</th></tr></thead>
+                  <tbody>
+                    {[['Page gutter', 'px-5 (20)', 'px-8 (32)', 'px-8 (32)'], ['Standard panel padding', 'p-5 (20)', 'p-6 (24)', 'p-8 (32)'], ['Hero / statement padding', 'p-6 (24)', 'p-8 (32)', 'p-10 (40)'], ['Code body padding', 'px-4 py-4', 'px-5 py-4', 'px-5 py-5'], ['Stack inside panel', 'gap-4', 'gap-4', 'gap-5'], ['Sibling panels / columns', 'gap-5', 'gap-6', 'gap-6 (docs gap-8)'], ['Marketing rhythm', 'py-16', 'py-20', 'py-24'], ['Long-form rhythm', 'py-10', 'py-12', 'py-16']].map((r) => (
+                      <tr>{r.map((c, i) => <td class={`border-t border-line px-4 py-3 align-top ${i === 0 ? 'font-semibold text-ink-100' : 'text-ink-200'}`}>{c}</td>)}</tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Radius</h3>
+              <ul class="mt-4 flex flex-wrap gap-5">
+                {([['xs', 'rounded-xs', '6'], ['sm', 'rounded-sm', '10'], ['md', 'rounded-md', '16'], ['lg', 'rounded-lg', '24'], ['pill', 'rounded-full', 'full']] as const).map(([name, cls, px]) => (
+                  <li class="flex flex-col items-center gap-2"><span class={`size-14 border border-line-strong bg-fill-rest ${cls}`} aria-hidden="true" /><span class="font-mono text-caption text-ink-300">{name} · {px}</span></li>
+                ))}
+              </ul>
+              <div class="mt-6 flex flex-col gap-5">
+                <div class="rounded-md border border-line bg-fill-rest p-4">
+                  <p class="font-mono text-caption text-ink-300">16 panel, 4px inset → 12 child</p>
+                  <div class="mt-2 rounded-[calc(var(--radius-md)-.25rem)] border border-line-strong bg-fill-hover p-3 font-sans text-small text-ink-100">rounded-[calc(var(--radius-md)-.25rem)]</div>
+                </div>
+                <div class="inline-flex h-13 w-full max-w-sm items-center gap-1 rounded-sm border border-line bg-fill-rest p-1 sm:w-auto">
+                  <span class="inline-flex h-11 flex-1 items-center justify-center rounded-xs bg-bright px-4 font-sans text-small font-semibold text-bright-foreground">10 track, 4px inset → 6 item</span>
+                </div>
+                <div class="flex flex-wrap items-center gap-3">
+                  <span class="inline-flex h-10 items-center rounded-full border border-line glass-nav px-4 font-sans text-small text-ink-100">pill nav</span>
+                  <Button variant="nav">pill Install</Button>
+                </div>
+                <div class="overflow-hidden rounded-md border border-line">
+                  <div class="rounded-[inherit] bg-fill-hover p-3 font-sans text-small text-ink-100">flush child · rounded-[inherit]</div>
+                </div>
+              </div>
+            </GlassPanel>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Glass tiers</h3>
+              <Specimen on="still" title="Five tiers + nested + solid fallback, on still-L04">
+                <div class="flex flex-col gap-5">
+                  {[
+                    ['glass-nav', 'glass-nav rounded-full px-5 py-3', 'nav · floor .80 · blur 24 · pill'],
+                    ['glass-panel', 'glass-panel rounded-md p-5', 'panel · floor .72 · blur 24 · radius 16'],
+                    ['glass-code', 'glass-code rounded-md p-5', 'code · floor .82 · blur 20 · radius 16'],
+                    ['glass-popover', 'glass-popover rounded-md p-5', 'popover · floor .90 · blur 28 · radius 16'],
+                    ['glass-chip', 'glass-chip inline-flex rounded-full px-4 py-2', 'chip · floor .78 · blur 20 · pill'],
+                  ].map(([name, cls, meta]) => (
+                    <div class={cls}>
+                      <p class="font-sans text-small font-semibold text-ink-100">{name}</p>
+                      <p class="font-sans text-caption text-ink-300">{meta}</p>
+                    </div>
+                  ))}
+                  <div class="glass-panel rounded-md p-5">
+                    <p class="font-sans text-small font-semibold text-ink-100">Nested (flat, no blur)</p>
+                    <div class="mt-3 rounded-sm border border-line bg-fill-rest p-4 shadow-none-edge">
+                      <p class="font-sans text-small text-ink-200">flat bg-fill-rest row</p>
+                      <div class="mt-2 rounded-sm border border-line bg-code-nested p-3 shadow-none-edge"><code class="font-mono text-code text-syn-default">bg-code-nested code</code></div>
+                    </div>
+                  </div>
+                </div>
+              </Specimen>
+              <div class="mt-5" data-glass="solid">
+                <div class="flex flex-col gap-3">
+                  <p class="font-mono text-caption text-ink-300">Fallback — data-glass=&quot;solid&quot; (solid fills, blur off)</p>
+                  <div class="glass-nav rounded-full px-5 py-3"><p class="font-sans text-small font-semibold text-ink-100">glass-nav solid</p></div>
+                  <div class="glass-panel rounded-md p-5"><p class="font-sans text-small font-semibold text-ink-100">glass-panel solid</p></div>
+                  <div class="glass-code rounded-md p-5"><p class="font-sans text-small font-semibold text-ink-100">glass-code solid</p></div>
+                  <div class="glass-popover rounded-md p-5"><p class="font-sans text-small font-semibold text-ink-100">glass-popover solid</p></div>
+                  <div class="glass-chip inline-flex rounded-full px-4 py-2"><p class="font-sans text-small font-semibold text-ink-100">glass-chip solid</p></div>
+                </div>
+              </div>
+            </div>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Shadow · z · motion</h3>
+              <ul class="mt-4 flex flex-wrap gap-5 font-mono text-caption text-ink-300">
+                <li class="flex flex-col items-center gap-2"><span class="size-16 rounded-md bg-void-3 shadow-glass-nav" aria-hidden="true" />glass-nav</li>
+                <li class="flex flex-col items-center gap-2"><span class="size-16 rounded-md bg-void-3 shadow-glass-panel" aria-hidden="true" />glass-panel</li>
+                <li class="flex flex-col items-center gap-2"><span class="size-16 rounded-md bg-void-3 shadow-glass-popover" aria-hidden="true" />glass-popover</li>
+                <li class="flex flex-col items-center gap-2"><span class="size-16 rounded-md bg-void-3 shadow-none-edge" aria-hidden="true" />none-edge</li>
+              </ul>
+              <p class="mt-5 font-mono text-caption text-ink-300">z-base 0 · z-docked 10 · z-dropdown 1000 · z-sticky 1100 · z-overlay 1300 · z-popover 1500 · z-skipLink 1600</p>
+              <div class="mt-5 flex flex-wrap gap-4">
+                <ReplayTile label="rise" anim="animate-rise" />
+                <ReplayTile label="reveal" anim="animate-reveal" />
+                <ReplayTile label="pop-in" anim="animate-pop-in" />
+                <ReplayTile label="sheet-in" anim="animate-sheet-in" />
+                <ReplayTile label="tick-pop" anim="animate-tick-pop" />
+              </div>
+              <p class="mt-3 font-sans text-caption text-ink-300">Reduced motion drops movement to a short opacity fade; tiles show instantly.</p>
+            </GlassPanel>
+          </Section>
+<Section id="primitives" title="§P Primitives">
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Button</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Button · variant: primary|secondary|ghost|nav · href? · icon? · disabled? — loading: N/A (no async buttons)</p>
+              {(['primary', 'secondary', 'ghost'] as const).map((variant) => {
+                const states = variant === 'primary' ? primaryStates : variant === 'secondary' ? secondaryStates : ghostStates;
+                return (
+                  <div class="mt-5">
+                    <p class="mb-3 font-sans text-small font-semibold text-ink-100">{variant}</p>
+                    <div class="flex flex-wrap gap-5">
+                      {states.map((s) => (
+                        <StateCell caption={s.caption}><Button variant={variant} disabled={s.disabled} stateClass={s.cls}>{variant === 'primary' ? 'Go home' : variant === 'secondary' ? 'Read the docs' : 'See the benchmark'}</Button></StateCell>
+                      ))}
+                      <StateCell caption="live"><Button variant={variant} icon={variant === 'ghost' ? 'copy' : 'arrow-right'}>{variant === 'ghost' ? 'Copy' : 'Continue'}</Button></StateCell>
+                    </div>
+                  </div>
+                );
+              })}
+              <div class="mt-6 flex flex-col gap-5">
+                <div class="flex flex-col gap-3 sm:flex-row">
+                  <Button variant="primary" href="/" class="w-full sm:w-auto">Go home</Button>
+                  <Button variant="secondary" href="/docs/" class="w-full sm:w-auto">Read the docs</Button>
+                </div>
+                <p class="font-sans text-caption text-ink-300">CTA pair · w-full sm:w-auto</p>
+                <div class="flex flex-wrap items-center gap-3">
+                  <Button variant="nav" href="/#install">Install</Button>
+                  <Button variant="secondary" href="/">← Back to Home</Button>
+                </div>
+                <p class="font-sans text-caption text-ink-300">nav Install (h-10 rounded-full, ≥641) · link-button</p>
+              </div>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">IconButton</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">IconButton · icon: menu|x · expanded? · controls? · disabled?</p>
+              <div class="mt-4 flex flex-wrap gap-5">
+                <StateCell caption="default"><IconButton icon="menu" label="Open menu" expanded={false} controls="mobile-sheet" /></StateCell>
+                <StateCell caption="open (x)"><IconButton icon="x" label="Close menu" expanded={true} controls="mobile-sheet" /></StateCell>
+                <StateCell caption="hover"><IconButton icon="menu" label="Open menu (hover demo)" stateClass="bg-fill-hover text-ink-100" /></StateCell>
+                <StateCell caption="focus"><IconButton icon="menu" label="Open menu (focus demo)" stateClass={focusCls} /></StateCell>
+                <StateCell caption="active"><IconButton icon="menu" label="Open menu (active demo)" stateClass="bg-fill-active" /></StateCell>
+                <StateCell caption="disabled"><IconButton icon="menu" label="Open menu (disabled demo)" disabled /></StateCell>
+              </div>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">CopyButton</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">CopyButton · size: header|inline · text — outcome in the same box, width pinned, aria-live</p>
+              <div class="mt-4 flex flex-col gap-5">
+                <div class="flex flex-wrap items-end gap-5">
+                  <StateCell caption="header · live"><CopyButton text="skott check" size="header" /></StateCell>
+                  <StateCell caption="inline · live"><CopyButton text="skott check" size="inline" /></StateCell>
+                  <StateCell caption="default"><CopyButton text="skott check" size="header" forced="copied" /></StateCell>
+                </div>
+                <div class="flex flex-wrap gap-5">
+                  <StateCell caption="Copied"><CopyButton text="skott check" size="header" forced="copied" /></StateCell>
+                  <StateCell caption="failure"><CopyButton text="skott check" size="header" forced="failure" /></StateCell>
+                  <StateCell caption="JS off"><CopyButton text="skott check" size="header" forced="nojs" /></StateCell>
+                </div>
+              </div>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Chip</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Chip · cmd? (copies `skott &lt;cmd&gt;`) · href?</p>
+              <div class="mt-4 flex flex-wrap gap-2">
+                <Chip cmd="init" /><Chip cmd="check" /><Chip cmd="build" /><Chip cmd="mcp" />
+              </div>
+              <div class="mt-5 flex flex-wrap gap-5">
+                <StateCell caption="hover"><Chip stateClass="bg-fill-hover">check</Chip></StateCell>
+                <StateCell caption="focus"><Chip stateClass={focusCls}>check</Chip></StateCell>
+                <StateCell caption="active"><Chip stateClass="bg-fill-active">check</Chip></StateCell>
+                <StateCell caption="Copied"><Chip stateClass="">check</Chip></StateCell>
+              </div>
+              <p class="mt-3 font-sans text-caption text-ink-300">Height 44 at 375, 36 at ≥641 with hit extension.</p>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Badge · StatusLabel</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Badge (static, never interactive) · StatusLabel · variant ×9 (glyph + word)</p>
+              <div class="mt-4 flex flex-wrap gap-2">
+                <Badge>0.x preview, syntax may change</Badge><Badge>Release</Badge><Badge>Post</Badge>
+              </div>
+              <div class="mt-5 flex flex-wrap gap-2">
+                <StatusLabel variant="proved" /><StatusLabel variant="lowered" /><StatusLabel variant="stable" /><StatusLabel variant="pending" /><StatusLabel variant="experimental" /><StatusLabel variant="passthrough" /><StatusLabel variant="failed" /><StatusLabel variant="rejected" /><StatusLabel variant="capped" />
+              </div>
+              <p class="mt-3 font-sans text-caption text-ink-300">failed / rejected / capped carry a dashed border as the second cue. Read-only; interactive states N/A.</p>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">SegmentedControl</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">SegmentedControl · form: toggle|tabs|links · items · selected?</p>
+              <div class="mt-4 flex flex-col gap-5">
+                <div><p class="mb-2 font-sans text-small text-ink-200">P3 form — aria-pressed toggle (live)</p><SegmentedControl form="toggle" label="Metric" items={['Tokens', 'Time']} /></div>
+                <div><p class="mb-2 font-sans text-small text-ink-200">P4 — APG tabs (live, arrows/Home/End)</p><SegmentedControl form="tabs" label="Client" items={['Claude Code', 'Cursor', 'Other']} /></div>
+                <div><p class="mb-2 font-sans text-small text-ink-200">P5 — link form, aria-current</p><SegmentedControl form="links" label="Blog view" items={['Posts', 'Changelog']} selected={0} hrefs={['#segmented', '#segmented']} /></div>
+                <div>
+                  <p class="mb-2 font-sans text-small text-ink-200">Item states (forced rows)</p>
+                  <div class="flex flex-wrap gap-5">
+                    <StateCell caption="unselected default"><SegmentedControl form="links" label="States default" items={['Tokens', 'Time']} selected={-1} /></StateCell>
+                    <StateCell caption="unselected hover"><SegmentedControl form="links" label="States hover" items={['Tokens', 'Time']} selected={-1} stateClass="bg-fill-ghost" /></StateCell>
+                    <StateCell caption="selected"><SegmentedControl form="links" label="States selected" items={['Tokens', 'Time']} selected={0} /></StateCell>
+                    <StateCell caption="selected + hover"><SegmentedControl form="links" label="States sel hover" items={['Tokens', 'Time']} selected={0} stateClass="bg-bright-hover" stateTarget="selected" /></StateCell>
+                    <StateCell caption="selected + active"><SegmentedControl form="links" label="States sel active" items={['Tokens', 'Time']} selected={0} stateClass="bg-bright-active" stateTarget="selected" /></StateCell>
+                  </div>
+                  <p class="mt-2 font-sans text-caption text-ink-300">Disabled item: see live toggle with a disabled index in §B Bench.</p>
+                </div>
+              </div>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Disclosure</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Disclosure · title · open?</p>
+              <div class="mt-4 flex flex-col gap-3">
+                <Disclosure title="check — Input / Output schema">Input and output tool schema for <code class="font-mono">check</code>.</Disclosure>
+                <Disclosure title="check — Input / Output schema" open>Input <CodeBlock code={'{"file":"src/payments.skott"}'} lang="json" nested copy={false} /> Output <CodeBlock code={'{"proved":2,"failed":0}'} lang="json" nested copy={false} /></Disclosure>
+              </div>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Input / Search field</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Input · label · placeholder? · disabled? — error N/A at field level</p>
+              <div class="mt-4 flex flex-col gap-5">
+                <StateCell caption="default"><Input label="Search the docs" /></StateCell>
+                <StateCell caption="hover"><Input label="Search the docs (hover)" stateClass="bg-fill-rest" /></StateCell>
+                <StateCell caption="focus"><Input label="Search the docs (focus)" stateClass={focusCls} /></StateCell>
+                <StateCell caption="filled"><Input label="Search the docs (filled)" value="requires" /></StateCell>
+                <StateCell caption="disabled"><Input label="Search the docs (disabled)" disabled /></StateCell>
+                <p class="font-sans text-caption text-ink-300">The `/` kbd hint is hidden on coarse pointers. 16px text so touch never zooms.</p>
+              </div>
+            </GlassPanel>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Logo · GlassPanel · SkipLink</h3>
+              <div class="mt-4 flex flex-col gap-5">
+                <Specimen on="still" title="Logo on glass-nav / glass-panel / favicon tile">
+                  <div class="flex flex-wrap items-center gap-5">
+                    <span class="glass-nav inline-flex rounded-full p-3 text-ink-100"><Logo size={28} maskId="ma-gal-nav" /></span>
+                    <span class="glass-panel inline-flex rounded-md p-3 text-ink-100"><Logo size={28} maskId="ma-gal-panel" /></span>
+                    <span class="inline-flex size-12 items-center justify-center rounded-lg bg-void-1 text-ink-100"><Logo size={28} maskId="ma-gal-fav" /></span>
+                  </div>
+                </Specimen>
+                <GlassPanel>
+                  <p class="font-sans text-small font-semibold text-ink-100">GlassPanel standard</p>
+                  <p class="mt-1 font-sans text-small text-ink-200">Padding 20 / 24 / 32 by breakpoint.</p>
+                  <div class="mt-3"><Button variant="secondary">Inside</Button></div>
+                  <GlassPanel variant="nested" class="mt-4">
+                    <p class="font-sans text-small font-semibold text-ink-100">Nested panel (flat)</p>
+                    <p class="mt-1 font-sans text-small text-ink-200">No blur, shadow-none-edge.</p>
+                  </GlassPanel>
+                </GlassPanel>
+                <GlassPanel variant="statement">
+                  <p class="font-sans text-small font-semibold text-ink-100">GlassPanel statement</p>
+                  <p class="mt-1 font-sans text-small text-ink-200">Padding 24 / 32 / 40, radius 24.</p>
+                  <div class="mt-3"><Button variant="primary">Inside</Button></div>
+                </GlassPanel>
+                <GlassPanel>
+                  <p class="font-sans text-small font-semibold text-ink-100">SkipLink</p>
+                  <div class="mt-3"><SkipLink forcedVisible /></div>
+                  <p class="mt-2 font-sans text-caption text-ink-300">Visible on first Tab.</p>
+                </GlassPanel>
+              </div>
+            </div>
+          </Section>
+<Section id="layout" title="§L Layout">
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Nav</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Nav · static? (gallery positioning only) · shrunk? · current?</p>
+              <div class="mt-4 flex flex-col gap-5">
+                <Specimen on="still" title="Nav default (h-16) — Home current, Docs hover forced by live hover">
+                  <Nav static current="Home" />
+                </Specimen>
+                <Specimen on="still" title="Nav shrunk (data-shrunk=true, h-13)">
+                  <Nav static shrunk current="Docs" />
+                </Specimen>
+                <p class="font-sans text-caption text-ink-300">Mobile bar ≤640: resize to 375 — links collapse to the burger. Trigger: burger IconButton (aria-controls=&quot;mobile-sheet&quot;). The real fixed Nav also stays mounted at the top of this page via Base.</p>
+              </div>
+            </div>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">MobileMenu / MobileSheet</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">MobileSheet · static? · open? · current? — selector #mobile-sheet</p>
+              <Specimen on="still" title="Sheet open (375 behaviour within the specimen)" class="mt-4">
+                <div class="flex items-center justify-between gap-3">
+                  <span class="font-sans text-small font-semibold text-ink-100">Burger opens the sheet below</span>
+                  <IconButton icon="x" label="Close menu" expanded={true} controls="mobile-sheet" />
+                </div>
+                <div class="mt-3"><MobileSheet static open current="Docs" /></div>
+                <p class="mt-3 font-sans text-caption text-ink-300">Close: burger, Esc, link tap. Focus trapped inside, returns to the burger.</p>
+              </Specimen>
+            </div>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Footer</h3>
+              <Specimen on="still" class="mt-4"><Footer /></Specimen>
+            </div>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">ChapterRail</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">ChapterRail · items · current? · static? · hiddenState?</p>
+              <Specimen on="still" class="mt-4" caption="Hidden below 1025 and while the footer is in view. At 375/768: not rendered below 1025.">
+                <div class="hidden lg:block"><ChapterRail static current={1} hoverIndex={2} focusIndex={3} /></div>
+                <p class="font-sans text-caption text-ink-300 lg:hidden">Not rendered below 1025</p>
+              </Specimen>
+              <p class="mt-2 font-sans text-caption text-ink-300">States: idle · current (Syntax) · hover label open (MCP) · focus label open (Jeeves) · hidden (data-hidden=true, caption only).</p>
+            </div>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Stage</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Stage · variant: live|calm|still — toggle at the top of this page</p>
+              <div class="mt-4 grid gap-5 sm:grid-cols-2">
+                <figure class="overflow-hidden rounded-md border border-line">
+                  <img src="/stills/still-L02.jpg" alt="Calm stage still" class="aspect-video w-full object-cover" />
+                  <figcaption class="bg-void-2 p-3 font-mono text-caption text-ink-300">calm · still-L02 + --stage-calm-dim scrim · grain .03</figcaption>
+                </figure>
+                <figure class="overflow-hidden rounded-md border border-line">
+                  <img src="/stills/still-L04.jpg" alt="Brightest still" class="aspect-video w-full object-cover" />
+                  <figcaption class="bg-void-2 p-3 font-mono text-caption text-ink-300">still · still-L04 · grain .06 · no scrim</figcaption>
+                </figure>
+              </div>
+            </div>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">PageContainer</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">PageContainer · widths: page 79rem · wide 55rem · read 47.5rem · narrow 40rem · popover 21.25rem</p>
+              <div class="outline outline-1 outline-dashed outline-line-strong mt-4 px-5 py-4 sm:px-8">
+                <p class="font-sans text-caption text-ink-300">Gutter 20 (≤640) / 32 (≥641). The dashed outline is the page box this gallery sits in.</p>
+              </div>
+              <ul class="mt-4 flex flex-col gap-2">
+                {[['max-w-page', '79rem'], ['max-w-wide', '55rem'], ['max-w-read', '47.5rem'], ['max-w-narrow', '40rem'], ['max-w-popover', '21.25rem']].map(([cls, px]) => (
+                  <li class="flex items-center gap-3"><span class="font-mono text-caption text-ink-100">{cls}</span><span class="h-3 flex-1 rounded-xs border border-dashed border-line-strong" aria-hidden="true" /><span class="font-mono text-caption text-ink-300">{px}</span></li>
+                ))}
+              </ul>
+            </GlassPanel>
+
+            <div class="flex flex-col gap-5">
+              <div>
+                <h3 class="font-sans text-h3 font-semibold text-ink-100">PageHeader</h3>
+                <p class="mt-1 font-mono text-caption text-ink-300">PageHeader · kicker · title · lede? · inside? — right slot</p>
+              </div>
+              <PageHeader kicker="Benchmark" title="Benchmark" lede="Tokens and wall time for an AI-written verified CLI, with the method and how to rerun it.">
+                <StatusLabel slot="right" variant="pending" />
+              </PageHeader>
+              <ArticleSurface>
+                <PageHeader inside kicker="Docs" title="Getting started" lede="Inside an ArticleSurface." />
+                <p>Body copy under an inside-variant header.</p>
+              </ArticleSurface>
+            </div>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">DocsShell</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">DocsShell · slots: sidebar · mobileMenu · toc · default (article)</p>
+              <div class="-mx-10 -mb-14 -mt-10 mt-4 max-h-[1180px] overflow-y-auto px-10 pb-14 pt-10">
+                <DocsShell>
+                  <div slot="sidebar" class="flex flex-col gap-4">
+                    <Search state="idle" label="Search the docs" static />
+                    <nav aria-label="Docs sections" class="glass-panel rounded-md p-2">
+                      {['Requirements', 'Install', 'First project', 'Check it', 'Hover a proof', 'Next steps'].map((l, i) => (
+                        <a href="#docsshell" aria-current={i === 1 ? 'page' : undefined} class={`flex min-h-11 items-center rounded-sm px-3 font-sans text-small text-ink-200 transition-colors duration-150 hover:bg-fill-ghost hover:text-ink-100 active:bg-fill-active aria-[current=page]:bg-fill-current aria-[current=page]:font-semibold aria-[current=page]:text-ink-100 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${i === 2 ? 'bg-fill-ghost text-ink-100' : ''}`}>{l}</a>
+                      ))}
+                    </nav>
+                  </div>
+                  <nav slot="mobileMenu" aria-label="Docs sections mobile" class="flex flex-col">
+                    {['Requirements', 'Install', 'First project', 'Check it', 'Hover a proof', 'Next steps'].map((l, i) => (
+                      <a href="#docsshell" aria-current={i === 1 ? 'page' : undefined} class={`flex min-h-11 items-center rounded-sm px-3 font-sans text-small text-ink-200 aria-[current=page]:bg-fill-current aria-[current=page]:font-semibold aria-[current=page]:text-ink-100 ${i === 2 ? 'bg-fill-ghost text-ink-100' : ''}`}>{l}</a>
+                    ))}
+                  </nav>
+                  <div slot="toc"><Toc items={[{ href: '#requirements', label: 'Requirements', current: true }, { href: '#install', label: 'Install' }, { href: '#first-project', label: 'First project' }]} /></div>
+                  <ArticleSurface class="max-w-read">
+                    <h2>Install</h2>
+                    <p>Article column inside the real DocsShell grid: 248 sidebar · fluid article · 208 toc at ≥1025; two columns at 768; Docs menu bar at 375.</p>
+                    <p>Sticky columns exercise on scroll within this frame.</p>
+                  </ArticleSurface>
+                </DocsShell>
+              </div>
+            </div>
+          </Section>
+<Section id="code-proof" title="§C Code and proof">
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">CodeBlock</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">CodeBlock · code · lang: skott|bash|json|toml · nested? — Copy always in the header row</p>
+              <div class="mt-4 flex flex-col gap-5">
+                <Specimen on="still" title="Standalone on glass-code (still-L04 band)">
+                  <CodeBlock code={heroCode} lang="skott" label="payments.skott" />
+                </Specimen>
+                <ArticleSurface>
+                  <h2>Nested in an article</h2>
+                  <CodeBlock code={heroCode} lang="skott" nested label="payments.skott" />
+                  <p>Languages:</p>
+                </ArticleSurface>
+                <div class="grid gap-5 lg:grid-cols-2">
+                  <CodeBlock code="npm install -g @skott-lang/cli" lang="bash" label="bash" />
+                  <CodeBlock code={'{"proved":2,"failed":0}'} lang="json" label="json" />
+                  <CodeBlock code={'[tool.skott]\ncompiler = "rattle-3f9a2c1"'} lang="toml" label="toml" />
+                  <CodeBlock code="skott init --compiler-lock compiler.lock && skott check --json ./src/payments.skott --remote ci-runner-01" lang="bash" label="long line (inner scroll)" />
+                </div>
+                <p class="font-sans text-caption text-ink-300">Scrolled state: the long-line block scrolls inside its own pre (focus ring inset); the page never scrolls sideways. No-header variant N/A by rule — Copy still sits in a header row.</p>
+              </div>
+            </div>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">ProofCode + ProofTick</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">ProofCode · code · ticks (line → statement) · failedLines? — 1280 shows “proved”, 375 glyph-only, 44px gutter</p>
+              <div class="mt-4 flex flex-col gap-5">
+                <ProofCode code={heroCode} ticks={{ 1: 'requires amount > 0', 2: 'requires amount <= balance', 3: 'ensures result == old(balance) - amount' }} />
+                <div>
+                  <p class="mb-2 font-sans text-caption text-ink-300">Failed state</p>
+                  <ProofCode code={failedCode} ticks={{ 1: 'requires amount > 0' }} failedLines={[2]} label="Failed line sample" />
+                </div>
+                <div class="flex flex-wrap gap-5">
+                  <StateCell caption="proved (static)"><ProofTick statement="requires amount > 0" ariaLabel="Proved: requires amount > 0" static /></StateCell>
+                  <StateCell caption="failed (static)"><ProofTick statement="" ariaLabel="Failed: ensures result >= 0" failed static /></StateCell>
+                  <StateCell caption="live tick"><ProofTick statement="requires amount > 0" ariaLabel="Proved: requires amount > 0" /></StateCell>
+                </div>
+                <p class="font-sans text-caption text-ink-300">Tick states: proved default/hover/focus/active live on the tick above; failed = circle-x + “failed”, dashed border, no claim. Appear animation replays via the rise/tick-pop tiles in §T.</p>
+              </div>
+            </div>
+
+            <div id="proof-popover-spec">
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">ProofPopover</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">ProofPopover (island) · statement · ariaLabel · failed? — trigger [data-tick], selector [role=tooltip], close Esc / leave / outside</p>
+              <div class="mt-4 flex flex-col gap-5">
+                <GlassPanel>
+                  <p class="font-sans text-small text-ink-200">Hover, focus or tap the tick. Content: “Proved: <code class="font-mono">requires amount &gt; 0</code> holds for every call.” / “Checked by Rattle on the generated .rt · proved with Rattle 3f9a2c1, 2026-12-20” / link “View generated .rt”.</p>
+                  <div class="mt-4 flex flex-col items-start gap-3"><span class="font-sans text-small font-semibold text-ink-100">Open popover</span><ProofTick statement="requires amount > 0" ariaLabel="Proved: requires amount > 0" defaultOpen /></div>
+                </GlassPanel>
+                <Specimen on="still" title="Flip demo — tick near the top edge flips the popover below">
+                  <div class="flex justify-start pt-2"><ProofTick statement="requires amount > 0" ariaLabel="Proved (flip demo): requires amount > 0" /></div>
+                </Specimen>
+                <Specimen on="still" title="Clamp demo — tick at the right edge clamps to 12px (resize to 375)">
+                  <div class="flex justify-end pt-10"><ProofTick statement="requires amount > 0" ariaLabel="Proved (clamp demo): requires amount > 0" /></div>
+                </Specimen>
+              </div>
+            </div>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Overlays</h3>
+              <div class="mt-3 overflow-x-auto" tabindex="0" role="region" aria-label="Overlay inventory">
+                <table class="w-full min-w-[30rem] border-collapse font-sans text-small">
+                  <thead><tr><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Surface</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Trigger</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Selector</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Close</th></tr></thead>
+                  <tbody>
+                    {[['MobileSheet', 'burger IconButton', '#mobile-sheet', 'burger · Esc · link tap'], ['ProofPopover', '[data-tick] hover/focus/tap', '[role=tooltip]', 'Esc · pointer leave · outside tap'], ['Search dropdown', 'field focus/typing or /', '[role=listbox]', 'Esc · outside · blur']].map((r) => (
+                      <tr>{r.map((c, i) => <td class={`border-t border-line px-4 py-3 align-top ${i === 0 ? 'font-semibold text-ink-100' : 'text-ink-200'}`}><code class="font-mono">{c}</code></td>)}</tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p class="mt-2 font-sans text-caption text-ink-300">Third-party layers: none (own clamp/flip). Canvas: the WebGL Stage only.</p>
+            </GlassPanel>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">ProofList</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">ProofList · statements — JS-on rows, then the JS-off static list</p>
+              <div class="mt-4 flex flex-col gap-5">
+                <GlassPanel>
+                  <ProofList statements={['requires amount > 0', 'ensures balance == old(balance) - amount', 'ensures result.len() <= input.len()']} />
+                </GlassPanel>
+                <GlassPanel>
+                  <p class="mb-3 font-sans text-caption text-ink-300">What shows without JavaScript</p>
+                  <ProofList nojs statements={['requires amount > 0', 'ensures balance == old(balance) - amount', 'ensures result.len() <= input.len()']} />
+                </GlassPanel>
+              </div>
+            </div>
+
+            <GlassPanel>
+              <div class="flex flex-col gap-4">
+                <div>
+                  <h3 class="font-sans text-h3 font-semibold text-ink-100">CommandLine</h3>
+                  <p class="mt-1 font-mono text-caption text-ink-300">CommandLine · command — wraps, never overflows</p>
+                </div>
+                <CommandLine command="npm install -g @skott-lang/cli" />
+                <CommandLine command="skott init my-project" />
+                <CommandLine command="skott mcp --config ~/.config/skott/mcp.json --remote ci-runner-01 --sandbox bubblewrap" />
+                <div class="flex flex-wrap gap-5">
+                  <StateCell caption="inline Copy default"><CopyButton text="npm install -g @skott-lang/cli" size="inline" /></StateCell>
+                  <StateCell caption="inline Copied"><CopyButton text="npm install -g @skott-lang/cli" size="inline" forced="copied" /></StateCell>
+                </div>
+              </div>
+            </GlassPanel>
+          </Section>
+<Section id="bench-tools" title="§B Bench and tools">
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">BenchStrip / BenchBar</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">BenchStrip · mode: pending|sample — sample exists only in this dev gallery (data-sample)</p>
+              <div class="mt-4 flex flex-col gap-5">
+                <BenchStrip mode="pending" />
+                <Specimen on="still" title="Measured layout (design sample)">
+                  <BenchStrip mode="sample" caption="Layout sample, not a result" />
+                </Specimen>
+                <GlassPanel>
+                  <p class="mb-3 font-sans text-caption text-ink-300">BenchBar rows (sample) — arms: solid / solid / hatch / dots, widths 33/47/78/100%. At 375 rows stack.</p>
+                  <div class="flex flex-col gap-4" data-sample="layout-sample">
+                    <BenchBar label="Skott syntax" sub="lowest median" pct={33} value="41k (±6k)" pattern="solid1" />
+                    <BenchBar label="plain .rt" pct={47} value="58k (±9k)" pattern="solid2" />
+                    <BenchBar label="Rattle without MCP" pct={78} value="97k (±14k)" pattern="hatch" />
+                    <BenchBar label="Verus" pct={100} value="124k (±21k)" pattern="dots" />
+                    <BenchBar label="Skott syntax (pending)" value="—" />
+                  </div>
+                </GlassPanel>
+              </div>
+            </div>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">ToolTable / ToolList</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">ToolList · tools (compact) — ToolTable · tools ≥641 table, ≤640 cards</p>
+              <div class="mt-4 flex flex-col gap-6">
+                <ToolList tools={tools} />
+                <ToolTable tools={tools} />
+              </div>
+            </GlassPanel>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">StaticTable</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">StaticTable · heads · rows · label — 375: first column sticky, scrolls inside frame</p>
+              <div class="mt-4">
+                <StaticTable
+                  label="Grammar coverage"
+                  heads={['Construct', 'Status', 'Lowers to']}
+                  rows={[
+                    { cells: [{ text: 'fn' }, { status: 'lowered' }, { text: '.rt' }] },
+                    { cells: [{ text: 'record' }, { status: 'lowered' }, { text: '.rt' }] },
+                    { cells: [{ text: 'switch expression' }, { status: 'lowered' }, { text: '.rt' }] },
+                    { cells: [{ text: 'in / ref' }, { status: 'passthrough' }, { text: 'as written' }] },
+                    { cells: [{ text: 'namespace' }, { status: 'rejected' }, { text: '—' }] },
+                    { cells: [{ text: 'rt { … }' }, { status: 'passthrough' }, { text: 'as written' }] },
+                  ]}
+                />
+              </div>
+            </GlassPanel>
+          </Section>
+
+          <Section id="docs-content" title="§D Docs and content">
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Toc</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Toc · items — ≥1025 only</p>
+              <GlassPanel class="mt-4 max-w-popover">
+                <Toc items={[{ href: '#toc', label: 'Install', current: true }, { href: '#toc', label: 'First project' }, { href: '#toc', label: 'Requires', depth: 1 }, { href: '#toc', label: 'Check it' }, { href: '#toc', label: 'Next steps' }]} hoverIndex={1} focusIndex={2} />
+              </GlassPanel>
+              <p class="mt-2 font-sans text-caption text-ink-300">States: default · hover · focus · active · current. Below 1025: caption “Not rendered below 1025” (the sticky rail nav at the right of this page behaves the same).</p>
+            </div>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Search</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Search · state: idle|results|loading|empty|error|nojs · static? (dropdown)</p>
+              <div class="mt-4 flex flex-col gap-5">
+                <Specimen on="still" title="Idle (field only)"><div class="max-w-narrow"><Search state="idle" label="Search the docs" static /></div></Specimen>
+                <Specimen on="still" title="Results — 3 results, one aria-selected" ><div class="max-w-narrow"><Search state="results" label="Search the docs (results)" static /></div></Specimen>
+                <Specimen on="still" title="Loading"><div class="max-w-narrow"><Search state="loading" label="Search the docs (loading)" static /></div></Specimen>
+                <Specimen on="still" title="Empty"><div class="max-w-narrow"><Search state="empty" query="zzz" label="Search the docs (empty)" static /></div></Specimen>
+                <Specimen on="still" title="Error"><div class="max-w-narrow"><Search state="error" label="Search the docs (error)" static /></div></Specimen>
+                <Specimen on="still" title="JS off"><div class="max-w-narrow"><Search state="nojs" label="Search the docs (nojs)" static /></div></Specimen>
+                <p class="font-sans text-caption text-ink-300">At 375 the dropdown is the full-width sheet variant. Close: Esc / outside / blur. `/` focuses the field.</p>
+              </div>
+            </div>
+
+            <GlassPanel>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">PostCard · PrevNext</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">PostCard · title · date · badge · excerpt — PrevNext · prev? · next? · firstPage? · lastPage?</p>
+              <div class="mt-4 flex flex-col gap-5">
+                <div class="flex flex-wrap gap-5">
+                  <StateCell caption="default"><div class="w-72 max-w-full"><PostCard title="Skott 0.1.0 preview" date="2026-12-20" badge="Release" excerpt="First public preview of the syntax, the MCP server and the benchmark harness." /></div></StateCell>
+                  <StateCell caption="hover"><div class="w-72 max-w-full"><PostCard title="Skott 0.1.0 preview" date="2026-12-20" badge="Release" excerpt="First public preview of the syntax, the MCP server and the benchmark harness." stateClass="bg-fill-ghost" /></div></StateCell>
+                  <StateCell caption="focus"><div class="w-72 max-w-full"><PostCard title="Skott 0.1.0 preview" date="2026-12-20" badge="Release" excerpt="First public preview of the syntax, the MCP server and the benchmark harness." stateClass={focusCls} /></div></StateCell>
+                  <StateCell caption="active"><div class="w-72 max-w-full"><PostCard title="Skott 0.1.0 preview" date="2026-12-20" badge="Release" excerpt="First public preview of the syntax, the MCP server and the benchmark harness." stateClass="bg-fill-active border border-line-strong shadow-none-edge" /></div></StateCell>
+                </div>
+                <div class="w-72 max-w-full"><PostCard title="From the bench" date="2026-12-20" badge="Post" excerpt="Notes on the first measured run and how to rerun it." /></div>
+                <PrevNext prev={{ href: '#prev', title: 'Install' }} next={{ href: '#next', title: 'Check it' }} />
+                <PrevNext firstPage next={{ href: '#next', title: 'Check it' }} />
+                <PrevNext lastPage prev={{ href: '#prev', title: 'Install' }} />
+              </div>
+            </GlassPanel>
+
+            <div class="flex flex-col gap-5">
+              <div>
+                <h3 class="font-sans text-h3 font-semibold text-ink-100">ArticleSurface + Callout</h3>
+                <p class="mt-1 font-mono text-caption text-ink-300">ArticleSurface (PROSE) · Callout · title</p>
+              </div>
+              <ArticleSurface class="max-w-read">
+                <h2>Contracts</h2>
+                <p>A <strong>contract</strong> is a promise the checker enforces. Write <code>requires amount &gt; 0</code> and every call is checked. Read <a href="#article">the docs</a> for the full reference.</p>
+                <h3>What holds</h3>
+                <ul><li>First item</li><li>Second item</li></ul>
+                <ol><li>Step one</li><li>Step two</li></ol>
+                <CodeBlock code={heroCode} lang="skott" nested label="payments.skott" />
+                <Callout title="Measure yours:">Run <code>skott bench</code> on your machine and compare the token ledger with the published run.</Callout>
+                <StaticTable label="Grammar coverage (article)" heads={['Construct', 'Status']} rows={[{ cells: [{ text: 'fn' }, { status: 'lowered' }] }, { cells: [{ text: 'namespace' }, { status: 'rejected' }] }]} />
+              </ArticleSurface>
+              <div class="flex flex-wrap gap-5">
+                <StateCell caption="link default"><a href="#article" class="font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45">a link</a></StateCell>
+                <StateCell caption="link hover"><a href="#article" class="font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
+                <StateCell caption="link focus"><a href="#article" class={`font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white/45 ${focusCls}`}>a link</a></StateCell>
+                <StateCell caption="link active"><a href="#article" class="bg-fill-ghost font-sans text-body text-ink-100 underline underline-offset-[3px] decoration-white">a link</a></StateCell>
+              </div>
+            </div>
+          </Section>
+<Section id="page-samples" title="§S Page-level samples">
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Marketing sample</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">Home composition: statement hero + ProofCode (Hero is single-route inline, shown only here)</p>
+              <Specimen on="still" class="mt-4">
+                <GlassPanel variant="statement" class="mx-auto max-w-wide text-center">
+                  <p class="font-display text-kicker uppercase tracking-[.24em] text-ink-300">Skott</p>
+                  <p class="mt-3 font-display text-hero font-bold uppercase tracking-[.06em] text-balance text-ink-100">Skott</p>
+                  <p class="mx-auto mt-4 max-w-[36ch] font-sans text-lede text-ink-200">The AI layer for Rattle. <strong class="font-semibold text-ink-100">Write less. Prove it.</strong></p>
+                  <div class="mx-auto mt-6 flex max-w-[32rem] flex-col gap-3 text-left">
+                    <CommandLine command="npm install -g @skott-lang/cli" />
+                    <CommandLine command="skott init my-project" />
+                  </div>
+                  <div class="mt-6 flex flex-col justify-center gap-3 sm:flex-row">
+                    <Button variant="primary" href="/docs/" class="w-full sm:w-auto">Read the docs</Button>
+                    <Button variant="secondary" href="/benchmark/" class="w-full sm:w-auto">See the benchmark</Button>
+                  </div>
+                  <p class="mt-5 flex flex-wrap items-center justify-center gap-3 font-sans text-small text-ink-300">Apache-2.0 · open source · rerun it yourself <Badge>0.x preview, syntax may change</Badge></p>
+                </GlassPanel>
+                <div class="mx-auto mt-5 max-w-wide">
+                  <ProofCode code={heroCode} ticks={{ 1: 'requires amount > 0', 2: 'requires amount <= balance', 3: 'ensures result == old(balance) - amount' }} />
+                </div>
+              </Specimen>
+            </div>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">Long-form sample</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">PageHeader panel + ArticleSurface + Toc (DocsShell variant is in §L)</p>
+              <Specimen on="still" class="mt-4">
+                <div class="grid min-w-0 gap-8 lg:grid-cols-[minmax(0,1fr)_13rem]">
+                  <div class="flex min-w-0 flex-col gap-5">
+                    <PageHeader kicker="Docs" title="Contracts" lede="Promises the checker enforces on every call.">
+                      <StatusLabel slot="right" variant="stable" />
+                    </PageHeader>
+                    <ArticleSurface>
+                      <h2>requires</h2>
+                      <p>Every call must satisfy the contract, or the checker refuses the build.</p>
+                      <CodeBlock code={heroCode} lang="skott" nested label="payments.skott" />
+                    </ArticleSurface>
+                  </div>
+                  <div class="hidden lg:block"><Toc items={[{ href: '#longform', label: 'requires', current: true }, { href: '#longform', label: 'ensures' }, { href: '#longform', label: 'old', depth: 1 }]} /></div>
+                </div>
+              </Specimen>
+            </div>
+
+            <div>
+              <h3 class="font-sans text-h3 font-semibold text-ink-100">System / 404 sample</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">NotFoundPanel · statement panel, max-w-narrow</p>
+              <Specimen on="still" class="mt-4">
+                <NotFoundPanel />
+              </Specimen>
+            </div>
+          </Section>
+        </div>
+        <aside class="hidden lg:block">
+          <div class="sticky top-[var(--header-clear)] z-docked max-h-[calc(100dvh-var(--header-clear)-1.5rem)] overflow-y-auto">
+            <Toc items={sections.map((s, i) => ({ href: s.href, label: s.label, current: i === 0 }))} />
+          </div>
+        </aside>
+      </div>
+    </PageContainer>
+  </main>
+</Base>

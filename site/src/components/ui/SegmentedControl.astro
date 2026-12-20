@@ -1,0 +1,36 @@
+---
+import SegmentedTabs from '../../islands/SegmentedTabs.svelte';
+/** forms: toggle (ara-pressed island) | tabs (APG island) | links (aria-current anchors);
+ *  items: labels; selected: initial/current index; label: group aria-label; stateClass: forced-state demo classes applied to items (gallery rows). */
+interface Props {
+  form?: 'toggle' | 'tabs' | 'links';
+  items: string[];
+  selected?: number;
+  label?: string;
+  hrefs?: string[];
+  disabledIndex?: number;
+  stateClass?: string;
+  stateTarget?: 'selected' | 'all';
+  class?: string;
+}
+const { form = 'toggle', items, selected = 0, label = 'View', hrefs, disabledIndex, stateClass = '', stateTarget = 'all', class: cls = '' } = Astro.props;
+const itemCore =
+  'inline-flex h-11 min-w-0 flex-1 items-center justify-center whitespace-nowrap rounded-xs px-4 font-sans text-small font-semibold transition-colors duration-150 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus';
+const restCls = 'text-ink-100 hover:bg-fill-ghost active:bg-fill-active';
+const selCls = 'bg-bright text-bright-foreground hover:bg-bright-hover active:bg-bright-active';
+---
+{
+  form === 'links' ? (
+    <nav aria-label={label} class={`inline-flex h-13 w-full items-center gap-1 rounded-sm border border-line bg-fill-rest p-1 sm:w-auto ${cls}`}>
+      {items.map((item, i) => (
+        <a
+          href={hrefs?.[i] ?? '#'}
+          aria-current={i === selected ? 'page' : undefined}
+          class={`${itemCore} ${i === selected ? selCls : restCls} ${stateTarget === 'selected' ? (i === selected ? stateClass : '') : stateClass}`}
+        >{item}</a>
+      ))}
+    </nav>
+  ) : (
+    <span class={cls}><SegmentedTabs client:load items={items.map((labelText, i) => ({ label: labelText, disabled: i === disabledIndex }))} mode={form} selected={selected} label={label} /></span>
+  )
+}

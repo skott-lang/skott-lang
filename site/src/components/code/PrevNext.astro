@@ -1,0 +1,21 @@
+---
+/** Previous/Next tiles. firstPage: Next only (col-start-2); lastPage: Previous only. */
+interface Props { prev?: { href: string; title: string }; next?: { href: string; title: string }; firstPage?: boolean; lastPage?: boolean }
+const { prev, next, firstPage = false, lastPage = false } = Astro.props;
+const tile =
+  'glass-panel block rounded-md p-5 font-sans transition-colors duration-150 hover:bg-fill-ghost active:bg-fill-active focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus sm:p-6';
+---
+<nav aria-label="Page navigation" class="grid gap-5 sm:grid-cols-2">
+  {!firstPage && prev && (
+    <a href={prev.href} class={tile}>
+      <span class="block font-sans text-caption text-ink-300">Previous</span>
+      <span class="mt-1 block font-sans text-small font-semibold text-ink-100">{prev.title}</span>
+    </a>
+  )}
+  {!lastPage && next && (
+    <a href={next.href} class={`${tile} ${firstPage ? 'sm:col-start-2' : ''}`}>
+      <span class="block font-sans text-caption text-ink-300">Next</span>
+      <span class="mt-1 block font-sans text-small font-semibold text-ink-100">{next.title}</span>
+    </a>
+  )}
+</nav>

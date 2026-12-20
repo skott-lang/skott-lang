@@ -1,0 +1,25 @@
+---
+import { Check, Clock3, FlaskConical, ArrowRight, CircleX, Ban, OctagonAlert } from '@lucide/astro';
+/** variant: proved|lowered|stable|pending|experimental|passthrough|failed|rejected|capped (glyph+word, read-only). */
+interface Props {
+  variant?: 'proved' | 'lowered' | 'stable' | 'pending' | 'experimental' | 'passthrough' | 'failed' | 'rejected' | 'capped';
+  label?: string;
+  class?: string;
+}
+const { variant = 'proved', label, class: cls = '' } = Astro.props;
+const map = {
+  proved: { Icon: Check, word: 'Proved', dashed: false },
+  lowered: { Icon: Check, word: 'Lowered', dashed: false },
+  stable: { Icon: Check, word: 'Stable', dashed: false },
+  pending: { Icon: Clock3, word: 'Pending', dashed: false },
+  experimental: { Icon: FlaskConical, word: 'Experimental', dashed: false },
+  passthrough: { Icon: ArrowRight, word: 'Passthrough', dashed: false },
+  failed: { Icon: CircleX, word: 'Failed', dashed: true },
+  rejected: { Icon: Ban, word: 'Rejected', dashed: true },
+  capped: { Icon: OctagonAlert, word: 'Capped', dashed: true },
+} as const;
+const { Icon, word, dashed } = map[variant];
+---
+<span class={`inline-flex h-6 w-fit items-center gap-1.5 self-start whitespace-nowrap rounded-full border ${dashed ? 'border-dashed' : ''} border-line-strong bg-fill-rest px-2.5 font-sans text-caption font-medium leading-none text-ink-100 ${cls}`}>
+  <Icon size={12} stroke-width={1.75} aria-hidden="true" class="shrink-0" />{label ?? word}
+</span>

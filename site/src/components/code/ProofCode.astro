@@ -1,0 +1,50 @@
+---
+import { createHighlighter } from 'shiki';
+import { synTheme } from '../../lib/syn-theme';
+import { skottGrammar } from '../../lib/skott-grammar';
+import ProofTick from './ProofTick.astro';
+import CopyButton from '../ui/CopyButton.astro';
+/** Hero proof surface: glass-code, rows grid [code|tick gutter]. ticks: line index -> statement. failedLines: indices rendered failed. */
+interface Props {
+  code: string;
+  ticks?: Record<number, string>;
+  failedLines?: number[];
+  label?: string;
+  class?: string;
+}
+const { code, ticks = {}, failedLines = [], label = 'Skott example with proved contracts', class: cls = '' } = Astro.props;
+const lines = code.trimEnd().split('\n');
+const highlighter = await createHighlighter({ themes: [synTheme], langs: ['plaintext'] });
+try { await highlighter.loadLanguage(skottGrammar as never); } catch { /* plaintext fallback */ }
+const lang = highlighter.getLoadedLanguages().includes('skott' as never) ? 'skott' : 'plaintext';
+const lineHtml = lines.map((line) => {
+  const raw = highlighter.codeToHtml(line || ' ', { lang, theme: 'skott-syn' });
+  const m = raw.match(/<code[^>]*>([\s\S]*?)<\/code>/);
+  return m ? m[1] : line;
+});
+---
+<figure class={`glass-code overflow-hidden rounded-md ${cls}`}>
+  <div class="flex h-11 items-center justify-between gap-3 border-b border-line pl-4 pr-1.5">
+    <span class="font-mono text-caption text-ink-300">{label}</span>
+    <CopyButton text={code.trim()} size="header" />
+  </div>
+  <div class="overflow-x-auto focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus" tabindex="0" aria-label={`Code: ${label}`} role="group">
+    <div class="min-w-max font-mono text-code leading-7 text-syn-default [tab-size:2]">
+      {lines.map((line, i) => (
+        <div class={`grid grid-cols-[1fr_2.75rem] items-center sm:grid-cols-[1fr_7rem] ${ticks[i] !== undefined || failedLines.includes(i) ? 'max-sm:min-h-11' : ''}`}>
+          <span class="whitespace-pre py-0 pl-4 sm:pl-5" set:html={lineHtml[i]} />
+          <span class="sticky right-0 flex items-center justify-center border-l border-line bg-void-2 py-0.5">
+            {failedLines.includes(i) ? (
+              <ProofTick statement="" ariaLabel={`Failed: ${line.trim()}`} failed static />
+            ) : ticks[i] !== undefined ? (
+              <ProofTick statement={ticks[i]} ariaLabel={`Proved: ${ticks[i]}`} />
+            ) : null}
+          </span>
+        </div>
+      ))}
+    </div>
+  </div>
+</figure>
+<style>
+  figure :global(pre) { background: transparent !important; margin: 0; }
+</style>

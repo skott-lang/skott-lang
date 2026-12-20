@@ -1,0 +1,19 @@
+---
+import ChipButton from '../../islands/ChipButton.svelte';
+/** cmd: subcommand copied as `skott <cmd>`; href renders a link chip instead; stateClass: forced-state classes (gallery). */
+interface Props { cmd?: string; href?: string; stateClass?: string; class?: string }
+const { cmd, href, stateClass = '', class: cls = '' } = Astro.props;
+const chipBase =
+  'relative inline-flex h-11 items-center justify-center gap-1.5 whitespace-nowrap rounded-full border border-line-strong bg-fill-rest px-4 font-mono text-small text-ink-100 transition-colors duration-150 hover:bg-fill-hover active:bg-fill-active focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:h-9 sm:after:absolute sm:after:-inset-y-1 sm:after:inset-x-0';
+---
+{
+  href ? (
+    <a href={href} class={`${chipBase} ${stateClass} ${cls}`}><slot /></a>
+  ) : stateClass ? (
+    <span class={`${chipBase} min-w-[7rem] ${stateClass} ${cls}`}><slot /></span>
+  ) : cmd ? (
+    <ChipButton client:load cmd={cmd} />
+  ) : (
+    <span class={`${chipBase} ${cls}`}><slot /></span>
+  )
+}

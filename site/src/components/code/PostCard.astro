@@ -1,0 +1,16 @@
+---
+import Badge from '../ui/Badge.astro';
+/** Blog card: one inner link, meta row (mono date + Badge), title, excerpt. stateClass forces hover/active/focus in the gallery. */
+interface Props { title: string; date: string; badge: string; excerpt: string; href?: string; stateClass?: string }
+const { title, date, badge, excerpt, href = '#post', stateClass = '' } = Astro.props;
+---
+<article class="glass-panel overflow-hidden rounded-md">
+  <a href={href} class={`block rounded-[inherit] p-5 font-sans transition-colors duration-150 hover:bg-fill-ghost active:bg-fill-active focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus sm:p-6 ${stateClass}`}>
+    <span class="flex flex-wrap items-center gap-3 font-sans text-caption text-ink-300">
+      <time datetime={date} class="font-mono">{date}</time>
+      <Badge>{badge}</Badge>
+    </span>
+    <span class="mt-2 block text-h3 font-semibold text-ink-100">{title}</span>
+    <span class="mt-2 line-clamp-2 block text-small text-ink-200">{excerpt}</span>
+  </a>
+</article>

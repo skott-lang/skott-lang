@@ -1,0 +1,6 @@
+---
+/** The ONE page box: max-w-page + gutter, mounted by the shell/page once. outline=true adds the gallery gutter ruler. */
+interface Props { outline?: boolean; class?: string }
+const { outline = false, class: cls = '' } = Astro.props;
+---
+<div class={`mx-auto w-full max-w-page px-5 sm:px-8 ${outline ? 'outline outline-1 outline-dashed outline-line-strong' : ''} ${cls}`}><slot /></div>

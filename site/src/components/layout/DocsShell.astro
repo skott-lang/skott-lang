@@ -1,0 +1,26 @@
+---
+/** Docs 3-column shell. Slots: sidebar (sticky ≥641), toc (sticky ≥1025), mobileMenu (details bar ≤640), default = article. */
+interface Props { class?: string }
+const { class: cls = '' } = Astro.props;
+---
+<div class={`grid gap-8 sm:grid-cols-[15.5rem_minmax(0,1fr)] lg:grid-cols-[15.5rem_minmax(0,1fr)_13rem] ${cls}`}>
+  <div class="hidden self-start pb-14 -mb-14 sm:block sm:sticky sm:top-[var(--header-clear)] sm:z-docked sm:max-h-[calc(100dvh-var(--header-clear)-1.5rem)] sm:overflow-y-auto">
+    <slot name="sidebar" />
+  </div>
+  <div class="sm:hidden">
+    <details class="glass-panel group rounded-md">
+      <summary class="flex h-12 cursor-pointer list-none items-center justify-between rounded-[inherit] px-4 font-sans text-small font-semibold text-ink-100 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus">
+        Docs menu
+        <span aria-hidden="true" class="transition-transform duration-150 group-open:rotate-180">▾</span>
+      </summary>
+      <div class="ds-docs-body px-2 pb-2"><slot name="mobileMenu" /></div>
+    </details>
+  </div>
+  <div class="min-w-0"><slot /></div>
+  <div class="hidden self-start pb-14 -mb-14 lg:sticky lg:top-[var(--header-clear)] lg:block lg:z-docked lg:max-h-[calc(100dvh-var(--header-clear)-1.5rem)] lg:overflow-y-auto">
+    <slot name="toc" />
+  </div>
+</div>
+<style>
+  details:not([open]) .ds-docs-body { display: none; }
+</style>

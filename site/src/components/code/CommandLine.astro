@@ -1,0 +1,11 @@
+---
+import CopyButton from '../ui/CopyButton.astro';
+/** `$` prompt + wrapping selectable command + inline CopyButton. Always inside a panel. */
+interface Props { command: string; class?: string }
+const { command, class: cls = '' } = Astro.props;
+---
+<div class={`flex min-h-12 items-center gap-2 rounded-sm border border-line bg-fill-rest p-1 pl-4 shadow-none-edge ${cls}`}>
+  <span class="select-none font-mono text-small text-ink-300" aria-hidden="true">$</span>
+  <code class="min-w-0 flex-1 font-mono text-code text-ink-100 [overflow-wrap:anywhere]">{command}</code>
+  <CopyButton text={command} size="inline" />
+</div>

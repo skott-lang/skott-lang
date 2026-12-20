@@ -1,0 +1,48 @@
+---
+import StatusLabel from '../ui/StatusLabel.astro';
+/** Benchmark strip. mode=pending: empty tracks + "—" + pending label, no numbers. mode=sample (dev gallery only): layout-sample values with data-sample marker. */
+interface Props {
+  mode?: 'pending' | 'sample';
+  caption?: string;
+  class?: string;
+}
+const { mode = 'pending', caption, class: cls = '' } = Astro.props;
+const arms = [
+  { label: 'Skott syntax', fill: 'bg-arm-1', value: '41k (±6k)', pct: 33, spread: [28, 38] },
+  { label: 'plain .rt', fill: 'bg-arm-2', value: '58k (±9k)', pct: 47, spread: [40, 54] },
+  { label: 'Rattle without MCP', fill: 'bg-[repeating-linear-gradient(45deg,var(--color-arm-3)_0_6px,transparent_6px_12px)]', value: '97k (±14k)', pct: 78, spread: [70, 86] },
+  { label: 'Verus', fill: 'bg-[radial-gradient(circle,var(--color-arm-4)_0_1.5px,transparent_2px)] bg-[length:8px_8px]', value: '124k (±21k)', pct: 100, spread: [90, 100] },
+] as const;
+---
+<section
+  class={`glass-panel rounded-md p-5 sm:p-6 lg:p-8 ${cls}`}
+  data-sample={mode === 'sample' ? 'layout-sample' : undefined}
+  aria-label={mode === 'sample' ? 'Benchmark layout sample, not a result' : 'Benchmark, first run pending'}
+>
+  <div class="flex flex-wrap items-center gap-3">
+    <h3 class="font-sans text-h4 font-semibold text-ink-100">Tokens to first verified build</h3>
+    {mode === 'pending' ? <StatusLabel variant="pending" label="First run pending" /> : <span class="font-sans text-caption text-ink-300">{caption ?? 'Layout sample, not a result'}</span>}
+  </div>
+  <div class="mt-5 flex flex-col gap-4">
+    {arms.map((arm, i) => (
+      <div class="grid grid-cols-1 gap-2 sm:grid-cols-[11rem_minmax(0,1fr)_9rem] sm:items-center sm:gap-4">
+        <p class="font-sans text-small font-semibold text-ink-100">
+          {arm.label}
+          {mode === 'sample' && i === 0 && <span class="block text-caption font-normal text-ink-300">lowest median</span>}
+        </p>
+        <div class="relative h-7 rounded-full border border-line bg-fill-ghost p-[3px]" aria-hidden={mode === 'sample' ? 'true' : undefined}>
+          {mode === 'sample' && (
+            <>
+              <div class={`${arm.fill} h-full rounded-full border border-ink-200 transition-[width] duration-[600ms] ease-standard motion-reduce:transition-none`} style={`width:${arm.pct}%`}></div>
+              <div class="absolute top-1/2 h-[2px] -translate-y-1/2 bg-ink-100" style={`left:calc(3px + ${arm.spread[0]}%);width:${arm.spread[1] - arm.spread[0]}%`} aria-hidden="true"></div>
+            </>
+          )}
+        </div>
+        <p class="font-mono text-small tabular-nums whitespace-nowrap text-ink-100">
+          {mode === 'sample' ? arm.value : <span class="text-ink-300">—</span>}
+        </p>
+      </div>
+    ))}
+  </div>
+  {mode === 'sample' && <p class="mt-4 font-sans text-caption text-ink-300">Layout sample, not a result. Bars are decorative; see the accessible table.</p>}
+</section>

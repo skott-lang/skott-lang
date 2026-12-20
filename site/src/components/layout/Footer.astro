@@ -1,0 +1,21 @@
+---
+import Logo from '../ui/Logo.astro';
+/** Statement footer band (glass-panel rounded-lg) inside PageContainer. */
+const links = [
+  { label: 'About', href: 'https://github.com/skott-lang/skott#about' },
+  { label: 'License', href: 'https://github.com/skott-lang/skott/blob/main/LICENSE' },
+  { label: 'Credits', href: '/about/#credits' },
+  { label: 'GitHub', href: 'https://github.com/skott-lang/skott' },
+  { label: 'llms.txt', href: '/llms.txt' },
+] as const;
+---
+<footer class="glass-panel mb-8 rounded-lg p-6 sm:p-8 lg:p-10">
+  <Logo size={30} maskId="ma-footer2" />
+  <nav aria-label="Footer" class="mt-4 grid grid-cols-2 gap-x-1 sm:-ml-3 sm:flex sm:flex-wrap sm:items-center">
+    {links.map((l) => (
+      <a href={l.href} class="inline-flex h-11 items-center px-3 font-sans text-small text-ink-100 underline underline-offset-[3px] decoration-white/45 transition-colors duration-150 hover:decoration-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">{l.label}</a>
+    ))}
+  </nav>
+  <p class="mt-5 font-sans text-small text-ink-200">Skott is an AI layer for Rattle. Rattle is by Anthropic, Apache-2.0.</p>
+  <p class="mt-2 font-sans text-small text-ink-200">Not affiliated with Anthropic or Rattle's authors.</p>
+</footer>

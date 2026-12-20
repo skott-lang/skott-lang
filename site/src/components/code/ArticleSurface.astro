@@ -1,0 +1,8 @@
+---
+/** glass-panel article surface + frozen PROSE typography (design-spec §6, verbatim). */
+interface Props { class?: string }
+const { class: cls = '' } = Astro.props;
+const PROSE =
+  'text-body text-ink-200 [&_p]:mt-4 [&_h2]:mt-12 [&_h2]:mb-4 [&_h2]:scroll-mt-28 [&_h2]:font-display [&_h2]:text-h2 [&_h2]:font-bold [&_h2]:uppercase [&_h2]:tracking-[.06em] [&_h2]:text-ink-100 [&_h3]:mt-8 [&_h3]:mb-3 [&_h3]:scroll-mt-28 [&_h3]:text-h3 [&_h3]:font-semibold [&_h3]:text-ink-100 [&_a]:text-ink-100 [&_a]:underline [&_a]:underline-offset-[3px] [&_a]:decoration-white/45 [&_a:hover]:decoration-white [&_strong]:font-semibold [&_strong]:text-ink-100 [&_ul]:mt-4 [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-6 [&_ol]:mt-4 [&_ol]:list-decimal [&_ol]:space-y-2 [&_ol]:pl-6 [&_li]:marker:text-ink-300 [&_:not(pre)>code]:rounded-xs [&_:not(pre)>code]:border [&_:not(pre)>code]:border-line [&_:not(pre)>code]:bg-fill-rest [&_:not(pre)>code]:px-1.5 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-code-inline [&_:not(pre)>code]:text-ink-100 [&_:not(pre)>code]:[overflow-wrap:anywhere]';
+---
+<article class={`glass-panel rounded-md p-5 sm:p-8 lg:p-10 ${PROSE} ${cls}`}><slot /></article>

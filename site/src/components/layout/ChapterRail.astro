@@ -1,0 +1,36 @@
+---
+/** Home chapter rail. static: gallery-only — forced visible (flex) inside a specimen. current: index of current chapter. hiddenState: data-hidden=true demo. */
+interface Props {
+  items?: string[];
+  current?: number;
+  static?: boolean;
+  hiddenState?: boolean;
+  hoverIndex?: number;
+  focusIndex?: number;
+}
+const {
+  items = ['Intro', 'Syntax', 'MCP', 'Jeeves', 'Benchmark'],
+  current = 1,
+  static: isStatic = false,
+  hiddenState = false,
+  hoverIndex,
+  focusIndex,
+} = Astro.props;
+---
+<nav
+  aria-label="Chapters"
+  data-hidden={hiddenState || undefined}
+  class={`glass-chip flex-col items-center gap-0.5 rounded-full p-1.5 data-[hidden=true]:pointer-events-none data-[hidden=true]:opacity-0 ${isStatic ? 'inline-flex' : 'fixed right-2 top-1/2 z-sticky hidden -translate-y-1/2 lg:flex'}`}
+>
+  {items.map((labelText, i) => (
+    <a
+      href={`#${labelText.toLowerCase()}`}
+      aria-current={i === current ? 'true' : undefined}
+      class={`group relative grid size-11 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-focus ${i === focusIndex ? 'outline-2 outline-focus' : ''}`}
+    >
+      <span class={`size-[7px] rounded-full bg-white/55 transition duration-200 group-hover:bg-focus group-aria-[current=true]:scale-150 group-aria-[current=true]:bg-focus ${i === hoverIndex ? 'bg-focus' : ''}`} aria-hidden="true" />
+      <span class={`glass-popover absolute right-[calc(100%+.625rem)] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-sm px-2.5 py-1 font-display text-caption uppercase tracking-[.12em] text-ink-100 transition-opacity duration-150 ${i === hoverIndex || i === focusIndex ? 'opacity-100' : 'opacity-0'} group-hover:opacity-100 group-focus-visible:opacity-100`}>{labelText}</span>
+      <span class="sr-only">{labelText}</span>
+    </a>
+  ))}
+</nav>
