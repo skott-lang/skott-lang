@@ -1,168 +1,138 @@
 ---
 import Base from '../layouts/Base.astro';
-import BlackHoleStage from '../islands/BlackHoleStage.svelte';
-import ChapterRail from '../islands/ChapterRail.svelte';
-import CopyButton from '../islands/CopyButton.svelte';
-import HeroCode from '../islands/HeroCode.svelte';
-import ProofList from '../islands/ProofList.svelte';
+import ChapterRail from '../components/layout/ChapterRail.astro';
+import GlassPanel from '../components/ui/GlassPanel.astro';
+import Button from '../components/ui/Button.astro';
+import Badge from '../components/ui/Badge.astro';
+import Chip from '../components/ui/Chip.astro';
+import ProofCode from '../components/code/ProofCode.astro';
+import CodeBlock from '../components/code/CodeBlock.astro';
+import CommandLine from '../components/code/CommandLine.astro';
+import ToolList from '../components/code/ToolList.astro';
+import BenchStrip from '../components/code/BenchStrip.astro';
+import ProofList from '../components/code/ProofList.astro';
+import { getProofSample, getSampleTicks, getTools, install, proofFieldStatements, withBase } from '../data';
+
+const heroSample = getProofSample('bank-hero');
+const transferSample = getProofSample('transfer');
+const tools = getTools();
+const mcpConfig = '{"mcpServers":{"skott":{"command":"skott","args":["mcp"]}}}';
+const kickerCls = 'font-display text-kicker uppercase tracking-[.24em] text-ink-300';
+const h2Cls = 'font-display text-h2 font-bold uppercase tracking-[.06em] text-balance text-ink-100';
+const bodyCls = 'text-body text-ink-200';
+const linkCls = 'inline-flex min-h-11 items-center font-sans text-small font-semibold text-ink-100 underline underline-offset-[3px] decoration-white/45 transition-colors duration-150 hover:decoration-white focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus';
+const codeCls = 'font-mono text-code-inline text-ink-100';
 ---
-<Base title="Skott — The AI layer for Rattle">
-  <BlackHoleStage client:load />
-  <ChapterRail client:load />
-  <main id="main">
+<Base title="Skott — The AI layer for Rattle" stage="live" current="home">
+  <ChapterRail items={['Syntax', 'MCP', 'Jeeves', 'Benchmark', 'Proof', 'Install']} />
 
-<!-- SHOT 0 DESK -->
-<section class="shot" id="top" style="--vh:140" data-shot="0" aria-label="Skott hero">
-<div class="shot-in">
-<div class="hero-stack">
-<div class="hero-glass">
-<h1 class="display split" aria-label="Skott"><span class="ch">S</span><span class="ch" style="animation-delay:70ms">k</span><span class="ch" style="animation-delay:140ms">o</span><span class="ch" style="animation-delay:210ms">t</span><span class="ch" style="animation-delay:280ms">t</span></h1>
-<p class="hero-line">The AI layer for Rattle. <strong>Write less. Prove it.</strong></p>
-<div class="install" id="install">
-<div class="cmd"><span class="prompt">$</span><code>npm i -g @skott-lang/cli</code><CopyButton client:load text="npm i -g @skott-lang/cli" label="Copy" /></div>
-<div class="cmd"><span class="prompt">$</span><code>skott init hello &amp;&amp; skott check</code><CopyButton client:load text="skott init hello && skott check" label="Copy" /></div>
-</div>
-<p class="note">Requires x86-64 Linux + AVX2. macOS: remote mode over ssh.</p>
-<p class="agent-line">Or let your agent do it: Install Skott, run <code>skott init hello</code>, then <code>skott check</code>.</p>
-<div class="cta-row"><a class="btn btn-p" href="docs.html">Get started</a><a class="btn btn-g" href="benchmark.html">See the benchmark</a></div>
-<p class="subline">Apache-2.0 · open source · rerun it yourself</p>
-</div>
-<div id="screenWrap">
-<HeroCode client:load lines={["<span class=\"kw\">record</span> Account &#123; Id: u32, Owner: String, Cents: u64 &#125;", "", "<span class=\"kw\">impl</span> Bank &#123;", "<span class=\"kw\">mut fn</span> <span class=\"fn\">Deposit</span>(id: u32, amount: u64): Result&lt;(), BankError&gt;", "<span class=\"con\">requires</span> amount &gt; 0;", "<span class=\"con\">ensures</span> Cents: this.Total() == old(this.Total()) + amount;", "&#123;", "this.AccountMut(id)?.Cents += amount;", "Ok(())", "&#125;", "&#125;"]} ticks={[{"line": 4, "proof": "`requires amount > 0` holds for every call. Checked by Rattle on the generated .rt.", "label": "Proved: requires amount greater than 0"}, {"line": 5, "proof": "`ensures Cents == old(Cents) + amount` holds for every call. Checked by Rattle on the generated .rt.", "label": "Proved: ensures Cents equals old Cents plus amount"}]} />
-</div>
-</div>
-</div>
-</section>
-<!-- SHOT 1 APPROACH -->
-<section class="shot" style="--vh:200" data-shot="1" aria-label="Approach">
-<div class="shot-in">
-<div class="panel panel-pad" style="max-width:760px;margin:0 auto;width:100%;text-align:center">
-<p style="color:var(--stage-ink-200);margin:0;text-align:center">Syntax, MCP, Jeeves and Translate — one part of Skott at a time.</p>
-</div>
-</div>
-</section>
-<!-- SHOT 2 SYNTAX -->
-<section class="shot" id="syntax" style="--vh:160" data-shot="2" aria-label="Syntax">
-<div class="shot-in">
-<div class="chapter-centre">
-<div class="panel panel-pad">
-<p class="kicker">Syntax</p>
-<h2 class="display">Write it like C#. Check it like Rattle.</h2>
-<p class="body">TypeScript-shaped <code>name: Type</code>, C# <code>in</code> / <code>ref</code>, <code>mut fn</code>, <code>record</code>, <code>switch</code> with <code>=&gt;</code>. Skott lowers to <code>.rt</code> source-to-source; diagnostics map back to your .skott lines.</p>
-<div class="code" style="margin-top:18px;font-size:11.5px" role="group" aria-label="Transfer example">
-<span class="codeline"><span class="kw">mut fn</span> <span class="fn">Transfer</span>(from: u32, to: u32, amount: u64): Result&lt;(), BankError&gt;</span>
-<span class="codeline">    <span class="con">requires</span> amount &gt; 0;</span>
-<span class="codeline">    <span class="con">ensures</span> Cents: this.Total() == old(this.Total());</span>
-<span class="codeline">&#123; this.AccountMut(from)?.Cents -= amount; this.AccountMut(to)?.Cents += amount; Ok(()) &#125;</span>
-</div>
-<div class="chiprow" role="group" aria-label="Skott commands">
-<button class="chip" type="button" data-copy="skott init">init</button><button class="chip" type="button" data-copy="skott check">check</button><button class="chip" type="button" data-copy="skott build">build</button><button class="chip" type="button" data-copy="skott mcp">mcp</button><button class="chip" type="button" data-copy="skott translate">translate</button>
-</div>
-</div>
-</div>
-</div>
-</section>
-<!-- SHOT 3 MCP -->
-<section class="shot" id="mcp" style="--vh:160" data-shot="3" aria-label="MCP tools">
-<div class="shot-in">
-<div class="chapter-centre">
-<div class="panel panel-pad" id="jeeves">
-<p class="kicker">MCP</p>
-<h2 class="display">Your agent already speaks it.</h2>
-<p class="body"><code>skott mcp</code> gives Claude Code and Cursor check, JSON diagnostics, contract and lemma lookup, pending-proof summary.</p>
-<ul class="tool-list" aria-label="MCP tools">
-<li><code>skott_check</code><span>Run the checker and return proved claims.</span></li>
-<li><code>skott_build</code><span>Build the lowered .rt target.</span></li>
-<li><code>skott_get_job</code><span>Fetch a background proof job by id.</span></li>
-<li><code>skott_lookup_contract</code><span>Look up a contract by name.</span></li>
-<li><code>skott_lookup_lemma</code><span>Look up a lemma by name.</span></li>
-<li><code>skott_pending_proofs</code><span>Pending-proof summary for the project.</span></li>
-<li><code>skott_translate</code><span>Lower the documented TypeScript subset.</span></li>
-<li><code>skott_audit_proof</code><span>Audit one proved statement end to end.</span></li>
-<li><code>skott_explain_syntax</code><span>Explain a syntax construct in context.</span></li>
-</ul>
-<div class="cmd" style="margin-top:18px"><code style="font-size:.78rem">&#123;<span class="con">"mcpServers"</span>:&#123;<span class="con">"skott"</span>:&#123;<span class="con">"command"</span>:<span class="str">"skott"</span>,<span class="con">"args"</span>:[<span class="str">"mcp"</span>]&#125;&#125;&#125;</code><CopyButton client:load text={'&#123;<span class="con">"mcpServers"</span>:&#123;<span class="con">"skott"</span>:&#123;<span class="con">"command"</span>:<span class="str">"skott"</span>,<span class="con">"args"</span>:[<span class="str">"mcp"</span>]&#125;&#125;&#125;'} label={"Copy MCP config"} /></div>
-</div>
-</div>
-</div>
-</section>
-<!-- SHOT 4 JEEVES -->
-<section class="shot" id="jeeves-sec" style="--vh:160" data-shot="4" aria-label="Jeeves">
-<div class="shot-in">
-<div class="chapter-centre">
-<div class="panel panel-pad">
-<p class="kicker">Jeeves</p>
-<h2 class="display">A small model that decides.</h2>
-<p class="body"><code>skott "&lt;ask&gt;"</code> turns a request into the right command, reads checker errors, picks a repair strategy, and escalates only when needed. Experimental until its spike passes. Reads and checks run in a sandbox; writes stay in your project.</p>
-</div>
-</div>
-</div>
-</section>
-<!-- SHOT 5 TRANSLATE -->
-<section class="shot" id="translate" style="--vh:160" data-shot="5" aria-label="Translate">
-<div class="shot-in">
-<div class="chapter-centre">
-<div class="panel panel-pad">
-<p class="kicker">Translate</p>
-<h2 class="display">Bring your TypeScript.</h2>
-<p class="body"><code>skott translate</code> lowers a documented TypeScript subset to the Rust dialect, then the checker judges it. Unsupported constructs are listed, never guessed.</p>
-<div class="cmd" style="margin-top:18px"><span class="prompt">$</span><code>skott translate</code><CopyButton client:load text="skott translate" label="Copy" /></div>
-</div>
-</div>
-</div>
-</section>
-<!-- SHOT 6 BENCHMARK -->
-<section class="shot" id="benchmark" style="--vh:150" data-shot="6" aria-label="Benchmark">
-<div class="shot-in">
-<div style="width:100%;max-width:880px;margin:0 auto">
-<div class="panel panel-pad reveal" id="benchPanel">
-<div style="display:flex;gap:14px;align-items:flex-start;flex-wrap:wrap;justify-content:space-between">
-<div><h2 class="display">Fewer tokens. Same proofs.</h2></div>
-<span class="badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>Illustrative · first run pending</span></div>
-<div style="margin-top:10px">
-<div class="tube-row"><div class="tube-lab">Skott syntax<small>median ± spread</small></div><div class="track"><div class="halo-bar" style="width:56%;background:var(--arm-1)"></div><div class="fill" data-w="42.3%" style="width:42.3%;background:var(--arm-1);color:var(--arm-1)"></div></div><div class="tube-val">41k (±6k)</div></div>
-<div class="tube-row"><div class="tube-lab">plain .rt<small>median ± spread</small></div><div class="track"><div class="halo-bar" style="width:69%;background:var(--arm-2)"></div><div class="fill" data-w="59.8%" style="width:59.8%;background:var(--arm-2);color:var(--arm-2)"></div></div><div class="tube-val">58k (±9k)</div></div>
-<div class="tube-row"><div class="tube-lab">Rattle without MCP<small>median ± spread</small></div><div class="track"><div class="halo-bar" style="width:100%;background:var(--arm-3)"></div><div class="fill" data-w="100%" style="width:calc(100% - 6px);background:var(--arm-3);color:var(--arm-3)"></div></div><div class="tube-val">97k (±21k)</div></div>
-<div class="tube-row"><div class="tube-lab">Verus<small>median ± spread</small></div><div class="track"><div class="halo-bar" style="width:91%;background:var(--arm-4)"></div><div class="fill" data-w="76.3%" style="width:76.3%;background:var(--arm-4);color:var(--arm-4)"></div></div><div class="tube-val">74k (±15k)</div></div>
-</div>
-<p style="color:var(--ink-300);margin-top:20px">Bar set before the run: at least 20% fewer total tokens than plain .rt.</p>
-<p class="note" style="color:var(--ink-300);text-shadow:none">Illustrative numbers. Measure your own workload.</p>
-<p style="margin-top:10px"><a href="benchmark.html" style="font-weight:600">Full method and rerun</a></p>
-</div>
-</div>
-</div>
-</section>
+  <!-- 0 Hero -->
+  <section aria-labelledby="hero-h" class="pt-28 lg:pt-36">
+    <GlassPanel variant="statement" class="mx-auto flex w-full max-w-wide flex-col gap-4 text-center lg:gap-5">
+      <h1 id="hero-h" class="font-display text-hero font-bold uppercase tracking-[.06em] text-balance text-ink-100" aria-label="Skott">
+        {'Skott'.split('').map((ch, i) => (
+          <span aria-hidden="true" class="animate-rise inline-block motion-reduce:animate-none" style={`animation-delay:${i * 40}ms`}>{ch}</span>
+        ))}
+      </h1>
+      <p class="text-lede text-ink-200 text-balance">The AI layer for Rattle. <strong class="font-semibold text-ink-100">Write less. Prove it.</strong></p>
+      <div class="flex flex-col gap-2">
+        <CommandLine command={install.npm} class="mx-auto w-full max-w-[32rem] text-left" />
+        <CommandLine command={install.first} class="mx-auto w-full max-w-[32rem] text-left" />
+      </div>
+      <p class="text-small text-ink-300">Requires x86-64 Linux + AVX2. macOS: remote mode over ssh. First compiler build: 4-6 h, 32 GiB.</p>
+      <p class="hidden text-small text-ink-200 sm:block">Or let your agent do it: Install Skott, run <code class={codeCls}>skott init hello</code>, then <code class={codeCls}>skott check</code>.</p>
+      <div class="flex flex-col gap-3 sm:flex-row sm:justify-center">
+        <Button variant="primary" href={withBase('/docs/getting-started/')} class="w-full sm:w-auto">Get started</Button>
+        <Button variant="secondary" href={withBase('/benchmark/')} class="w-full sm:w-auto">See the benchmark</Button>
+      </div>
+      <div class="flex flex-col items-center gap-3 sm:flex-row sm:justify-center">
+        <p class="text-small text-ink-300">Apache-2.0 · open source · rerun it yourself</p>
+        <Badge>0.x preview, syntax may change</Badge>
+      </div>
+    </GlassPanel>
 
+    <!-- 0b Hero code -->
+    <ProofCode code={heroSample.code} ticks={getSampleTicks(heroSample)} failedLines={heroSample.failedLines} label="Skott example with proved contracts" class="mx-auto mt-5 w-full max-w-wide" />
+  </section>
 
+  <!-- 1 Intro band -->
+  <div class="pt-20 sm:pt-24 lg:pt-28">
+    <p class="glass-chip mx-auto w-full max-w-wide rounded-full px-6 py-3 text-center text-small text-ink-200">Syntax, MCP, Jeeves and Translate — one part of Skott at a time.</p>
+  </div>
 
+  <!-- 2 Syntax -->
+  <section id="syntax" aria-labelledby="syntax-h" class="pt-16 sm:pt-20 lg:pt-24">
+    <GlassPanel class="mx-auto flex w-full max-w-wide flex-col gap-4 lg:gap-5">
+      <p class={kickerCls}>Syntax</p>
+      <h2 id="syntax-h" class={h2Cls}>Write it like C#. Check it like Rattle.</h2>
+      <p class={bodyCls}>TypeScript-shaped <code class={codeCls}>name: Type</code>, C# <code class={codeCls}>in</code> / <code class={codeCls}>ref</code>, <code class={codeCls}>mut fn</code>, <code class={codeCls}>record</code>, <code class={codeCls}>switch</code> with <code class={codeCls}>=&gt;</code>. Skott lowers to <code class={codeCls}>.rt</code> source-to-source; diagnostics map back to your .skott lines.</p>
+      <CodeBlock code={transferSample.code} lang="skott" nested label="transfer.skott" />
+      <div class="flex flex-wrap gap-2" role="group" aria-label="Skott commands">
+        <Chip cmd="init" /><Chip cmd="check" /><Chip cmd="build" /><Chip cmd="mcp" />
+      </div>
+      <p><a class={linkCls} href={withBase('/docs/syntax/')}>Syntax reference</a></p>
+    </GlassPanel>
+  </section>
 
-<section class="flow-sec" id="proof-field" aria-label="Proof field">
-<div class="inner">
-<div class="panel panel-pad" style="position:relative;max-width:760px;margin-inline:auto">
-<p class="kicker">Proof</p>
-<h2 class="display" style="font-size:clamp(1.9rem,4vw,3rem)">Where the proof is computed.</h2>
-<p class="body">Each proved statement comes back with its check. Activate a tick to see who checked it and when.</p>
-<ProofList client:load />
-</div>
-</div>
-</section>
-<section class="flow-sec" id="return" aria-label="Install">
-<div class="inner" style="text-align:center;max-width:820px;margin-inline:auto">
-<p class="kicker" style="text-align:center">Install</p>
-<h2 class="display" style="color:var(--stage-ink-100);text-shadow:0 2px 18px var(--stage-void-shadow)">Install Skott.</h2>
-<p style="color:var(--stage-ink-200);margin:14px auto 0;max-width:52ch;text-shadow:0 1px 10px var(--stage-void-shadow)">Run it on your own code.</p>
-<div class="exit-band" style="margin-top:28px;text-align:left">
-<div class="cmd"><span class="prompt">$</span><code>npm i -g @skott-lang/cli</code><CopyButton client:load text="npm i -g @skott-lang/cli" label="Copy" /></div>
-<div class="cmd" style="margin-top:10px"><span class="prompt">$</span><code>skott init hello &amp;&amp; skott check</code><CopyButton client:load text="skott init hello && skott check" label="Copy" /></div>
-<p style="color:var(--stage-ink-300);font-size:.85rem;margin:14px 0 0">Requires x86-64 Linux + AVX2.</p>
-</div>
-</div>
-</section>
+  <!-- 3 MCP -->
+  <section id="mcp" aria-labelledby="mcp-h" class="pt-16 sm:pt-20 lg:pt-24">
+    <GlassPanel class="mx-auto flex w-full max-w-wide flex-col gap-4 lg:gap-5">
+      <p class={kickerCls}>MCP</p>
+      <h2 id="mcp-h" class={h2Cls}>Your agent already speaks it.</h2>
+      <p class={bodyCls}><code class={codeCls}>skott mcp</code> gives Claude Code and Cursor check, JSON diagnostics, contract and lemma lookup, pending-proof summary.</p>
+      <ToolList tools={tools} />
+      <CommandLine command={mcpConfig} />
+      <p><a class={linkCls} href={withBase('/jeeves-mcp/')}>All tools, config and policy</a></p>
+    </GlassPanel>
+  </section>
 
-  </main>
-  <script is:inline>
-    // Reveal-on-scroll.
-    const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { e.target.classList.add('in'); io.unobserve(e.target); } }), { threshold: 0.18 });
-    document.querySelectorAll('.reveal').forEach(el => io.observe(el));
-  </script>
+  <!-- 4 Jeeves -->
+  <section id="jeeves-sec" aria-labelledby="jeeves-h" class="pt-16 sm:pt-20 lg:pt-24">
+    <GlassPanel class="mx-auto flex w-full max-w-wide flex-col gap-4 lg:gap-5">
+      <p class={kickerCls}>Jeeves</p>
+      <h2 id="jeeves-h" class={h2Cls}>A small model that decides.</h2>
+      <p class={bodyCls}><code class={codeCls}>skott "&lt;ask&gt;"</code> turns a request into the right command, reads checker errors, picks a repair strategy, and escalates only when needed. Experimental until its spike passes. Reads and checks run in a sandbox; writes stay in your project.</p>
+      <p><a class={linkCls} href={`${withBase('/jeeves-mcp/')}#jeeves`}>How Jeeves works</a></p>
+    </GlassPanel>
+  </section>
+
+  <!-- 6 Benchmark (D-1: BenchStrip heading/foot slots, one panel) -->
+  <section id="benchmark" aria-labelledby="benchmark-h" class="pt-16 sm:pt-20 lg:pt-24">
+    <BenchStrip mode="pending" labelledby="benchmark-h" class="mx-auto w-full max-w-wide">
+      <div slot="heading" class="min-w-0">
+        <p class={kickerCls}>Benchmark</p>
+        <h2 id="benchmark-h" class={`${h2Cls} mt-2`}>Fewer tokens. Same proofs.</h2>
+        <p class="mt-2 text-small text-ink-200">Bar set before the run: at least 20% fewer total tokens than plain .rt.</p>
+      </div>
+      <div slot="foot" class="mt-4">
+        <p class="text-small text-ink-300">Measure your own workload.</p>
+        <a class={linkCls} href={withBase('/benchmark/')}>Full method and rerun</a>
+      </div>
+    </BenchStrip>
+  </section>
+
+  <!-- 7 Proof field -->
+  <section id="proof-field" aria-labelledby="proof-h" class="pt-16 sm:pt-20 lg:pt-24">
+    <GlassPanel class="mx-auto flex w-full max-w-read flex-col gap-4 lg:gap-5">
+      <p class={kickerCls}>Proof</p>
+      <h2 id="proof-h" class={h2Cls}>Where the proof is computed.</h2>
+      <p class={bodyCls}>Each proved statement comes back with its check. Activate a tick to see who checked it and when.</p>
+      <ProofList statements={proofFieldStatements} />
+      <noscript><ProofList nojs statements={proofFieldStatements} /></noscript>
+    </GlassPanel>
+  </section>
+
+  <!-- 8 Install -->
+  <section id="install" aria-labelledby="install-h" class="pt-16 pb-16 sm:pt-20 sm:pb-20 lg:pt-24 lg:pb-24">
+    <GlassPanel variant="statement" class="mx-auto flex w-full max-w-wide flex-col gap-4 text-center lg:gap-5">
+      <p class={kickerCls}>Install</p>
+      <h2 id="install-h" class={h2Cls}>Install Skott.</h2>
+      <p class={bodyCls}>Run it on your own code.</p>
+      <div class="flex flex-col gap-2">
+        <CommandLine command={install.npm} class="mx-auto w-full max-w-[32rem] text-left" />
+        <CommandLine command={install.first} class="mx-auto w-full max-w-[32rem] text-left" />
+      </div>
+      <p class="text-small text-ink-300">Requires x86-64 Linux + AVX2.</p>
+    </GlassPanel>
+  </section>
 </Base>

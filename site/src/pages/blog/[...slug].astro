@@ -1,0 +1,61 @@
+---
+import Base from '../../layouts/Base.astro';
+import PageHeader from '../../components/layout/PageHeader.astro';
+import Badge from '../../components/ui/Badge.astro';
+import ArticleSurface from '../../components/code/ArticleSurface.astro';
+import CodeBlock from '../../components/code/CodeBlock.astro';
+import Toc from '../../components/code/Toc.astro';
+import PrevNext from '../../components/code/PrevNext.astro';
+import { getPosts, getPost, withBase } from '../../data';
+
+export function getStaticPaths() {
+  return getPosts().filter((p) => p.slug !== 'changelog').map((p) => ({ params: { slug: p.slug } }));
+}
+
+const slug = Astro.params.slug as string;
+const post = getPost(slug);
+if (!post) return Astro.redirect(withBase('/blog/'));
+
+const headings = post.body.filter((b) => b.type === 'h2').map((b) => ({ id: b.id, label: b.text }));
+const hasToc = headings.length >= 3;
+const all = getPosts();
+const idx = all.findIndex((p) => p.slug === slug);
+const prev = idx > 0 ? all[idx - 1] : undefined;
+const next = idx < all.length - 1 ? all[idx + 1] : undefined;
+---
+<Base title={`${post.title} — Skott`} description={post.excerpt} current="blog">
+  <div class="pt-28 pb-10 sm:pb-12 lg:pb-16">
+    <div class={hasToc ? 'grid gap-5 sm:gap-6 lg:grid-cols-[minmax(0,47.5rem)_13rem] lg:justify-center lg:gap-8' : 'mx-auto w-full max-w-read'}>
+      <div class="min-w-0">
+        <ArticleSurface>
+          <PageHeader inside kicker={post.type} title={post.title} lede={post.excerpt}>
+            {post.version && <Badge slot="right">{post.version}</Badge>}
+          </PageHeader>
+          <p class="text-caption text-ink-300"><time datetime={post.date}>{post.date}</time></p>
+          {post.body.map((block) => block.type === 'h2' ? (
+            <h2 id={block.id}>{block.text}</h2>
+          ) : block.type === 'p' ? (
+            <p set:html={block.html} />
+          ) : (
+            <CodeBlock code={block.code} lang={block.lang} nested label={block.label} class="mt-4" />
+          ))}
+        </ArticleSurface>
+        {(prev || next) && (
+          <div class="mt-8">
+            <PrevNext
+              firstPage={!prev}
+              lastPage={!next}
+              prev={prev ? { href: withBase(`/blog/${prev.slug}/`), title: prev.title } : undefined}
+              next={next ? { href: withBase(`/blog/${next.slug}/`), title: next.title } : undefined}
+            />
+          </div>
+        )}
+      </div>
+      {hasToc && (
+        <div class="hidden lg:sticky lg:top-[var(--header-clear)] lg:block lg:self-start lg:z-docked">
+          <Toc items={headings.map((h) => ({ href: `#${h.id}`, label: h.label }))} />
+        </div>
+      )}
+    </div>
+  </div>
+</Base>

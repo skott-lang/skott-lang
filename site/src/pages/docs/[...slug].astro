@@ -1,0 +1,100 @@
+---
+import Base from '../../layouts/Base.astro';
+import DocsShell from '../../components/layout/DocsShell.astro';
+import DocsSidebar from '../../components/layout/DocsSidebar.astro';
+import PageHeader from '../../components/layout/PageHeader.astro';
+import ArticleSurface from '../../components/code/ArticleSurface.astro';
+import CodeBlock from '../../components/code/CodeBlock.astro';
+import ProofCode from '../../components/code/ProofCode.astro';
+import ProofList from '../../components/code/ProofList.astro';
+import Callout from '../../components/code/Callout.astro';
+import StaticTable from '../../components/code/StaticTable.astro';
+import Toc from '../../components/code/Toc.astro';
+import Search from '../../components/code/Search.astro';
+import PrevNext from '../../components/code/PrevNext.astro';
+import { getDocs, getDoc, getGrammarRows, getProofSample, getSampleTicks, depositStatement, withBase } from '../../data';
+
+export function getStaticPaths() {
+  return getDocs().map((d) => ({ params: { slug: d.slug } }));
+}
+
+const slug = Astro.params.slug as string;
+const doc = getDoc(slug);
+if (!doc) return Astro.redirect(withBase('/docs/getting-started/'));
+
+const all = getDocs();
+const idx = all.findIndex((d) => d.slug === slug);
+const prev = idx > 0 ? all[idx - 1] : undefined;
+const next = idx < all.length - 1 ? all[idx + 1] : undefined;
+
+// Sidebar groups from generated pages only, plus the external-to-docs Jeeves & MCP link.
+const groupOrder: { heading: string; links: { label: string; href: string; current?: boolean }[] }[] = [];
+for (const d of all) {
+  let g = groupOrder.find((x) => x.heading === d.group);
+  if (!g) { g = { heading: d.group, links: [] }; groupOrder.push(g); }
+  g.links.push({ label: d.title, href: withBase(`/docs/${d.slug}/`), current: d.slug === slug });
+}
+groupOrder.push({ heading: 'More', links: [{ label: 'Jeeves & MCP', href: withBase('/jeeves-mcp/') }] });
+
+const grammarRows = getGrammarRows();
+---
+<Base title={`${doc.title} — Skott`} description={doc.lede} current="docs">
+  <div class="pt-28 pb-10 sm:pb-12 lg:pb-16">
+    <DocsShell>
+      <div slot="sidebar" class="flex flex-col gap-4">
+        <div class="pt-1"><Search state="idle" label="Search the docs" static /></div>
+        <DocsSidebar groups={groupOrder} variant="panel" />
+      </div>
+      <DocsSidebar slot="mobileMenu" groups={groupOrder} variant="mobile" />
+      <div slot="toc">
+        <Toc items={doc.headings.map((h) => ({ href: `#${h.id}`, label: h.label }))} />
+      </div>
+
+      <ArticleSurface>
+        <PageHeader inside kicker="Docs" title={doc.title} lede={doc.lede} />
+        {doc.blocks.map((block) => block.type === 'h2' ? (
+          <h2 id={block.id}>{block.text}</h2>
+        ) : block.type === 'p' ? (
+          <p set:html={block.html} />
+        ) : block.type === 'code' ? (
+          <CodeBlock code={block.code} lang={block.lang} nested label={block.label} class="mt-4" />
+        ) : block.type === 'callout' ? (
+          <Callout title={block.title} class="mt-4 [&_code]:font-mono [&_code]:text-code-inline [&_code]:text-ink-100"><span set:html={block.body} /></Callout>
+        ) : block.type === 'proofCode' ? (
+          <>
+            <ProofCode code={getProofSample(block.sampleId).code} ticks={getSampleTicks(getProofSample(block.sampleId))} failedLines={getProofSample(block.sampleId).failedLines} nested label="Deposit with a proved contract" class="mt-4" />
+            <noscript><div class="mt-4"><ProofList nojs statements={[depositStatement]} /></div></noscript>
+          </>
+        ) : block.type === 'proofList' ? (
+          <div class="mt-4"><ProofList statements={block.statements} /></div>
+        ) : block.type === 'grammarTable' ? (
+          <StaticTable
+            label="Grammar coverage"
+            heads={['Construct', 'Skott form', 'Status', 'Notes']}
+            rows={grammarRows.map((r) => ({ cells: [{ text: r.construct }, { text: r.form }, { status: r.status }, { text: r.notes }] }))}
+            class="mt-4"
+          />
+        ) : null)}
+      </ArticleSurface>
+
+      <div class="mt-8">
+        <PrevNext
+          firstPage={!prev}
+          lastPage={!next}
+          prev={prev ? { href: withBase(`/docs/${prev.slug}/`), title: prev.title } : undefined}
+          next={next ? { href: withBase(`/docs/${next.slug}/`), title: next.title } : undefined}
+        />
+      </div>
+    </DocsShell>
+  </div>
+  <script>
+    // "/" focuses docs search (not while typing in a field).
+    document.addEventListener('keydown', (e) => {
+      if (e.key !== '/' || e.metaKey || e.ctrlKey || e.altKey) return;
+      const t = e.target as HTMLElement | null;
+      if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return;
+      const input = document.querySelector<HTMLInputElement>('input[type="search"]');
+      if (input) { e.preventDefault(); input.focus(); }
+    });
+  </script>
+</Base>

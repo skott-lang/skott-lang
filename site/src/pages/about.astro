@@ -1,0 +1,67 @@
+---
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import Base from '../layouts/Base.astro';
+import PageHeader from '../components/layout/PageHeader.astro';
+import ArticleSurface from '../components/code/ArticleSurface.astro';
+import CodeBlock from '../components/code/CodeBlock.astro';
+import Toc from '../components/code/Toc.astro';
+import { getCredits } from '../data';
+
+// The single full copy of the BSD-3 text, read from the vendor file (never retyped).
+const bsd3 = readFileSync(join(process.cwd(), 'public/vendor/black_hole_shader/LICENSE'), 'utf8');
+const credits = getCredits();
+const ext = (href: string) => ({ href, target: '_blank', rel: 'noopener noreferrer' });
+---
+<Base title="About — Skott" description="A tooling layer over Rattle: syntax, MCP server, local decision model, benchmark and this site.">
+  <div class="pt-28 pb-10 sm:pb-12 lg:pb-16">
+    <div class="grid gap-5 sm:gap-6 lg:grid-cols-[minmax(0,47.5rem)_13rem] lg:justify-center lg:gap-8">
+      <div class="min-w-0">
+        <ArticleSurface>
+          <PageHeader inside kicker="About" title="About Skott" lede="A tooling layer over Rattle: syntax, MCP server, local decision model, benchmark and this site." />
+
+          <h2 id="what-skott-is">What Skott is</h2>
+          <p>Skott is a tooling layer over Rattle (Apache-2.0): a TypeScript-shaped syntax, an MCP server, a local decision model, a benchmark and this site. It works with any Rattle fork.</p>
+          <p>Skott is not affiliated with Anthropic or Rattle's authors.</p>
+
+          <h2 id="license">License</h2>
+          <p>Code is Apache-2.0. Docs are CC BY 4.0.</p>
+          <p>
+            <a {...ext('https://github.com/skott-lang/skott/blob/main/LICENSE')}>LICENSE on GitHub <span class="sr-only">(opens in a new tab)</span></a>{' · '}
+            <a {...ext('https://github.com/skott-lang/skott/blob/main/NOTICE')}>NOTICE on GitHub <span class="sr-only">(opens in a new tab)</span></a>
+          </p>
+
+          <h2 id="credits">Credits</h2>
+          <ul>
+            {credits.map((c) => (
+              <li>
+                {c.name}{c.role ? ` ${c.role}` : ''}, {c.licence}
+              </li>
+            ))}
+          </ul>
+          <p>This site does not claim endorsement by the shader's author.</p>
+          <CodeBlock code={bsd3.trim()} lang="plaintext" nested label="black_hole_shader LICENSE (BSD-3-Clause)" class="mt-4" />
+
+          <h2 id="privacy">Privacy</h2>
+          <p>No accounts. No cookies. No analytics. No third-party requests. The CLI sends no telemetry. Only a model you configure for escalation, and the compiler download, use the network.</p>
+
+          <h2 id="security">Security</h2>
+          <p>
+            Report a vulnerability through <a {...ext('https://github.com/skott-lang/skott/security/advisories/new')}>GitHub private vulnerability reporting <span class="sr-only">(opens in a new tab)</span></a>.
+            The maintainers are listed on <a {...ext('https://github.com/skott-lang/skott/graphs/contributors')}>GitHub <span class="sr-only">(opens in a new tab)</span></a>.
+          </p>
+        </ArticleSurface>
+      </div>
+
+      <div class="hidden lg:sticky lg:top-[var(--header-clear)] lg:block lg:self-start lg:z-docked">
+        <Toc items={[
+          { href: '#what-skott-is', label: 'What Skott is' },
+          { href: '#license', label: 'License' },
+          { href: '#credits', label: 'Credits' },
+          { href: '#privacy', label: 'Privacy' },
+          { href: '#security', label: 'Security' },
+        ]} />
+      </div>
+    </div>
+  </div>
+</Base>

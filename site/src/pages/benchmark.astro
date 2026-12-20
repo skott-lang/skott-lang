@@ -1,83 +1,137 @@
 ---
 import Base from '../layouts/Base.astro';
-import '../styles/benchmark-page.css';
-import CodeBlock from '../components/CodeBlock.astro';
-import CopyButton from '../islands/CopyButton.svelte';
+import PageHeader from '../components/layout/PageHeader.astro';
+import GlassPanel from '../components/ui/GlassPanel.astro';
+import Button from '../components/ui/Button.astro';
+import SegmentedControl from '../components/ui/SegmentedControl.astro';
+import StatusLabel from '../components/ui/StatusLabel.astro';
+import BenchBar from '../components/code/BenchBar.astro';
+import StaticTable from '../components/code/StaticTable.astro';
+import CodeBlock from '../components/code/CodeBlock.astro';
+import { benchArms, withBase } from '../data';
+
+const h2Cls = 'font-display text-h2 font-bold uppercase tracking-[.06em] text-balance text-ink-100';
+const proseListCls = 'mt-4 list-disc space-y-2 pl-6 marker:text-ink-300';
+const method = [
+  'Tasks, specs and hidden tests are committed before any run.',
+  'Every arm gets the same prompt, except the syntax guide.',
+  'At least 3 seeds per arm; the table shows the median and the spread.',
+  'All tokens are counted: system prompt, tool schemas, tool results, retries and escalations.',
+  'A cheat checker rejects runs that use `assume`, axioms, `proved=False` or weakened contracts.',
+  'The Skott syntax arm is compared with plain `.rt` and with Rattle without MCP; Verus is the external baseline.',
+  'Models are named with dated IDs; the arms and the task subset are frozen by a git tag.',
+  'Negative results are published.',
+  'x86-64 + AVX2 Linux required.',
+];
 ---
-<Base title="Benchmark — Skott">
-  <main id="main" class="bench-page">
+<Base title="Benchmark — Skott" description="Total tokens, lower is better, median of 3 seeds. The method below is the contract the run will be judged against." current="benchmark">
+  <div class="pt-28 pb-16 sm:pb-20 lg:pt-36 lg:pb-24">
+    <div class="flex flex-col gap-5 sm:gap-6">
+      <PageHeader kicker="Benchmark" title="Benchmark" lede="Total tokens, lower is better, median of 3 seeds. The method below is the contract the run will be judged against.">
+        <StatusLabel slot="right" variant="pending" label="First run pending" />
+      </PageHeader>
 
-<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;justify-content:space-between">
-<div><p class="titlecard-b"><span class="idx">06 / 10</span> Benchmark — Measured</p><h1 class="display">Benchmark</h1><p class="lede">Total tokens, lower is better, median of 3 seeds. Illustrative until the first run lands — the method below is the contract the run will be judged against.</p></div>
-<span class="badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>Illustrative · first run pending</span>
-</div>
-<div class="grid2">
-<section class="panel" aria-labelledby="chartH">
-<h2 id="chartH">Results</h2>
-<div class="seg" role="group" aria-label="Metric">
-<button type="button" id="segTokens" aria-pressed="true">Total tokens</button>
-<button type="button" id="segTime" aria-pressed="false">Wall time</button>
-</div>
-<p style="margin-top:14px" id="metricNote">Total tokens, lower is better, median of 3 seeds.</p>
-<div id="bars">
-<div class="bar-row"><div class="bar-lab">Skott syntax</div><div class="track"><div class="fill" data-tokens-w="42.3%" data-time-w="34.6%" data-tokens="41k (±6k)" data-time="9 min" style="width:42.3%;background:var(--arm-1);color:var(--arm-1)"></div></div><div class="bar-val">41k (±6k)</div></div>
-<div class="bar-row"><div class="bar-lab">plain .rt</div><div class="track"><div class="fill" data-tokens-w="59.8%" data-time-w="50%" data-tokens="58k (±9k)" data-time="13 min" style="width:59.8%;background:var(--arm-2);color:var(--arm-2)"></div></div><div class="bar-val">58k (±9k)</div></div>
-<div class="bar-row"><div class="bar-lab">Rattle without MCP</div><div class="track"><div class="fill" data-tokens-w="100%" data-time-w="100%" data-tokens="97k (±21k)" data-time="26 min" style="width:100%;background:var(--arm-3);color:var(--arm-3)"></div></div><div class="bar-val">97k (±21k)</div></div>
-<div class="bar-row"><div class="bar-lab">Verus</div><div class="track"><div class="fill" data-tokens-w="76.3%" data-time-w="69.2%" data-tokens="74k (±15k)" data-time="18 min" style="width:76.3%;background:var(--arm-4);color:var(--arm-4)"></div></div><div class="bar-val">74k (±15k)</div></div>
-</div>
-<p style="margin-top:16px">Illustrative. Measure your own workload.</p>
-</section>
-<section class="panel" aria-labelledby="tblH">
-<h2 id="tblH">Accessible table</h2>
-<div class="tblwrap"><table>
-<thead><tr><th scope="col">Arm</th><th scope="col">Median</th><th scope="col">Spread</th><th scope="col">Failures</th></tr></thead>
-<tbody>
-<tr><td>Skott syntax</td><td>41k tokens</td><td>±6k</td><td>0 of 3 pending</td></tr>
-<tr><td>plain .rt</td><td>58k tokens</td><td>±9k</td><td>0 of 3 pending</td></tr>
-<tr><td>Rattle without MCP</td><td>97k tokens</td><td>±21k</td><td>0 of 3 pending</td></tr>
-<tr><td>Verus</td><td>74k tokens</td><td>±15k</td><td>0 of 3 pending</td></tr>
-</tbody></table></div>
-</section>
-</div>
-<section class="panel" aria-labelledby="methodH"><h2 id="methodH">Method</h2>
-<p>Tasks, specs and hidden tests are committed before runs. The same prompt is used per arm except the syntax guide. At least 3 seeds per arm. All tokens are counted, including system prompt, tool schemas, retries and escalations. A cheat checker rejects <code>assume</code>, axioms, <code>proved=False</code> and weakened contracts.</p></section>
-<section class="panel" aria-labelledby="envH"><h2 id="envH">Environment</h2>
-<p>Placeholder: quiet named host, Linux x86-64 AVX2. <strong>To be filled at first run.</strong></p></section>
-<section class="panel" aria-labelledby="pinH"><h2 id="pinH">Pinned versions</h2>
-<p>Rattle commit, Skott tag, Verus version: <strong>pinned at git tag before run</strong>.</p></section>
-<section class="panel" aria-labelledby="rerunH"><h2 id="rerunH">Rerun</h2>
-<CodeBlock code={"skott bench --arm all --seeds 3"} lang="bash"><CopyButton slot="action" text="skott bench --arm all --seeds 3" /></CodeBlock></section>
-<section class="panel" aria-labelledby="failH"><h2 id="failH">Failures</h2>
-<div class="tblwrap"><table><thead><tr><th scope="col">Run</th><th scope="col">Status</th></tr></thead><tbody><tr><td>—</td><td>No runs yet; failures and negative results will be published here</td></tr></tbody></table></div></section>
-<section class="panel" aria-labelledby="barH"><h2 id="barH">Pre-registered bar</h2>
-<p>Bar set before the run: at least <strong>20% fewer total tokens than plain .rt</strong>.</p>
-<p>Illustrative. Measure your own workload.</p></section>
-<p style="margin-top:26px;display:flex;gap:12px;flex-wrap:wrap"><a class="btn btn-g" href="index.html">← Back to Home</a><a class="btn btn-p" href="docs.html">Read the docs</a></p>
+      <div class="grid gap-5 sm:gap-6 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
+        <GlassPanel class="min-w-0">
+          <section aria-labelledby="bench-results-h">
+            <h2 id="bench-results-h" class={h2Cls}>Results</h2>
+            <div class="mt-4"><SegmentedControl form="toggle" items={['Total tokens', 'Wall time']} label="Metric" /></div>
+            <p id="metricNote" class="mt-4 text-small text-ink-300">Total tokens, lower is better, median of 3 seeds.</p>
+            <div class="mt-4 flex flex-col gap-4">
+              {benchArms.map((arm) => (
+                <BenchBar label={arm.label} sub={arm.sub} pct={0} value="—" pattern={arm.pattern} />
+              ))}
+            </div>
+            <p class="mt-4 text-small text-ink-300">Measure your own workload.</p>
+          </section>
+        </GlassPanel>
 
-  </main>
-  <script is:inline>
-    // Token/time toggle + columns settle once (ported from standalone benchmark).
-    (() => {
-      const fills = document.querySelectorAll('#bars .fill');
+        <GlassPanel class="min-w-0">
+          <section aria-labelledby="bench-table-h">
+            <h2 id="bench-table-h" class={h2Cls}>Accessible table</h2>
+            <div class="mt-4">
+              <StaticTable
+                compact
+                label="Benchmark results by arm"
+                heads={['Arm', 'Median', 'Spread', 'Failures']}
+                rows={benchArms.map((arm) => ({ cells: [{ text: arm.label }, { text: '—' }, { text: '—' }, { text: '—' }] }))}
+              />
+            </div>
+          </section>
+        </GlassPanel>
+      </div>
+
+      <GlassPanel>
+        <section aria-labelledby="bench-method-h">
+          <h2 id="bench-method-h" class={h2Cls}>Method</h2>
+          <ul class={`${proseListCls} text-body text-ink-200`}>
+            {method.map((m) => <li>{m}</li>)}
+          </ul>
+        </section>
+      </GlassPanel>
+
+      <GlassPanel>
+        <section aria-labelledby="bench-env-h">
+          <h2 id="bench-env-h" class={h2Cls}>Environment</h2>
+          <p class="mt-4 text-body text-ink-200">To be filled at first run.</p>
+        </section>
+      </GlassPanel>
+
+      <GlassPanel>
+        <section aria-labelledby="bench-pins-h">
+          <h2 id="bench-pins-h" class={h2Cls}>Pinned versions</h2>
+          <p class="mt-4 text-body text-ink-200">Pinned at git tag before the run.</p>
+        </section>
+      </GlassPanel>
+
+      <GlassPanel>
+        <section aria-labelledby="bench-rerun-h">
+          <h2 id="bench-rerun-h" class={h2Cls}>Rerun</h2>
+          <p class="mt-4 text-body text-ink-200">Rerun it on your own x86-64 Linux host.</p>
+          <div class="mt-4 flex flex-col gap-4">
+            <CodeBlock code="skott bench run --tag bench-v1" lang="bash" nested label="Run the benchmark" />
+            <CodeBlock code="skott bench verify" lang="bash" nested label="Verify the results" />
+          </div>
+        </section>
+      </GlassPanel>
+
+      <GlassPanel>
+        <section aria-labelledby="bench-failures-h">
+          <h2 id="bench-failures-h" class={h2Cls}>Failures</h2>
+          <div class="mt-4">
+            <StaticTable
+              label="Failed and capped runs"
+              heads={['Run', 'Status']}
+              rows={[{ cells: [{ text: '—' }, { text: 'No runs yet; failures and negative results will be published here' }] }]}
+            />
+          </div>
+        </section>
+      </GlassPanel>
+
+      <GlassPanel>
+        <section aria-labelledby="bench-bar-h">
+          <h2 id="bench-bar-h" class={h2Cls}>Pre-registered bar</h2>
+          <p class="mt-4 text-body text-ink-200">Bar set before the run: at least <strong class="font-semibold text-ink-100">20% fewer total tokens than plain .rt</strong>.</p>
+        </section>
+      </GlassPanel>
+
+      <div class="flex flex-col gap-3 sm:flex-row">
+        <Button variant="primary" href={withBase('/docs/getting-started/')}>Read the docs</Button>
+        <Button variant="secondary" href={withBase('/')}>← Back to Home</Button>
+      </div>
+    </div>
+  </div>
+  <script>
+    // F-5: metric toggle swaps only the note text (pending: no widths to animate).
+    const notes = [
+      'Total tokens, lower is better, median of 3 seeds.',
+      'Wall time, lower is better, median of 3 seeds.',
+    ];
+    window.addEventListener('seg-change', (e) => {
+      const detail = (e as CustomEvent<{ label: string; index: number }>).detail;
+      if (!detail || detail.label !== 'Metric') return;
       const note = document.getElementById('metricNote');
-      const segT = document.getElementById('segTokens'), segW = document.getElementById('segTime');
-      function setMode(mode) {
-        fills.forEach(f => {
-          const w = mode === 'tokens' ? f.dataset.tokensW : f.dataset.timeW;
-          const v = mode === 'tokens' ? f.dataset.tokens : f.dataset.time;
-          if (w) f.style.width = w;
-          f.setAttribute('aria-label', v || '');
-        });
-        if (note) note.textContent = mode === 'tokens' ? 'Total tokens, lower is better, median of 3 seeds.' : 'Wall time, lower is better, median of 3 seeds.';
-        if (segT && segW) { segT.setAttribute('aria-pressed', String(mode === 'tokens')); segW.setAttribute('aria-pressed', String(mode === 'time')); }
-      }
-      if (segT) segT.addEventListener('click', () => setMode('tokens'));
-      if (segW) segW.addEventListener('click', () => setMode('time'));
-      const hangar = document.getElementById('hangar');
-      if (hangar) {
-        const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { hangar.classList.add('settled'); io.disconnect(); } }), { threshold: 0.3 });
-        io.observe(hangar);
-      }
-    })();
+      if (note) note.textContent = notes[detail.index] ?? notes[0];
+    });
   </script>
 </Base>
