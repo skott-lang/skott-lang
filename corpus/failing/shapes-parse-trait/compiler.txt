@@ -1,0 +1,13 @@
+error: expected `{`
+ --> tests/skott_s3/shapes/src/main.rt:9:5
+  |
+9 |     fn name(&self) -> &str;
+  |     ^^
+
+error: expected an item
+  --> tests/skott_s3/shapes/src/main.rt:16:1
+   |
+16 | }
+   | ^
+
+found 2 errors

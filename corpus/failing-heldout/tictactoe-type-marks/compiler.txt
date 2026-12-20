@@ -1,0 +1,13 @@
+error: `Vec<bool, Global>` doesn't implement `FromIterator<&str>`
+  --> tests/skott_s3/tic_tac_toe/src/main.rt:66:18
+   |
+66 |                 .collect();
+   |                  ^^^^^^^
+
+error: `Vec<bool, Global>` has no method `join` in scope
+  --> tests/skott_s3/tic_tac_toe/src/main.rt:67:36
+   |
+67 |             println!("  {}", marks.join(" | "));
+   |                                    ^^^^
+
+found 2 errors

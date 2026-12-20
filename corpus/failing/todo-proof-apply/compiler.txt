@@ -1,0 +1,154 @@
+error: `todo-impl-List-apply` has goals that proofs/ doesn't answer
+  --> tests/skott_s3/todo/src/main.rt:45:9
+   |
+45 |         pub fn apply(&mut self, command: Command) -> Result<(), &'static str>
+   |         ^
+    -- the contract of `todo-impl-List-apply-closure-1-FnMut-call_mut`, from its body:
+      this-call : ThisCall
+      args : { self : MutValue (todo-impl-List-apply-closure-1-Value (RefValue string-String-Value)); parameter-1 : TupleOf (cons (RefValue todo-Task-Value) nil); }
+      requires : ⟦pre self.old arguments⟧ where self = args.self, arguments = args.parameter-1
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { self-title-facts : string-String-facts target args.self.old.title.now; parameter-1-field-0-title-facts : string-String-facts target args.parameter-1.now.title; }
+      eq : { result : Bool; }
+      end-value : args.self.new ≡ args.self.old
+    returns, line 50 : eq.result
+    -- the contract of `todo-impl-List-apply-closure-2-FnMut-call_mut`, from its body:
+      this-call : ThisCall
+      args : { self : MutValue todo-impl-List-apply-closure-2-Value; parameter-1 : TupleOf (cons (RefValue todo-Task-Value) nil); }
+      requires : ⟦pre self.old arguments⟧ where self = args.self, arguments = args.parameter-1
+      end-value : args.self.new ≡ args.self.old
+    returns, line 54 : { field-0 = args.parameter-1.now.priority; }
+    -- the contract of `todo-impl-List-apply-closure-3-FnMut-call_mut`, from its body:
+      this-call : ThisCall
+      args : { self : MutValue todo-impl-List-apply-closure-3-Value; parameter-1 : TupleOf (cons (RefValue todo-Task-Value) nil); }
+      requires : ⟦pre self.old arguments⟧ where self = args.self, arguments = args.parameter-1
+      end-value : args.self.new ≡ args.self.old
+    returns, line 63 : not args.parameter-1.now.done
+    -- the goals of `todo-impl-List-apply`:
+      this-call : ThisCall
+      args : { self : MutValue todo-List-Value; command : todo-Command-Value; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { self-tasks-facts : vec-Vec-facts todo-Task-Value alloc-Global-Value target (λ item. string-String-facts target item.title) (λ item. NoFact) args.self.old.tasks; command-variants : { Add : (this-field-0 : string-String-Value) → (this-field-1 : todo-Priority-Value) → (args.command ≡ todo-Command-make-Add this-field-0 this-field-1) → string-String-facts target this-field-0; .. }; }
+      in-Add : { title : string-String-Value; priority : todo-Priority-Value; is : args.command ≡ todo-Command-make-Add in-Add.title in-Add.priority; }
+      ranges-command-title : { title-facts : string-String-facts target in-Add.title; }
+      deref : { result : slice-RefSlice-Value todo-Task-Value; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = args.self.old.tasks; }, result = deref.result; }; range-length : (length deref.result.now) < (address_space target); range-items-title-facts : EachItem todo-Task-Value (λ item. string-String-facts target item.title) deref.result.now; }
+      iter : { result : slice-iter-Iter-Value todo-Task-Value; ensures : { value : ⟦result ≡ self.now⟧ where self = deref.result, result = iter.result; }; }
+      borrow-any : { new : slice-iter-Iter-Value todo-Task-Value; }
+      any : { result : Bool; ensures : { value : ⟦specs.results.Checks Self-Iterator.next_gives P-FnMut.post false self.old predicate result self.new⟧ where self = { old = iter.result; new = borrow-any.new; }, predicate = { title = { now = in-Add.title; }; }, result = any.result; }; }
+      drop-value : ⟦dropped self⟧ where self = borrow-any.new
+      if-any : { is : any.result ≡ true; }
+      drop-title : ⟦dropped self⟧ where self = in-Add.title
+      end-self : args.self.new ≡ args.self.old
+    goal returns-then-any, line 51 : ⟦result ≡ Ok(tt)⟧ where result = result-Result-make-Err ⊤ str-RefStr-Value (str-RefStr-make-RefStr (&todo-impl-List-apply-string-0))
+      -- no longer known: in-Add, ranges-command-title, deref, iter, borrow-any, any, drop-value, if-any, drop-title, end-self
+      in-Finish : { field-0 : ℕ; is : args.command ≡ todo-Command-make-Finish in-Finish.field-0; }
+      ranges-index : { index : in-Finish.field-0 < (address_space target); }
+      borrow-deref_mut-in-Finish : { new : vec-Vec-Value todo-Task-Value alloc-Global-Value; }
+      deref_mut-in-Finish : { result : slice-MutSlice-Value todo-Task-Value; ensures : ⟦before : Self-DerefSlice.has_elements self.old result.old; after : Self-DerefSlice.has_elements self.new result.new⟧ where self = { old = args.self.old.tasks; new = borrow-deref_mut-in-Finish.new; }, result = deref_mut-in-Finish.result; range-last_length : length deref_mut-in-Finish.result.new ≡ length deref_mut-in-Finish.result.old; range-length; range-items-title-facts; }
+      get_mut : { result : option-Option-Value (MutValue todo-Task-Value); ensures : { value : ⟦specs.slice.GetsOr (I-SliceIndex.fits index self) (I-SliceIndex.picks index self) (I-SliceIndex.is_kept self) result⟧ where self = deref_mut-in-Finish.result, index = in-Finish.field-0, result = get_mut.result; }; range-variants : { Some : (this-field-0 : MutValue todo-Task-Value) → (get_mut.result ≡ option-Option-make-Some (MutValue todo-Task-Value) this-field-0) → string-String-facts target this-field-0.old.title; }; }
+      ok_or : { result : result-Result-Value (MutValue todo-Task-Value) str-RefStr-Value; ensures : { value : ⟦result ≡ elim self [ Some value ↦ Ok value | None ↦ Err error ]⟧ where self = get_mut.result, error = str-RefStr-make-RefStr (&todo-impl-List-apply-string-1), result = ok_or.result; }; range-variants; }
+      in_err-ok_or : { field-0 : str-RefStr-Value; is : ok_or.result ≡ result-Result-make-Err (MutValue todo-Task-Value) str-RefStr-Value in_err-ok_or.field-0; }
+      ranges-value-field-0 : { value-facts : str-RefStr-facts target in_err-ok_or.field-0; }
+      end-value : ((fields : (MutValue todo-Task-Value) × NoFields) × (ok_or.result ≡ result-Result-make-Ok (MutValue todo-Task-Value) str-RefStr-Value fields.0) × ((RaisedFact (fields.0.new ≡ fields.0.old)) × ⊤)) ⊎ (((fields : str-RefStr-Value × NoFields) × (ok_or.result ≡ result-Result-make-Err (MutValue todo-Task-Value) str-RefStr-Value fields.0) × (⊤ × ⊤)) ⊎ ⊥)
+      ranges-returned-self-tasks : { self-tasks-facts; }
+      drop-command : ⟦dropped self⟧ where self = args.command
+      end-self : args.self.new ≡ { tasks = borrow-deref_mut-in-Finish.new; }
+    goal returns-in_err-ok_or, line 57 : ⟦result ≡ Ok(tt)⟧ where result = result-Result-make-Err ⊤ str-RefStr-Value in_err-ok_or.field-0
+      -- no longer known: in-Finish, ranges-index, borrow-deref_mut-in-Finish, deref_mut-in-Finish, get_mut, ok_or, in_err-ok_or, ranges-value-field-0, end-value, ranges-returned-self-tasks, drop-command, end-self
+      in-Rename : { field-0 : ℕ; field-1 : string-String-Value; is : args.command ≡ todo-Command-make-Rename in-Rename.field-0 in-Rename.field-1; }
+      ranges-index : { index : in-Rename.field-0 < (address_space target); }
+      ranges-command-field-1 : { title-facts; }
+      borrow-deref_mut-in-Rename : { new : vec-Vec-Value todo-Task-Value alloc-Global-Value; }
+      deref_mut-in-Rename : { result : slice-MutSlice-Value todo-Task-Value; ensures : ⟦before : Self-DerefSlice.has_elements self.old result.old; after : Self-DerefSlice.has_elements self.new result.new⟧ where self = { old = args.self.old.tasks; new = borrow-deref_mut-in-Rename.new; }, result = deref_mut-in-Rename.result; range-last_length; range-length; range-items-title-facts; }
+      get_mut-in-Rename : { result : option-Option-Value (MutValue todo-Task-Value); ensures : { value : ⟦specs.slice.GetsOr (I-SliceIndex.fits index self) (I-SliceIndex.picks index self) (I-SliceIndex.is_kept self) result⟧ where self = deref_mut-in-Rename.result, index = in-Rename.field-0, result = get_mut-in-Rename.result; }; range-variants; }
+      ok_or-task : { result : result-Result-Value (MutValue todo-Task-Value) str-RefStr-Value; ensures : { value : ⟦result ≡ elim self [ Some value ↦ Ok value | None ↦ Err error ]⟧ where self = get_mut-in-Rename.result, error = str-RefStr-make-RefStr (&todo-impl-List-apply-string-1), result = ok_or-task.result; }; range-variants; }
+      in_err-task : { field-0 : str-RefStr-Value; is : ok_or-task.result ≡ result-Result-make-Err (MutValue todo-Task-Value) str-RefStr-Value in_err-task.field-0; }
+      ranges-value-field-0 : { value-facts; }
+      end-value : ((fields : (MutValue todo-Task-Value) × NoFields) × (ok_or-task.result ≡ result-Result-make-Ok (MutValue todo-Task-Value) str-RefStr-Value fields.0) × ((RaisedFact (fields.0.new ≡ fields.0.old)) × ⊤)) ⊎ (((fields : str-RefStr-Value × NoFields) × (ok_or-task.result ≡ result-Result-make-Err (MutValue todo-Task-Value) str-RefStr-Value fields.0) × (⊤ × ⊤)) ⊎ ⊥)
+      ranges-returned-self-tasks : { self-tasks-facts; }
+      drop-title : ⟦dropped self⟧ where self = in-Rename.field-1
+      end-self : args.self.new ≡ { tasks = borrow-deref_mut-in-Rename.new; }
+    goal returns-in_err-task, line 60 : ⟦result ≡ Ok(tt)⟧ where result = result-Result-make-Err ⊤ str-RefStr-Value in_err-task.field-0
+      -- no longer known: in-Rename, ranges-index, ranges-command-field-1, borrow-deref_mut-in-Rename, deref_mut-in-Rename, get_mut-in-Rename, ok_or-task, in_err-task, ranges-value-field-0, end-value, ranges-returned-self-tasks, drop-title, end-self
+      match-command : { self-tasks : vec-Vec-Value todo-Task-Value alloc-Global-Value; command : todo-Command-Value; command-is_full : Bool; branch :
+      | inl way
+        in-Add : { title : string-String-Value; priority : todo-Priority-Value; is : args.command ≡ todo-Command-make-Add in-Add.title in-Add.priority; }
+        ranges-command-title : { title-facts; }
+        deref : { result : slice-RefSlice-Value todo-Task-Value; ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = args.self.old.tasks; }, result = deref.result; }; range-length; range-items-title-facts; }
+        iter : { result : slice-iter-Iter-Value todo-Task-Value; ensures : { value : ⟦result ≡ self.now⟧ where self = deref.result, result = iter.result; }; }
+        borrow-any : { new : slice-iter-Iter-Value todo-Task-Value; }
+        any : { result : Bool; ensures : { value : ⟦specs.results.Checks Self-Iterator.next_gives P-FnMut.post false self.old predicate result self.new⟧ where self = { old = iter.result; new = borrow-any.new; }, predicate = { title = { now = in-Add.title; }; }, result = any.result; }; }
+        drop-value : ⟦dropped self⟧ where self = borrow-any.new
+        if-any : { is : any.result ≡ false; }
+        borrow-push : { new : vec-Vec-Value todo-Task-Value alloc-Global-Value; }
+        push : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = args.self.old.tasks; new = borrow-push.new; }, value = { title = in-Add.title; priority = in-Add.priority; done = false; }; }; }
+        ranges-returned-self-tasks : { self-tasks-facts; }
+        borrow-deref_mut : { new : vec-Vec-Value todo-Task-Value alloc-Global-Value; }
+        deref_mut : { result : slice-MutSlice-Value todo-Task-Value; ensures : ⟦before : Self-DerefSlice.has_elements self.old result.old; after : Self-DerefSlice.has_elements self.new result.new⟧ where self = { old = borrow-push.new; new = borrow-deref_mut.new; }, result = deref_mut.result; range-last_length; range-length; range-items-title-facts; }
+        sort_by_key : { result : ⊤; }
+        ranges-returned-self-tasks-2 : { self-tasks-facts; }
+        self-tasks-is : match-command.self-tasks ≡ borrow-deref_mut.new
+        command-is : match-command.command ≡ todo-Command-make-Add in-Add.title in-Add.priority
+        command-is_full-is : match-command.command-is_full ≡ false
+      | inr (inl way)
+        in-Finish : { field-0 : ℕ; is : args.command ≡ todo-Command-make-Finish in-Finish.field-0; }
+        ranges-index : { index : in-Finish.field-0 < (address_space target); }
+        borrow-deref_mut-in-Finish : { new : vec-Vec-Value todo-Task-Value alloc-Global-Value; }
+        deref_mut-in-Finish : { result : slice-MutSlice-Value todo-Task-Value; ensures : ⟦before : Self-DerefSlice.has_elements self.old result.old; after : Self-DerefSlice.has_elements self.new result.new⟧ where self = { old = args.self.old.tasks; new = borrow-deref_mut-in-Finish.new; }, result = deref_mut-in-Finish.result; range-last_length; range-length; range-items-title-facts; }
+        get_mut : { result : option-Option-Value (MutValue todo-Task-Value); ensures : { value : ⟦specs.slice.GetsOr (I-SliceIndex.fits index self) (I-SliceIndex.picks index self) (I-SliceIndex.is_kept self) result⟧ where self = deref_mut-in-Finish.result, index = in-Finish.field-0, result = get_mut.result; }; range-variants; }
+        ok_or : { result : result-Result-Value (MutValue todo-Task-Value) str-RefStr-Value; ensures : { value : ⟦result ≡ elim self [ Some value ↦ Ok value | None ↦ Err error ]⟧ where self = get_mut.result, error = str-RefStr-make-RefStr (&todo-impl-List-apply-string-1), result = ok_or.result; }; range-variants; }
+        in_ok-ok_or : { field-0 : MutValue todo-Task-Value; is : ok_or.result ≡ result-Result-make-Ok (MutValue todo-Task-Value) str-RefStr-Value in_ok-ok_or.field-0; }
+        ranges-value-field-0 : { value-title-facts : string-String-facts target in_ok-ok_or.field-0.old.title; }
+        end-value : in_ok-ok_or.field-0.new ≡ { title = in_ok-ok_or.field-0.old.title; priority = in_ok-ok_or.field-0.old.priority; done = true; }
+        ranges-returned-self-tasks : { self-tasks-facts; }
+        self-tasks-is : match-command.self-tasks ≡ borrow-deref_mut-in-Finish.new
+        command-is : match-command.command ≡ args.command
+        command-is_full-is : match-command.command-is_full ≡ true
+      | inr (inr (inl way))
+        in-Rename : { field-0 : ℕ; field-1 : string-String-Value; is : args.command ≡ todo-Command-make-Rename in-Rename.field-0 in-Rename.field-1; }
+        ranges-index : { index : in-Rename.field-0 < (address_space target); }
+        ranges-command-field-1 : { title-facts; }
+        borrow-deref_mut-in-Rename : { new : vec-Vec-Value todo-Task-Value alloc-Global-Value; }
+        deref_mut-in-Rename : { result : slice-MutSlice-Value todo-Task-Value; ensures : ⟦before : Self-DerefSlice.has_elements self.old result.old; after : Self-DerefSlice.has_elements self.new result.new⟧ where self = { old = args.self.old.tasks; new = borrow-deref_mut-in-Rename.new; }, result = deref_mut-in-Rename.result; range-last_length; range-length; range-items-title-facts; }
+        get_mut-in-Rename : { result : option-Option-Value (MutValue todo-Task-Value); ensures : { value : ⟦specs.slice.GetsOr (I-SliceIndex.fits index self) (I-SliceIndex.picks index self) (I-SliceIndex.is_kept self) result⟧ where self = deref_mut-in-Rename.result, index = in-Rename.field-0, result = get_mut-in-Rename.result; }; range-variants; }
+        ok_or-task : { result : result-Result-Value (MutValue todo-Task-Value) str-RefStr-Value; ensures : { value : ⟦result ≡ elim self [ Some value ↦ Ok value | None ↦ Err error ]⟧ where self = get_mut-in-Rename.result, error = str-RefStr-make-RefStr (&todo-impl-List-apply-string-1), result = ok_or-task.result; }; range-variants; }
+        in_ok-task : { field-0 : MutValue todo-Task-Value; is : ok_or-task.result ≡ result-Result-make-Ok (MutValue todo-Task-Value) str-RefStr-Value in_ok-task.field-0; }
+        ranges-value-field-0 : { value-title-facts; }
+        drop-task-title : ⟦dropped self⟧ where self = in_ok-task.field-0.old.title
+        end-task : in_ok-task.field-0.new ≡ { title = in-Rename.field-1; priority = in_ok-task.field-0.old.priority; done = in_ok-task.field-0.old.done; }
+        ranges-returned-self-tasks : { self-tasks-facts; }
+        self-tasks-is : match-command.self-tasks ≡ borrow-deref_mut-in-Rename.new
+        command-is : match-command.command ≡ todo-Command-make-Rename in-Rename.field-0 in-Rename.field-1
+        command-is_full-is : match-command.command-is_full ≡ false
+      | inr (inr (inr way))
+        in-ClearDone : { is : args.command ≡ todo-Command-make-ClearDone; }
+        borrow-retain : { new : vec-Vec-Value todo-Task-Value alloc-Global-Value; }
+        retain : { result : ⊤; ensures : { value : ⟦specs.vec.Retains F-FnMut.post keep self.old self.new⟧ where self = { old = args.self.old.tasks; new = borrow-retain.new; }, keep = { }; }; }
+        ranges-returned-self-tasks : { self-tasks-facts; }
+        self-tasks-is : match-command.self-tasks ≡ borrow-retain.new
+        command-is : match-command.command ≡ args.command
+        command-is_full-is : match-command.command-is_full ≡ true
+      }
+      ranges-match-command : { self-tasks-facts; }
+      if-command : { branch :
+      | inl way
+        if-command : { is : match-command.command-is_full ≡ true; }
+        drop-command : ⟦dropped self⟧ where self = match-command.command
+      | inr way
+        if-command : { is : match-command.command-is_full ≡ false; }
+      }
+      end-self : args.self.new ≡ { tasks = match-command.self-tasks; }
+    goal returns, line 65 : ⟦result ≡ Ok(tt)⟧ where result = result-Result-make-Ok ⊤ str-RefStr-Value { }
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+    or answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.todo.crate.needs use todo-impl-List-apply-returns-then-any-goal
+      pub todo-impl-List-apply-returns-then-any {𝓁} : todo-impl-List-apply-returns-then-any-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      todo-impl-List-apply-returns-then-any known = grind_qf
+
+found 1 error

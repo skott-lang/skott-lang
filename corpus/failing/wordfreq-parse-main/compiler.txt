@@ -1,0 +1,7 @@
+error: expected a pattern
+  --> tests/skott_s3/word_frequency/src/main.rt:37:10
+   |
+37 | fn main( {
+   |          ^
+
+found 1 error

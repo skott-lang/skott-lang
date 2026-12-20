@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/shapes/src/main.rt",
+    "line": 71,
+    "old": "fn main() {",
+    "new": "fn main() {}\nfn main() {"
+  }
+]

@@ -1,0 +1,7 @@
+error: expected a pattern
+  --> tests/skott_s3/meter_ring_buffer/src/main.rt:68:10
+   |
+68 | fn main( {
+   |          ^
+
+found 1 error

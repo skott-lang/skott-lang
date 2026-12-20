@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/grades/src/main.rt",
+    "line": 58,
+    "old": "        let best = student.scores.iter().max().unwrap();",
+    "new": "        let best: bool = student.scores.iter().max().unwrap();"
+  }
+]

@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/shapes/src/main.rt",
+    "line": 8,
+    "old": "trait Shape {",
+    "new": "trait Shape"
+  }
+]

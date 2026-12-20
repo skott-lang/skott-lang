@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/settings_parser/src/main.rt",
+    "line": 57,
+    "old": "            \"dark_mode\" => settings.dark_mode = value == \"yes\" || value == \"true\",",
+    "new": "            \"dark_mode\" => settings.dark_mode = value,"
+  }
+]

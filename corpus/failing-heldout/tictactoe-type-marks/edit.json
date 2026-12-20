@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/tic_tac_toe/src/main.rt",
+    "line": 59,
+    "old": "            let marks: Vec<&str> = row",
+    "new": "            let marks: Vec<bool> = row"
+  }
+]

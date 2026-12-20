@@ -1,0 +1,55 @@
+error: `impl-Shift-paid_minutes` has goals that proofs/ doesn't answer
+  --> tests/skott_s3/weekly_timesheet/src/main.rt:51:5
+   |
+51 |     fn paid_minutes(&self) -> u32
+   |     ^
+      this-call : ThisCall
+      args : { self : RefValue Shift-Value; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { self-day-facts : string-String-facts target args.self.now.day; self-start-hour : args.self.now.start.hour < (2 ^ 32); self-start-minute : args.self.now.start.minute < (2 ^ 32); self-end-hour : args.self.now.end.hour < (2 ^ 32); self-end-minute : args.self.now.end.minute < (2 ^ 32); }
+      minutes : { result : ℕ; range : minutes.result < (2 ^ 32); }
+      minutes-2 : { result : ℕ; range : minutes-2.result < (2 ^ 32); }
+      sub-worked : { passed : minutes-2.result ≤ minutes.result; }
+      worked : { result : ℕ; is : worked.result ≡ minutes.result - minutes-2.result; range : worked.result < (2 ^ 32); }
+      after-if-worked-ge0 : { unpaid_break : ℕ; branch :
+      | inl way
+        if-worked-ge0 : { is : 0 ≤ worked.result; }
+        if-worked-le240 : { is : worked.result ≤ 240; }
+        unpaid_break-is : after-if-worked-ge0.unpaid_break ≡ 0
+      | inr (inl way)
+        not-then-worked-ge0 : { branch :
+        | inl way
+          if-worked-ge0 : { is : worked.result < 0; }
+        | inr way
+          if-worked-ge0 : { is : 0 ≤ worked.result; }
+          if-worked-le240 : { is : 240 < worked.result; }
+        }
+        if-worked-ge241 : { is : 241 ≤ worked.result; }
+        if-worked-le480 : { is : worked.result ≤ 480; }
+        unpaid_break-is : after-if-worked-ge0.unpaid_break ≡ 30
+      | inr (inr way)
+        -- as in the way before, through not-then-worked-ge0
+        not-then-worked-ge241 : { branch :
+        | inl way
+          if-worked-ge241 : { is : worked.result < 241; }
+        | inr way
+          if-worked-ge241 : { is : 241 ≤ worked.result; }
+          if-worked-le480 : { is : 480 < worked.result; }
+        }
+        unpaid_break-is : after-if-worked-ge0.unpaid_break ≡ 45
+      }
+      ranges-after-if-worked-ge0 : { unpaid_break : after-if-worked-ge0.unpaid_break < (2 ^ 32); }
+      sub : { passed : after-if-worked-ge0.unpaid_break ≤ worked.result; }
+    goal returns, line 60 : ⟦result ≤ 1⟧ where result = worked.result - after-if-worked-ge0.unpaid_break
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+    or answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.weekly_timesheet.crate.needs use impl-Shift-paid_minutes-returns-goal
+      pub impl-Shift-paid_minutes-returns {𝓁} : impl-Shift-paid_minutes-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-Shift-paid_minutes-returns known = grind_qf
+
+found 1 error

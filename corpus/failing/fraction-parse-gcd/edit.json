@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/fraction_arithmetic/src/main.rt",
+    "line": 15,
+    "old": "fn gcd(a: i64, b: i64) -> i64 {",
+    "new": "fn gcd(a: i64, b: i64) -> i64"
+  }
+]

@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/dungeon_crawl/src/main.rt",
+    "line": 31,
+    "old": "    fn is_alive(&self) -> bool {",
+    "new": "    fn is_alive(&self) -> u32 {"
+  }
+]

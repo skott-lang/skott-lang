@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/library_loans/src/main.rt",
+    "line": 60,
+    "old": "fn main() {",
+    "new": "fn main() {}\nfn main() {"
+  }
+]

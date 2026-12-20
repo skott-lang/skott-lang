@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/game_of_life/src/main.rt",
+    "line": 53,
+    "old": "    fn population(&self) -> usize {",
+    "new": "    fn population(&self) -> usize\n        ensures { result ≤ 1 }\n    {"
+  }
+]

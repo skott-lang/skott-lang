@@ -1,0 +1,13 @@
+error: expected `{`
+  --> tests/skott_s3/grades/src/main.rt:35:9
+   |
+35 |         match self.average().round() as u32 {
+   |         ^^^^^
+
+error: expected an item
+  --> tests/skott_s3/grades/src/main.rt:42:1
+   |
+42 | }
+   | ^
+
+found 2 errors

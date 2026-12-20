@@ -1,0 +1,34 @@
+error: `gcd` has goals that proofs/ doesn't answer
+  --> tests/skott_s3/fraction_arithmetic/src/main.rt:15:1
+   |
+15 | fn gcd(a: i64, b: i64) -> i64
+   | ^
+      this-call : ThisCall
+      args : { a : ℤ; b : ℤ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { a : InRange (int_sort i64) args.a; b : InRange (int_sort i64) args.b; }
+      if-b-eq0 : { value : ℤ; branch :
+      | inl way
+        if-b-eq0 : { is : args.b ≡ pos 0; }
+        abs : { result : ℤ; ensures : { value : ⟦result ≡ pos (specs.int.magnitude self)⟧ where self = args.a, result = abs.result; }; range : InRange (int_sort i64) abs.result; }
+        value-is : if-b-eq0.value ≡ abs.result
+      | inr way
+        if-b-eq0 : { is : ¬ (args.b ≡ pos 0); }
+        rem : { passed : (arithmetic (op_rem mode_strict) (int_sort i64) args.a args.b).Defined; }
+        gcd : { result : ℤ; ensures : { value : ⟦result ≡ pos 0⟧ where result = gcd.result; }; range : InRange (int_sort i64) gcd.result; }
+        value-is : if-b-eq0.value ≡ gcd.result
+      }
+      ranges-if-b-eq0 : { value : InRange (int_sort i64) if-b-eq0.value; }
+    goal returns, line 18 : ⟦result ≡ pos 0⟧ where result = if-b-eq0.value
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+    or answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.fraction_arithmetic.crate.needs use gcd-returns-goal
+      pub gcd-returns {𝓁} : gcd-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      gcd-returns known = grind_qf
+
+found 1 error

@@ -1,0 +1,7 @@
+error: expected a type
+  --> tests/skott_s3/matrix_product/src/main.rt:64:35
+   |
+64 | fn main() -> Result<(), String> ( {
+   |                                   ^
+
+found 1 error

@@ -1,0 +1,13 @@
+error: expected `&mut Option<Box<Node<T>, Global>>`, found `&Option<Box<Node<T>, Global>>`
+  --> tests/skott_s3/search_tree/src/main.rt:60:35
+   |
+60 |                 Ordering::Less => &node.left,
+   |                                   ^^^^^^^^^^
+
+error: expected `&mut Option<Box<Node<T>, Global>>`, found `&Option<Box<Node<T>, Global>>`
+  --> tests/skott_s3/search_tree/src/main.rt:61:38
+   |
+61 |                 Ordering::Greater => &node.right,
+   |                                      ^^^^^^^^^^^
+
+found 2 errors

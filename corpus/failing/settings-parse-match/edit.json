@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/settings_parser/src/main.rt",
+    "line": 54,
+    "old": "        match key.trim() {",
+    "new": "        match key.trim() ("
+  }
+]

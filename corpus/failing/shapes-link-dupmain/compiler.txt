@@ -1,0 +1,7 @@
+error: the name `main` is already taken
+  --> tests/skott_s3/shapes/src/main.rt:72:4
+   |
+72 | fn main() {
+   |    ^^^^
+
+found 1 error

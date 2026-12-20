@@ -1,0 +1,7 @@
+error: expected `bool`, found `i32`
+  --> tests/skott_s3/todo/src/main.rt:55:77
+   |
+55 |                     self.tasks.get_mut(index).ok_or("no such task")?.done = 1;
+   |                                                                             ^
+
+found 1 error

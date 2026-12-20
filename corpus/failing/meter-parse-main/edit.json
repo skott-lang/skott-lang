@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/meter_ring_buffer/src/main.rt",
+    "line": 68,
+    "old": "fn main() {",
+    "new": "fn main( {"
+  }
+]

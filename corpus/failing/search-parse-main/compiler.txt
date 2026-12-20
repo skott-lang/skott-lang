@@ -1,0 +1,7 @@
+error: expected a pattern
+  --> tests/skott_s3/search_tree/src/main.rt:81:10
+   |
+81 | fn main( {
+   |          ^
+
+found 1 error

@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/rpn/src/main.rt",
+    "line": 58,
+    "old": "fn main() {",
+    "new": "fn not_main() {"
+  }
+]

@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/search_tree/src/main.rt",
+    "line": 81,
+    "old": "fn main() {",
+    "new": "fn main( {"
+  }
+]

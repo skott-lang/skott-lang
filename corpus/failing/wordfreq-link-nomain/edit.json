@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/word_frequency/src/main.rt",
+    "line": 37,
+    "old": "fn main() {",
+    "new": "fn not_main() {"
+  }
+]

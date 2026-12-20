@@ -1,0 +1,7 @@
+error: the name `main` is already taken
+  --> tests/skott_s3/library_loans/src/main.rt:61:4
+   |
+61 | fn main() {
+   |    ^^^^
+
+found 1 error

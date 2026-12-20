@@ -1,0 +1,47 @@
+error: `impl-Node-T-height` has goals that proofs/ doesn't answer
+  --> tests/skott_s3/search_tree/src/main.rt:20:5
+   |
+20 |     fn height(&self) -> usize
+   |     ^
+    -- the contract of `impl-Node-T-height-closure-1-FnOnce-call_once`, from its body:
+      this-call : ThisCall
+      args : { self : impl-Node-T-height-closure-1-Value generics.T.Value; parameter-1 : TupleOf (cons (RefValue (boxed-Box-Value (Node-Value generics.T.Value) alloc-Global-Value)) nil); }
+      requires : ⟦pre self arguments⟧ where self = args.self, arguments = args.parameter-1
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      deref-n : { result : RefValue (Node-Value generics.T.Value); ensures : { value : ⟦deref_gives self.now result.now⟧ where self = { now = args.parameter-1.now; }, result = deref-n.result; }; }
+      height : { result : ℕ; ensures : { value : ⟦result ≤ 1⟧ where result = height.result; }; range : height.result < (address_space target); }
+    returns, line 23 : height.result
+    -- the contract of `impl-Node-T-height-closure-2-FnOnce-call_once`, from its body:
+      this-call : ThisCall
+      args : { self : impl-Node-T-height-closure-2-Value generics.T.Value; parameter-1 : TupleOf (cons (RefValue (boxed-Box-Value (Node-Value generics.T.Value) alloc-Global-Value)) nil); }
+      requires : ⟦pre self arguments⟧ where self = args.self, arguments = args.parameter-1
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      deref-n : { result : RefValue (Node-Value generics.T.Value); ensures : { value : ⟦deref_gives self.now result.now⟧ where self = { now = args.parameter-1.now; }, result = deref-n.result; }; }
+      height : { result : ℕ; ensures : { value : ⟦result ≤ 1⟧ where result = height.result; }; range : height.result < (address_space target); }
+    returns, line 24 : height.result
+    -- the goals of `impl-Node-T-height`:
+      this-call : ThisCall
+      args : { self : RefValue (Node-Value generics.T.Value); }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      fields_of-self : { value : generics.T.Value; left : option-Option-Value (boxed-Box-Value (Node-Value generics.T.Value) alloc-Global-Value); right : option-Option-Value (boxed-Box-Value (Node-Value generics.T.Value) alloc-Global-Value); is : args.self.now ≡ Node-make-Node generics.T.Value fields_of-self.value fields_of-self.left fields_of-self.right; }
+      as_ref : { result : option-Option-Value (RefValue (boxed-Box-Value (Node-Value generics.T.Value) alloc-Global-Value)); ensures : { value : ⟦self.now ≡ elim result [ Some value ↦ Some value.now | None ↦ None ]⟧ where self = { now = fields_of-self.left; }, result = as_ref.result; }; }
+      map_or-left : { result : ℕ; ensures : { value : ⟦elim self [ | Some value ↦ F-FnOnce.post f value result × U-Drop.dropped default | None ↦ (result ≡ default) × F-Drop.dropped f ]⟧ where self = as_ref.result, default = 0, f = { }, result = map_or-left.result; }; range : map_or-left.result < (address_space target); }
+      as_ref-2 : { result : option-Option-Value (RefValue (boxed-Box-Value (Node-Value generics.T.Value) alloc-Global-Value)); ensures : { value : ⟦self.now ≡ elim result [ Some value ↦ Some value.now | None ↦ None ]⟧ where self = { now = fields_of-self.right; }, result = as_ref-2.result; }; }
+      map_or-right : { result : ℕ; ensures : { value : ⟦elim self [ | Some value ↦ F-FnOnce.post f value result × U-Drop.dropped default | None ↦ (result ≡ default) × F-Drop.dropped f ]⟧ where self = as_ref-2.result, default = 0, f = { }, result = map_or-right.result; }; range : map_or-right.result < (address_space target); }
+      max : { result : ℕ; ensures : { value : ⟦result ≡ specs.cmp.greatest specs.cmp.nat_cmp self other⟧ where self = map_or-left.result, other = map_or-right.result, result = max.result; }; range : max.result < (address_space target); }
+      add : { passed : (1 + max.result) < (address_space target); }
+    goal returns, line 25 : ⟦result ≤ 1⟧ where result = 1 + max.result
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+    or answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.search_tree.crate.needs use impl-Node-T-height-returns-goal
+      pub impl-Node-T-height-returns {𝓁} : impl-Node-T-height-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-Node-T-height-returns generics known = grind_qf
+
+found 1 error

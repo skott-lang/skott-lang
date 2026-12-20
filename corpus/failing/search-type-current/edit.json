@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/search_tree/src/main.rt",
+    "line": 57,
+    "old": "        let mut current = &self.root;",
+    "new": "        let mut current = &mut self.root;"
+  }
+]

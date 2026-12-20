@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/weekly_timesheet/src/main.rt",
+    "line": 51,
+    "old": "    fn paid_minutes(&self) -> u32 {",
+    "new": "    fn paid_minutes(&self) -> u32\n        ensures { result ≤ 1 }\n    {"
+  }
+]

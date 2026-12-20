@@ -1,0 +1,7 @@
+error: the name `main` is already taken
+  --> tests/skott_s3/settings_parser/src/main.rt:69:4
+   |
+69 | fn main() {
+   |    ^^^^
+
+found 1 error

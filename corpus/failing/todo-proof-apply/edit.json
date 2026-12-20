@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/todo/src/main.rt",
+    "line": 45,
+    "old": "        pub fn apply(&mut self, command: Command) -> Result<(), &'static str> {",
+    "new": "        pub fn apply(&mut self, command: Command) -> Result<(), &'static str>\n            ensures { result ≡ Ok(tt) }\n        {"
+  }
+]

@@ -1,0 +1,7 @@
+error: `bool` doesn't implement `Sum<usize>`
+  --> tests/skott_s3/word_frequency/src/main.rt:40:55
+   |
+40 |     let letters: bool = words.iter().map(|w| w.len()).sum();
+   |                                                       ^^^
+
+found 1 error

@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/todo/src/main.rt",
+    "line": 55,
+    "old": "                    self.tasks.get_mut(index).ok_or(\"no such task\")?.done = true;",
+    "new": "                    self.tasks.get_mut(index).ok_or(\"no such task\")?.done = 1;"
+  }
+]

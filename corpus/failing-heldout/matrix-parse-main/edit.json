@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/matrix_product/src/main.rt",
+    "line": 64,
+    "old": "fn main() -> Result<(), String> {",
+    "new": "fn main() -> Result<(), String> ( {"
+  }
+]

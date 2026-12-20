@@ -1,0 +1,31 @@
+error: expected `u32`, found `bool`
+  --> tests/skott_s3/dungeon_crawl/src/main.rt:32:9
+   |
+32 |         self.health > 0
+   |         ^^^^^^^^^^^^^^^
+
+error: expected `bool`, found `u32`
+  --> tests/skott_s3/dungeon_crawl/src/main.rt:72:15
+   |
+72 |         while hero.is_alive() && monster.is_alive() {
+   |               ^^^^^^^^^^^^^^^
+
+error: expected `bool`, found `u32`
+  --> tests/skott_s3/dungeon_crawl/src/main.rt:72:34
+   |
+72 |         while hero.is_alive() && monster.is_alive() {
+   |                                  ^^^^^^^^^^^^^^^^^^
+
+error: expected `bool`, found `u32`
+  --> tests/skott_s3/dungeon_crawl/src/main.rt:74:16
+   |
+74 |             if monster.is_alive() {
+   |                ^^^^^^^^^^^^^^^^^^
+
+error: expected `bool`, found `u32`
+  --> tests/skott_s3/dungeon_crawl/src/main.rt:78:12
+   |
+78 |         if !hero.is_alive() {
+   |            ^^^^^^^^^^^^^^^^
+
+found 5 errors

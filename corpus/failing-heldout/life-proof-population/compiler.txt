@@ -1,0 +1,34 @@
+error: `impl-World-population` has goals that proofs/ doesn't answer
+  --> tests/skott_s3/game_of_life/src/main.rt:53:5
+   |
+53 |     fn population(&self) -> usize
+   |     ^
+    -- the contract of `impl-World-population-closure-1-FnMut-call_mut`, from its body:
+      this-call : ThisCall
+      args : { self : MutValue impl-World-population-closure-1-Value; parameter-1 : TupleOf (cons (RefValue (RefValue Bool)) nil); }
+      requires : ⟦pre self.old arguments⟧ where self = args.self, arguments = args.parameter-1
+      end-value : args.self.new ≡ args.self.old
+    returns, line 56 : args.parameter-1.now.now
+    -- the goals of `impl-World-population`:
+      this-call : ThisCall
+      args : { self : RefValue World-Value; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { self-cells-facts : vec-Vec-facts (vec-Vec-Value Bool alloc-Global-Value) alloc-Global-Value target (λ item. vec-Vec-facts Bool alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) item) (λ item. NoFact) args.self.now.cells; }
+      deref : { result : slice-RefSlice-Value (vec-Vec-Value Bool alloc-Global-Value); ensures : { value : ⟦has_elements self.now result.now⟧ where self = { now = args.self.now.cells; }, result = deref.result; }; range-length : (length deref.result.now) < (address_space target); range-items-facts : EachItem (vec-Vec-Value Bool alloc-Global-Value) (λ item. vec-Vec-facts Bool alloc-Global-Value target (λ item. NoFact) (λ item. NoFact) item) deref.result.now; }
+      iter : { result : slice-iter-Iter-Value (vec-Vec-Value Bool alloc-Global-Value); ensures : { value : ⟦result ≡ self.now⟧ where self = deref.result, result = iter.result; }; }
+      flatten : { result : iter-joining-Flatten-Value (slice-iter-Iter-Value (vec-Vec-Value Bool alloc-Global-Value)) (slice-iter-Iter-Value Bool); ensures : { value : ⟦result ≡ record { source = Some self; front = None; back = None }⟧ where self = iter.result, result = flatten.result; }; }
+      filter : { result : iter-filtering-Filter-Value (iter-joining-Flatten-Value (slice-iter-Iter-Value (vec-Vec-Value Bool alloc-Global-Value)) (slice-iter-Iter-Value Bool)) impl-World-population-closure-1-Value; ensures : { value : ⟦result ≡ record { source = self; function = predicate }⟧ where self = flatten.result, predicate = { }, result = filter.result; }; }
+      count : { result : ℕ; ensures : ⟦value : specs.iter.Folds (specs.iter.Seeks I-Iterator.next_gives (specs.iter.AtRef P-FnMut.post) true) (specs.iter.Plain specs.results.Tallies) self tt 0 result⟧ where self = filter.result, result = count.result; range : count.result < (address_space target); }
+    goal returns, line 56 : ⟦result ≤ 1⟧ where result = count.result
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+    or answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.game_of_life.crate.needs use impl-World-population-returns-goal
+      pub impl-World-population-returns {𝓁} : impl-World-population-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-World-population-returns known = grind_qf
+
+found 1 error

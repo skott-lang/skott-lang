@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/search_tree/src/main.rt",
+    "line": 20,
+    "old": "    fn height(&self) -> usize {",
+    "new": "    fn height(&self) -> usize\n        ensures { result ≤ 1 }\n    {"
+  }
+]

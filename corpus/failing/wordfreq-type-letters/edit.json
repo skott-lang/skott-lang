@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/word_frequency/src/main.rt",
+    "line": 40,
+    "old": "    let letters: usize = words.iter().map(|w| w.len()).sum();",
+    "new": "    let letters: bool = words.iter().map(|w| w.len()).sum();"
+  }
+]

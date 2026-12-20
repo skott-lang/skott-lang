@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/bank/src/main.rt",
+    "line": 69,
+    "old": "fn main() -> Result<(), Box<dyn std::error::Error>> {",
+    "new": "fn main() -> Result<(), Box<dyn std::error::Error>> ( {"
+  }
+]

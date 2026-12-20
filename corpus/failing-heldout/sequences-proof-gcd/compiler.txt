@@ -1,0 +1,33 @@
+error: `gcd` has goals that proofs/ doesn't answer
+  --> tests/skott_s3/sequences/src/main.rt:42:1
+   |
+42 | fn gcd(a: u64, b: u64) -> u64
+   | ^
+      this-call : ThisCall
+      args : { a : ℕ; b : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { a : args.a < (2 ^ 64); b : args.b < (2 ^ 64); }
+      if-b-eq0 : { value : ℕ; branch :
+      | inl way
+        if-b-eq0 : { is : args.b ≡ 0; }
+        value-is : if-b-eq0.value ≡ args.a
+      | inr way
+        if-b-eq0 : { is : ¬ (args.b ≡ 0); }
+        rem : { passed : 0 < args.b; }
+        gcd : { result : ℕ; ensures : { value : ⟦result ≤ 1⟧ where result = gcd.result; }; range : gcd.result < (2 ^ 64); }
+        value-is : if-b-eq0.value ≡ gcd.result
+      }
+      ranges-if-b-eq0 : { value : if-b-eq0.value < (2 ^ 64); }
+    goal returns, line 49 : ⟦result ≤ 1⟧ where result = if-b-eq0.value
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+    or answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.sequences.crate.needs use gcd-returns-goal
+      pub gcd-returns {𝓁} : gcd-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      gcd-returns known = grind_qf
+
+found 1 error

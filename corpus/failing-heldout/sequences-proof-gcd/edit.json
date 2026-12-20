@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/sequences/src/main.rt",
+    "line": 42,
+    "old": "fn gcd(a: u64, b: u64) -> u64 {",
+    "new": "fn gcd(a: u64, b: u64) -> u64\n    ensures { result ≤ 1 }\n{"
+  }
+]

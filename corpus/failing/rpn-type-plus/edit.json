@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/rpn/src/main.rt",
+    "line": 42,
+    "old": "            Token::Plus => left + right,",
+    "new": "            Token::Plus => left + true,"
+  }
+]

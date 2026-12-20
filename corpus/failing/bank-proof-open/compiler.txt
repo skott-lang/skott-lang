@@ -1,0 +1,30 @@
+error: `impl-Bank-open` has goals that proofs/ doesn't answer
+  --> tests/skott_s3/bank/src/main.rt:43:5
+   |
+43 |     fn open(&mut self, owner: &str, cents: u64) -> u32
+   |     ^
+      this-call : ThisCall
+      args : { self : MutValue Bank-Value; owner : str-RefStr-Value; cents : ℕ; }
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      ranges : { self-accounts-facts : vec-Vec-facts Account-Value alloc-Global-Value target (λ item. BothFacts (item.id < (2 ^ 32)) (BothFacts (string-String-facts target item.owner) (item.cents < (2 ^ 64)))) (λ item. NoFact) args.self.old.accounts; owner-facts : str-RefStr-facts target args.owner; cents : args.cents < (2 ^ 64); }
+      len : { result : ℕ; ensures : { value : ⟦result ≡ length self.now⟧ where self = { now = args.self.old.accounts; }, result = len.result; }; range : len.result < (address_space target); }
+      add-id : { passed : ((len.result % (2 ^ 32)) + 1) < (2 ^ 32); }
+      id : { result : ℕ; is : id.result ≡ (len.result % (2 ^ 32)) + 1; range : id.result < (2 ^ 32); }
+      to_string : { result : string-String-Value; ensures : { value : ⟦to_string_gives self.now result⟧ where self = { now = args.owner; }, result = to_string.result; }; range-facts : string-String-facts target to_string.result; }
+      borrow-push : { new : vec-Vec-Value Account-Value alloc-Global-Value; }
+      push : { result : ⊤; ensures : { value : ⟦self.new ≡ self.old ++ [ value ]⟧ where self = { old = args.self.old.accounts; new = borrow-push.new; }, value = { id = id.result; owner = to_string.result; cents = args.cents; }; }; }
+      ranges-returned-self-accounts : { self-accounts-facts; }
+      end-self : args.self.new ≡ { accounts = borrow-push.new; }
+    goal returns, line 48 : ⟦result ≤ 1⟧ where result = id.result
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+    or answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.bank.crate.needs use impl-Bank-open-returns-goal
+      pub impl-Bank-open-returns {𝓁} : impl-Bank-open-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-Bank-open-returns known = grind_qf
+
+found 1 error

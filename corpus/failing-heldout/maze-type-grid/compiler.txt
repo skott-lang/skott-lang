@@ -1,0 +1,43 @@
+error: `bool` doesn't implement `FromIterator<_>`
+  --> tests/skott_s3/maze/src/main.rt:75:73
+   |
+75 |     let mut grid: bool = MAZE.iter().map(|line| line.chars().collect()).collect();
+   |                                                                         ^^^^^^^
+
+error: expected `&Vec<Vec<char, Global>, Global>`, found `&bool`
+  --> tests/skott_s3/maze/src/main.rt:76:24
+   |
+76 |     let start = locate(&grid, 'S').expect("maze has no start");
+   |                        ^^^^^
+
+error: expected `&Vec<Vec<char, Global>, Global>`, found `&bool`
+  --> tests/skott_s3/maze/src/main.rt:77:22
+   |
+77 |     let end = locate(&grid, 'E').expect("maze has no exit");
+   |                      ^^^^^
+
+error: expected `&Vec<Vec<char, Global>, Global>`, found `&bool`
+  --> tests/skott_s3/maze/src/main.rt:80:25
+   |
+80 |     match shortest_path(&grid, start, end) {
+   |                         ^^^^^
+
+error: `bool` can't be indexed
+  --> tests/skott_s3/maze/src/main.rt:83:17
+   |
+83 |                 grid[pos.row][pos.col] = '.';
+   |                 ^^^^^^^^^^^^^
+
+error: `&bool` doesn't implement `IntoIterator`
+  --> tests/skott_s3/maze/src/main.rt:85:24
+   |
+85 |             for row in &grid {
+   |                        ^^^^^
+
+error: `&bool` doesn't implement `Iterator`
+  --> tests/skott_s3/maze/src/main.rt:85:24
+   |
+85 |             for row in &grid {
+   |                        ^^^^^
+
+found 7 errors

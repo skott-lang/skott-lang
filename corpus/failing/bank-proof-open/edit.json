@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/bank/src/main.rt",
+    "line": 43,
+    "old": "    fn open(&mut self, owner: &str, cents: u64) -> u32 {",
+    "new": "    fn open(&mut self, owner: &str, cents: u64) -> u32\n        ensures { result ≤ 1 }\n    {"
+  }
+]

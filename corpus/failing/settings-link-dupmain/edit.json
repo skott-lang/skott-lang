@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/settings_parser/src/main.rt",
+    "line": 68,
+    "old": "fn main() {",
+    "new": "fn main() {}\nfn main() {"
+  }
+]

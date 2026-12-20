@@ -1,0 +1,20 @@
+error: `impl-Measure-for-Reading-amount` has goals that proofs/ doesn't answer
+  --> tests/skott_s3/meter_ring_buffer/src/main.rt:64:5
+   |
+64 |     fn amount(&self) -> u32 {
+   |     ^
+      this-call : ThisCall
+      args : { self : RefValue Reading-Value; }
+      ranges : { self-liters : args.self.now.liters < (2 ^ 32); }
+    goal returns, line 65 : ⟦result ≤ 1⟧ where result = args.self.now.liters
+    to have the default tactic try every goal, put this line in proofs/Lib.antt:
+      pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+    or answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.meter_ring_buffer.crate.needs use impl-Measure-for-Reading-amount-returns-goal
+      pub impl-Measure-for-Reading-amount-returns {𝓁} : impl-Measure-for-Reading-amount-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      impl-Measure-for-Reading-amount-returns known = grind_qf
+
+found 1 error

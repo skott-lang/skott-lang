@@ -1,0 +1,7 @@
+error: expected `u64`, found `bool`
+  --> tests/skott_s3/bank/src/main.rt:39:33
+   |
+39 |     format!("{}.{:02}", cents / true, cents % 100)
+   |                                 ^^^^
+
+found 1 error

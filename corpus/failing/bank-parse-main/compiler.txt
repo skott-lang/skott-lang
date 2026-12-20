@@ -1,0 +1,7 @@
+error: expected a type
+  --> tests/skott_s3/bank/src/main.rt:69:55
+   |
+69 | fn main() -> Result<(), Box<dyn std::error::Error>> ( {
+   |                                                       ^
+
+found 1 error

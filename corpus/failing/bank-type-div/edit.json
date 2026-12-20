@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/bank/src/main.rt",
+    "line": 39,
+    "old": "    format!(\"{}.{:02}\", cents / 100, cents % 100)",
+    "new": "    format!(\"{}.{:02}\", cents / true, cents % 100)"
+  }
+]

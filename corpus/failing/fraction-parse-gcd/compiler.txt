@@ -1,0 +1,13 @@
+error: expected `{`
+  --> tests/skott_s3/fraction_arithmetic/src/main.rt:16:5
+   |
+16 |     if b == 0 { a.abs() } else { gcd(b, a % b) }
+   |     ^^
+
+error: expected an item
+  --> tests/skott_s3/fraction_arithmetic/src/main.rt:17:1
+   |
+17 | }
+   | ^
+
+found 2 errors

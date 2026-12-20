@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/shapes/src/main.rt",
+    "line": 84,
+    "old": "    let total: f64 = shapes.iter().map(|s| s.area()).sum();",
+    "new": "    let total: bool = shapes.iter().map(|s| s.area()).sum();"
+  }
+]

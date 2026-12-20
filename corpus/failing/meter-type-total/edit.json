@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/meter_ring_buffer/src/main.rt",
+    "line": 47,
+    "old": "        let total: u32 = self.items.iter().map(|item| item.amount()).sum();",
+    "new": "        let total: bool = self.items.iter().map(|item| item.amount()).sum();"
+  }
+]

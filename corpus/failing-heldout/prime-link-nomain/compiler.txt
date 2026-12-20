@@ -1,0 +1,1 @@
+error: `prime_explorer_unproved::main` must be defined in the crate's root, with no parameters and no `async`

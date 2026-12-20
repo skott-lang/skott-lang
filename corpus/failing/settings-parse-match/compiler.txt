@@ -1,0 +1,13 @@
+error: expected another token
+  --> tests/skott_s3/settings_parser/src/main.rt:65:7
+   |
+65 |     Ok(settings)
+   |       ^
+
+error: expected an item
+  --> tests/skott_s3/settings_parser/src/main.rt:66:1
+   |
+66 | }
+   | ^
+
+found 2 errors

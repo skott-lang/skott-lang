@@ -1,0 +1,7 @@
+error: expected `i64`, found `bool`
+  --> tests/skott_s3/fraction_arithmetic/src/main.rt:16:45
+   |
+16 |     if b == 0 { a.abs() } else { gcd(b, a % true) }
+   |                                             ^^^^
+
+found 1 error

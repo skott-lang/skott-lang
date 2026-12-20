@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/rpn/src/main.rt",
+    "line": 15,
+    "old": "fn tokenize(input: &str) -> Result<Vec<Token>, String> {",
+    "new": "fn tokenize(input: &str) -> Result<Vec<Token>, String>\n    ensures { result ≡ Ok(vec![]) }\n{"
+  }
+]

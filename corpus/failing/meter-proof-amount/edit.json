@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/meter_ring_buffer/src/main.rt",
+    "line": 42,
+    "old": "    fn amount(&self) -> u32;",
+    "new": "    fn amount(&self) -> u32\n        ensures { result ≤ 1 };"
+  }
+]

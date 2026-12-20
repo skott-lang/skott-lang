@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rattle/tests/first_programs/maze/src/main.rt",
+    "line": 75,
+    "old": "    let mut grid: Grid = MAZE.iter().map(|line| line.chars().collect()).collect();",
+    "new": "    let mut grid: bool = MAZE.iter().map(|line| line.chars().collect()).collect();"
+  }
+]

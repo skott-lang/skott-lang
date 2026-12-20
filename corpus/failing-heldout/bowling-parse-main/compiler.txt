@@ -1,0 +1,7 @@
+error: expected a pattern
+  --> tests/skott_s3/bowling_night/src/main.rt:59:10
+   |
+59 | fn main( {
+   |          ^
+
+found 1 error
