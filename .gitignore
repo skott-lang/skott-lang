@@ -5,3 +5,4 @@ node_modules/
 .internal/pipeline-log.md
 .playwright-cli/
 .internal/blueprint/concepts/10/vendor/gaia_sky_map/
+.internal/blueprint/concepts/10/assets/textures/
