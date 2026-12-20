@@ -108,6 +108,20 @@ test("ensureCompiler: first build without --yes prints the cost message and exit
   assert.ok(logs.includes(FIRST_BUILD_MESSAGE), logs.join(" | "));
 });
 
+test("manifest/ensure: a tree that cannot be read rejects fail-closed (no partial hash, exit 2)", async () => {
+  const missing = join(tmpdir(), "skott-no-such-tree-xyz");
+  await assert.rejects(computeCanonicalManifestHash(missing));
+  const pin = { repo: "https://github.com/anthropics/rattle", rev: REV, sha256: "2".repeat(64) };
+  await assert.rejects(
+    ensureCompiler(pin, { treeDir: missing, homeDir: mkdtempSync(join(tmpdir(), "skott-home-")), yes: true, log: () => {} }),
+    (error: unknown) => {
+      assert.ok(error instanceof EnsureError);
+      assert.equal(error.exitCode, 2);
+      return true;
+    },
+  );
+});
+
 test("ensureCompiler: --yes with a build seam builds once, then cache-hits (AC3 resumed builds)", async () => {
   const home = mkdtempSync(join(tmpdir(), "skott-home-"));
   const pin = { repo: "https://github.com/anthropics/rattle", rev: REV, sha256: "1".repeat(64) };
