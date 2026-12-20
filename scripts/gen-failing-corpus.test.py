@@ -1,0 +1,48 @@
+#!/usr/bin/env python3
+"""Failure-path tests for scripts/gen-failing-corpus.py pure helpers.
+
+Covers the branches that abort generation (no case files written) when the
+remote build does not produce the intended class: extract_block on logs with
+no compiler block, check_class marker mismatches, expected_coords on
+spanless link text. Run: python3 scripts/gen-failing-corpus.test.py
+"""
+import importlib.util
+import pathlib
+import sys
+
+here = pathlib.Path(__file__).resolve().parent
+spec = importlib.util.spec_from_file_location("gen_failing", here / "gen-failing-corpus.py")
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+PARSE_LOG = """ERROR: build failed
+error: expected a pattern
+  --> tests/skott_s3/rpn/src/main.rt:58:10
+58 | fn main( {
+found 1 error
+ERROR: Build did NOT complete successfully
+"""
+LINK_LOG = "error: `rpn_unproved::main` must be defined in the crate's root, with no parameters and no `async`\nTarget //x failed\n"
+PROOF_BLOCK = "error: `impl-Bank-open` has goals that proofs/ doesn't answer\n  --> tests/skott_s3/bank/src/main.rt:43:5\n    goal returns, line 48 : x\nfound 1 error\n"
+
+block = mod.extract_block(PARSE_LOG)
+assert block is not None and block.startswith("error: expected a pattern")
+assert "ERROR: build failed" not in block and "found 1 error" in block
+assert mod.check_class("parse", block), "parse marker should match"
+assert not mod.check_class("proof", block), "parse block must not pass as proof"
+assert not mod.check_class("link", block), "parse block must not pass as link"
+
+link = mod.extract_block(LINK_LOG)
+assert link is not None and mod.check_class("link", link), "spanless link marker"
+assert mod.expected_coords("link", link) == ("src/main.rt", None, None)
+
+assert mod.check_class("proof", PROOF_BLOCK)
+assert mod.expected_coords("proof", PROOF_BLOCK) == ("src/main.rt", 43, 5)
+# Missing-goals proof text (dependency returned nothing useful) must not pass.
+assert not mod.check_class("proof", "error: something else\n")
+
+# No compiler block at all (bazel-only failure) -> None, generation aborts.
+assert mod.extract_block("ERROR: no such target\n") is None
+
+print("gen-failing-corpus.test.py: all failure-path checks pass")
+sys.exit(0)

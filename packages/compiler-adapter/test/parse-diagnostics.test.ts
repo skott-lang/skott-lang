@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { DiagnosticSchema } from "../../protocol/src/index.ts";
@@ -137,6 +139,23 @@ test("column unit is codepoint and converts to UTF-16 (AC8)", () => {
   const diags = parseDiagnostics(REV, text);
   assert.equal(diags[0]?.code, "RATTLE-TYPE-BORROW");
   assert.equal(diags[0]?.span.startCol, 53);
+});
+
+test("corpus checker exits non-zero below quota and zero at quota", () => {
+  const checker = join(ROOT, "scripts/check-failing-corpus.mjs");
+  const ok = spawnSync(process.execPath, [checker, ROOT], { encoding: "utf8" });
+  assert.equal(ok.status, 0, ok.stderr);
+  assert.match(ok.stdout, /dev=30 heldout=10/);
+  // Failure branch: a fixture root with one case must fail the quota (exit 1),
+  // proving the checker fails closed instead of silently passing.
+  const fixture = mkdtempSync(join(tmpdir(), "skott-corpus-check-"));
+  const caseDir = join(fixture, "corpus/failing/only-case");
+  mkdirSync(caseDir, { recursive: true });
+  writeFileSync(join(caseDir, "expected.json"), JSON.stringify({ code: "RATTLE-PARSE", file: "src/main.rt", line: 1, column: 1, columnUnit: "codepoint" }));
+  writeFileSync(join(caseDir, "edit.json"), JSON.stringify([{ file: "rattle/tests/first_programs/bank/src/main.rt", line: 1, old: "a", new: "b" }]));
+  const bad = spawnSync(process.execPath, [checker, fixture], { encoding: "utf8" });
+  assert.equal(bad.status, 1);
+  assert.match(bad.stdout + bad.stderr, /quota unmet/);
 });
 
 test("every corpus diagnostic validates against the protocol schema", () => {
