@@ -1,0 +1,86 @@
+// ported from anthropics/rattle tests/first_programs/generic_search_tree (Apache-2.0)
+#![dialect(Rust)]
+
+using std::cmp::Ordering;
+
+record Node<T> {
+    Value: T,
+    Left: Tree<T>,
+    Right: Tree<T>,
+}
+
+record Tree<T> {
+    Root: Option<Box<Node<T>>>,
+}
+
+impl<T: Ord + Clone> Tree<T> {
+    static fn New(): Self {
+        Tree { Root: None }
+    }
+
+    mut fn Insert(value: T): bool {
+        switch (ref this.Root) {
+            Some(node) => switch (value.Cmp(in node.Value)) {
+                Ordering::Less => node.Left.Insert(value),
+                Ordering::Greater => node.Right.Insert(value),
+                Ordering::Equal => false,
+            },
+            None => {
+                this.Root = Some(Box::New(Node {
+                    value,
+                    Left: Tree::New(),
+                    Right: Tree::New(),
+                }));
+                true
+            }
+        }
+    }
+
+    fn Contains(value: in T): bool {
+        let mut current = this;
+        while let Some(node) = in current.Root {
+            if *value == node.Value {
+                return true;
+            }
+            current = if *value < node.Value { in node.Left } else { in node.Right };
+        }
+        false
+    }
+
+    fn Height(): usize {
+        switch (in this.Root) {
+            Some(node) => 1 + node.Left.Height().Max(node.Right.Height()),
+            None => 0,
+        }
+    }
+
+    fn InOrder(): Vec<T> {
+        let mut values = Vec::New();
+        if let Some(node) = in this.Root {
+            values.Extend(node.Left.InOrder());
+            values.Push(node.Value.Clone());
+            values.Extend(node.Right.InOrder());
+        }
+        values
+    }
+}
+
+fn main() {
+    let mut numbers = Tree::New();
+    for n in [50, 30, 70, 20, 40, 30, 60, 80, 45] {
+        if !numbers.Insert(n) {
+            println!("{n} is already in the tree");
+        }
+    }
+    println!("Sorted: {:?}", numbers.InOrder());
+    println!("Height: {}", numbers.Height());
+    for n in [45, 55] {
+        println!("Contains {n}? {}", numbers.Contains(in n));
+    }
+
+    let mut words = Tree::New();
+    for word in "pear fig apple plum fig cherry".SplitWhitespace() {
+        words.Insert(word.ToString());
+    }
+    println!("Words: {}", words.InOrder().Join(", "));
+}

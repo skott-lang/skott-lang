@@ -1,0 +1,77 @@
+// ported from anthropics/rattle tests/first_programs/sequences (Apache-2.0)
+#![dialect(Rust)]
+
+record Collatz {
+    Current: Option<u64>,
+}
+
+impl Iterator for Collatz {
+    type Item = u64;
+
+    mut fn Next(): Option<Self::Item> {
+        let n = this.Current?;
+        this.Current = switch (n) {
+            1 => None,
+            n if n % 2 == 0 => Some(n / 2),
+            n => Some(3 * n + 1),
+        };
+        Some(n)
+    }
+}
+
+fn CollatzChain(start: u64): Collatz {
+    Collatz { Current: Some(start) }
+}
+
+fn PrimesUpTo(limit: usize): Vec<usize> {
+    let mut is_prime = vec![true; limit + 1];
+    let mut i = 2;
+    while i * i <= limit {
+        if is_prime[i] {
+            for multiple in (i * i..=limit).StepBy(i) {
+                is_prime[multiple] = false;
+            }
+        }
+        i += 1;
+    }
+    (2..=limit).Filter((n) => is_prime[*n]).Collect()
+}
+
+fn Gcd(a: u64, b: u64): u64 {
+    if b == 0 {
+        a
+    } else {
+        Gcd(b, a % b)
+    }
+}
+
+fn main() {
+    let chain: Vec<String> = CollatzChain(12).Map((n) => n.ToString()).Collect();
+    println!("{}", chain.Join(" -> "));
+
+    let (start, length) = (1..1000)
+        .Map((n) => (n, CollatzChain(n).Count()))
+        .MaxByKey((pair) => pair.1)
+        .Unwrap();
+    let peak = CollatzChain(start).Max().UnwrapOr(start);
+    println!("Longest chain below 1000 starts at {start}: {length} terms, peak {peak}");
+
+    let primes = PrimesUpTo(100);
+    println!("{} primes up to 100, starting {:?}", primes.Len(), in primes[..5]);
+
+    let twins: Vec<_> = primes
+        .Windows(2)
+        .Filter((pair) => pair[1] - pair[0] == 2)
+        .Map((pair) => (pair[0], pair[1]))
+        .Collect();
+    println!("Twin primes: {twins:?}");
+
+    print!("Largest three:");
+    for p in primes.Iter().Rev().Take(3) {
+        print!(" {p} ({p:#b})");
+    }
+    println!();
+
+    let lcm = (1..=15).Fold(1, (acc, n) => acc / Gcd(acc, n) * n);
+    println!("Smallest number divisible by 1 through 15: {lcm}");
+}

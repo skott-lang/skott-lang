@@ -1,0 +1,87 @@
+// ported from anthropics/rattle tests/first_programs/dungeon_crawl (Apache-2.0)
+#![dialect(Rust)]
+
+#[derive(Debug)]
+enum Item {
+    Potion(u32),
+    Weapon { Name: String, Bonus: u32 },
+    Gold(u32),
+}
+
+record Fighter {
+    Name: String,
+    Health: u32,
+    Attack: u32,
+    Armor: u32,
+    Loot: Vec<Item>,
+}
+
+impl Fighter {
+    static fn New(name: in str, health: u32, attack: u32, armor: u32): Fighter {
+        Fighter { Name: name.ToString(), Health, Attack, Armor, Loot: Vec::New() }
+    }
+
+    own fn Carrying(this, item: Item): Fighter {
+        this.Loot.Push(item);
+        this
+    }
+
+    fn IsAlive(): bool {
+        this.Health > 0
+    }
+
+    fn Strike(target: ref Fighter) {
+        let damage = (this.Attack - target.Armor).Max(1);
+        target.Health = target.Health.SaturatingSub(damage);
+        println!("  {} hits {} for {damage} ({} left)", this.Name, target.Name, target.Health);
+    }
+
+    mut fn PickUp(item: Item) {
+        switch (item) {
+            Item::Potion(amount) => {
+                this.Health = (this.Health + amount).Min(40);
+                println!("  Drank a potion, health is now {}", this.Health);
+            }
+            Item::Weapon { name, bonus } => {
+                this.Attack += bonus;
+                println!("  Equipped the {name} (+{bonus} attack)");
+            }
+            Item::Gold(coins) => {
+                println!("  Found {coins} gold");
+                this.Loot.Push(item);
+            }
+        }
+    }
+}
+
+fn main() {
+    let mut hero = Fighter::New("Knight", 40, 8, 2);
+    let axe = Item::Weapon { Name: String::From("rusty axe"), Bonus: 3 };
+    let monsters = vec![
+        Fighter::New("Goblin", 12, 5, 1).Carrying(Item::Gold(7)),
+        Fighter::New("Skeleton", 16, 7, 2).Carrying(axe),
+        Fighter::New("Orc", 24, 10, 3).Carrying(Item::Potion(15)).Carrying(Item::Gold(20)),
+        Fighter::New("Giant Slug", 20, 4, 0),
+        Fighter::New("Dragon", 45, 12, 4).Carrying(Item::Gold(500)),
+    ];
+
+    for (room, mut monster) in monsters.IntoIter().Enumerate() {
+        println!("Room {}: {} blocks the way!", room + 1, monster.Name);
+        while hero.IsAlive() && monster.IsAlive() {
+            hero.Strike(ref monster);
+            if monster.IsAlive() {
+                monster.Strike(ref hero);
+            }
+        }
+        if !hero.IsAlive() {
+            println!("{} has fallen. Game over.", hero.Name);
+            return;
+        }
+        for item in monster.Loot {
+            hero.PickUp(item);
+        }
+        hero.Armor += 1;
+        println!("  Level up! Armor: {}, bag: {:?}", hero.Armor, hero.Loot);
+    }
+    println!("The dungeon is clear!");
+}

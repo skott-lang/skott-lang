@@ -1,0 +1,80 @@
+// ported from anthropics/rattle tests/first_programs/matrix_product (Apache-2.0)
+#![dialect(Rust)]
+
+using std::fmt::Display;
+using std::ops::{AddAssign, Mul};
+
+#[derive(Debug, Clone, PartialEq)]
+record Matrix<T> {
+    Rows: usize,
+    Cols: usize,
+    Cells: Vec<Vec<T>>,
+}
+
+impl<T: Copy + Default + AddAssign + Mul<Output = T>> Matrix<T> {
+    static fn Zeros(rows: usize, cols: usize): Self {
+        Matrix { rows, cols, Cells: vec![vec![T::Default(); cols]; rows] }
+    }
+
+    static fn FromRows(cells: Vec<Vec<T>>): Self {
+        Matrix { Rows: cells.Len(), Cols: cells[0].Len(), cells }
+    }
+
+    fn Multiply(other: in Self): Result<Self, String> {
+        if this.Cols != other.Rows {
+            return Err(format!("{} columns do not match {} rows", this.Cols, other.Rows));
+        }
+        let mut result = Self::Zeros(this.Rows, other.Cols);
+        for i in 0..this.Rows {
+            for j in 0..other.Cols {
+                for k in 0..this.Cols {
+                    result.Cells[i][j] += this.Cells[i][k] * other.Cells[k][j];
+                }
+            }
+        }
+        Ok(result)
+    }
+
+    fn Transpose(): Self {
+        let mut result = Self::Zeros(this.Rows, this.Cols);
+        for (i, row) in this.Cells.Iter().Enumerate() {
+            for (j, &value) in row.Iter().Enumerate() {
+                result.Cells[j][i] = value;
+            }
+        }
+        result
+    }
+}
+
+fn Show<T: Display>(title: in str, matrix: in Matrix<T>) {
+    println!("{title} ({}x{}):", matrix.Rows, matrix.Cols);
+    for row in in matrix.Cells {
+        for value in row {
+            print!("{value:>6}");
+        }
+        println!();
+    }
+}
+
+fn main(): Result<(), String> {
+    let square = Matrix::FromRows(vec![vec![1, 1], vec![1, 0]]);
+    let mut power = square.Clone();
+    for _ in 1..10 {
+        power = power.Multiply(in square)?;
+    }
+    Show("Tenth power", in power);
+    println!("Symmetric: {}", power == power.Transpose());
+
+    let weather = Matrix::FromRows(vec![vec![0.5, 0.5], vec![1.0, 0.0]]);
+    Show("Weather in two days", in weather.Multiply(in weather)?);
+
+    let wide = Matrix::FromRows(vec![vec![1, 2, 3], vec![4, 5, 6]]);
+    Show("Square times wide", in square.Multiply(in wide)?);
+    switch (wide.Multiply(in square)) {
+        Ok(product) => Show("Wide times square", in product),
+        Err(message) => println!("Cannot multiply: {message}"),
+    }
+
+    Show("Wide transposed", in wide.Transpose());
+    Ok(())
+}

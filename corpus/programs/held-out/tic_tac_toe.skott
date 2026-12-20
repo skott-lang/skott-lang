@@ -1,0 +1,89 @@
+// ported from anthropics/rattle tests/first_programs/tic_tac_toe (Apache-2.0)
+#![dialect(Rust)]
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Player {
+    X,
+    O,
+}
+
+#[derive(Debug)]
+enum MoveError {
+    OffBoard(usize),
+    Taken { Square: usize, By: Player },
+}
+
+const LINES: [[usize; 3]; 8] = [
+    [0, 1, 2], [3, 4, 5], [6, 7, 8], // rows
+    [0, 3, 6], [1, 4, 7], [2, 5, 8], // columns
+    [0, 4, 8], [2, 4, 6],            // diagonals
+];
+
+record Game {
+    Board: [Option<Player>; 9],
+    Turn: Player,
+}
+
+impl Game {
+    static fn New(): Self {
+        Self { Board: [None; 9], Turn: Player::X }
+    }
+
+    mut fn Play(square: usize): Result<(), MoveError> {
+        if square >= this.Board.Len() {
+            return Err(MoveError::OffBoard(square));
+        }
+        if let Some(by) = this.Board[square] {
+            return Err(MoveError::Taken { square, by });
+        }
+        this.Board[square] = Some(this.Turn);
+        this.Turn = switch (this.Turn) {
+            Player::X => Player::O,
+            Player::O => Player::X,
+        };
+        Ok(())
+    }
+
+    fn Winner(): Option<Player> {
+        [Player::X, Player::O].IntoIter().Find((player) => {
+            LINES
+                .Iter()
+                .Any((line) => line.Iter().All((i) => this.Board[*i] == Some(*player)))
+        })
+    }
+
+    fn Print() {
+        for row in this.Board.Chunks(3) {
+            let marks: Vec<in str> = row
+                .Iter()
+                .Map((square) => switch (*square) {
+                    Some(Player::X) => "X",
+                    Some(Player::O) => "O",
+                    None => ".",
+                })
+                .Collect();
+            println!("  {}", marks.Join(" | "));
+        }
+    }
+}
+
+fn main() {
+    let games = [vec![4, 1, 4, 0, 8, 9, 6, 3, 2], vec![0, 4, 8, 1, 7, 6, 2, 5, 3]];
+
+    for (i, moves) in games.Iter().Enumerate() {
+        println!("Game {}: {:?}", i + 1, moves);
+        let mut game = Game::New();
+        for &square in moves {
+            switch (game.Play(square)) {
+                Ok(()) => {}
+                Err(MoveError::OffBoard(n)) => println!("There is no square {n}"),
+                Err(MoveError::Taken { square, by }) => println!("{by:?} already has {square}"),
+            }
+        }
+        game.Print();
+        switch (game.Winner()) {
+            Some(player) => println!("{player:?} wins!\n"),
+            None => println!("It's a draw.\n"),
+        }
+    }
+}

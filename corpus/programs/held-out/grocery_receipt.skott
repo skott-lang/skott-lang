@@ -1,0 +1,87 @@
+// ported from anthropics/rattle tests/first_programs/grocery_receipt (Apache-2.0)
+#![dialect(Rust)]
+
+using std::fmt;
+
+const TAX_PERCENT: u32 = 8;
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Category {
+    Food,
+    Household,
+}
+
+record Item {
+    Name: String,
+    Quantity: u32,
+    Cents: u32,
+    Category: Category,
+}
+
+impl Item {
+    static fn FromLine(line: in str): Item {
+        let fields: Vec<in str> = line.Split(',').Map(str::Trim).Collect();
+        let price: f64 = fields[2].Parse().Expect("price should be a number");
+        Item {
+            Name: fields[0].ToOwned(),
+            Quantity: fields[1].Parse().UnwrapOr(1),
+            Cents: (price * 100.0).Round() as u32,
+            Category: switch (fields[3]) {
+                "food" | "drink" => Category::Food,
+                _ => Category::Household,
+            },
+        }
+    }
+
+    fn Total(): u32 {
+        this.Quantity * this.Cents
+    }
+}
+
+impl fmt::Display for Item {
+    fn Fmt(f: ref fmt::Formatter): fmt::Result {
+        write!(f, "{:>2} x {:<15}{:>8}", this.Quantity, this.Name, Money(this.Total()))
+    }
+}
+
+fn Money(cents: u32): String {
+    format!("{}.{:02}", cents / 100, cents % 100)
+}
+
+fn PrintReceipt(store: in str, lines: in [in str]) {
+    println!("{}", store.ToUppercase());
+
+    let items: Vec<Item> = lines.Iter().Map((line) => Item::FromLine(line)).Collect();
+    for item in in items {
+        println!("{item}");
+    }
+
+    let subtotal: u32 = items.Iter().Map(Item::Total).Sum();
+    let taxable: u32 = items
+        .Iter()
+        .Filter((item) => item.Category == Category::Household)
+        .Map((item) => item.Total())
+        .Sum();
+    let tax = taxable * TAX_PERCENT / 100;
+
+    println!("{:<20}{:>8}", "Subtotal", Money(subtotal));
+    println!("{:<20}{:>8}", "Tax", Money(tax));
+    println!("{:<20}{:>8}", "Total", Money(subtotal + tax));
+    println!();
+}
+
+fn main() {
+    let monday = vec![
+        "apples, 6, 0.45, food",
+        "orange juice, 2, 3.19, drink",
+        "dish soap, 1, 2.75, household",
+    ];
+    let friday = vec![
+        "rye bread, 1, 4.10, food",
+        "light bulbs, 4, 1.99",
+        "cheddar, 1, 5.60, food",
+    ];
+
+    PrintReceipt("Corner Market", in monday);
+    PrintReceipt("Hilltop Grocer", in friday);
+}

@@ -1,0 +1,87 @@
+// ported from anthropics/rattle tests/first_programs/library_loans (Apache-2.0)
+#![dialect(Rust)]
+
+#[derive(Debug, Clone, PartialEq)]
+enum Status {
+    OnShelf,
+    Borrowed { Card: u32, DueDay: u32 },
+}
+
+record Book {
+    Title: String,
+    Year: u16,
+    Status: Status,
+}
+
+record Library {
+    Books: Vec<Book>,
+}
+
+impl Library {
+    static fn New(): Self {
+        Library { Books: Vec::New() }
+    }
+
+    mut fn Add(title: in str, year: u16) {
+        this.Books.Push(Book {
+            Title: String::From(title),
+            year,
+            Status: Status::OnShelf,
+        });
+    }
+
+    mut fn CheckOut(title: in str, card: u32, today: u32): Result<u32, String> {
+        let book = this
+            .Books
+            .IterMut()
+            .Find((book) => book.Title.EqIgnoreAsciiCase(title))
+            .OkOrElse(() => format!("we don't have \"{title}\""))?;
+
+        if book.Status != Status::OnShelf {
+            return Err(format!("\"{}\" is already out", book.Title));
+        }
+
+        let due_day = today + 14;
+        book.Status = Status::Borrowed { card, due_day };
+        Ok(due_day)
+    }
+
+    fn Search(query: in str): Vec<in Book> {
+        let query = query.ToLowercase();
+        this.Books
+            .Iter()
+            .Filter((book) => book.Title.ToLowercase().Contains(in query))
+            .Collect()
+    }
+}
+
+fn main() {
+    let mut library = Library::New();
+    library.Add("The Winter Garden", 1998);
+    library.Add("Bread at Home", 2015);
+    library.Add("Garden Birds", 1974);
+    library.Add("A Short Walk North", 2006);
+
+    let requests = [("garden birds", 101), ("Garden Birds", 102), ("Moon Maps", 103)];
+    for (title, card) in requests {
+        switch (library.CheckOut(title, card, 3)) {
+            Ok(day) => println!("Card {card}: enjoy, due on day {day}"),
+            Err(reason) => println!("Card {card}: sorry, {reason}"),
+        }
+    }
+
+    println!("\nSearch for 'GARDEN':");
+    for book in library.Search("GARDEN") {
+        println!("  {} ({})", book.Title, book.Year);
+    }
+
+    library.Books.SortByKey((book) => book.Year);
+    println!("\n{:-^44}", " Catalog ");
+    for book in in library.Books {
+        let note = switch (in book.Status) {
+            Status::OnShelf => "available".ToString(),
+            Status::Borrowed { card, due_day } => format!("card {card}, day {due_day}"),
+        };
+        println!("{:<20} {:>4}  {}", book.Title, book.Year, note);
+    }
+}

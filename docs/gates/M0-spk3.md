@@ -1,6 +1,8 @@
 # M0 gate SPK3 — corpus gate on Linux (E01-S05)
 
-**Verdict: dev PASS 10/10** (bar >=8/10); held-out recorded below after its run.
+**Verdict: dev PASS 10/10** (bar >=8/10); **held-out 12/16** (reference
+>=13/16 missed — AMEND input to the E02-S03 grammar table, not an M0 block;
+see the held-out section).
 Measured 2026-12-20 on r38 by `scripts/r38-gate.sh`, AS the unprivileged
 `skott` user (never root):
 
@@ -49,9 +51,42 @@ Reproduce: `scripts/r38-gate.sh corpus-dev` → `SUMMARY pass=10 total=10
 bar=8`, `GATE PASS`. The 13 spike golden/unit tests also pass against the
 sha256-verified cache (`node --test` in `corpus/tools/`: 13 pass, 0 fail).
 
-## Held-out set (16 programs)
+## Held-out set (16 programs) — 12/16 PASS (reference >=13/16 missed, AMEND)
 
-Pending at the time of the dev-table commit; filled in by the commit that
-records the first `scripts/r38-gate.sh corpus-heldout` run. Reference bar
->=13/16; a miss is an AMEND input to the E02-S03 grammar table, not an M0
-block.
+All 16 `.skott` ports live in `corpus/programs/held-out/`, each headed
+`ported from anthropics/rattle tests/first_programs/<name> (Apache-2.0)`.
+Pass = transpile + build (`--unproved`) + prove on r38 as `skott`;
+`scripts/r38-gate.sh corpus-heldout` → `SUMMARY pass=12 total=16 bar=13`.
+Token-equal is reported for information: 5/16 are token-equal to the
+originals; the other passing ports differ only where the spike subset has
+no spelling for the original construct (closure `&`/`&&` patterns, unit
+struct, literal array lengths — see gap notes), which is recorded as a
+transpiler gap below, never as a Rattle rejection.
+
+| Program | Status | Step failed | Token-equal | First error line |
+| --- | --- | --- | --- | --- |
+| bowling_night | PASS | — | equal | — |
+| dungeon_crawl | FAIL | build | diff (token 119: emitted `self` != expected `mut`) | `error: this place can't be borrowed as mutable` (main.rt:20 `self.loot.push(item)`) — transpiler gap: no Skott spelling for a `mut self` receiver, so the emitted owned `self` cannot mutate |
+| game_of_life | PASS | — | diff (closure `\|&&alive\|` pattern) | — |
+| generic_search_tree | PASS | — | equal | — |
+| grocery_receipt | PASS | — | equal | — |
+| library_loans | PASS | — | equal | — |
+| life | FAIL | transpile | n/a | `[skottc] ParseError: expected ']' but found ';' (line 16)` — transpiler gap: array-repeat `[[false; WIDTH]; HEIGHT]` unsupported |
+| lunar_lander | PASS | — | diff (unit struct `struct Asleep;` → `record Asleep {}`) | — |
+| matrix_product | FAIL | build | diff (token 63: emitted `:` != expected `>`) | `error: expected a type` (main.rt:10 `Mul < Output = T >>>`) — transpiler gap: `where` clause unsupported and the inline associated-type bound is mis-emitted |
+| maze | PASS | — | diff (`MAZE_LEN`/`DIRS` length consts, `Grid` alias inlined) | — |
+| maze_solver | PASS | — | diff (`DIRS` length const) | — |
+| prime_explorer | PASS | — | diff (closure `\|&n\|` pattern) | — |
+| sequences | PASS | — | diff (`collatz` free fn renamed `collatz_chain`: a PascalCase fn colliding with the `Collatz` type is emitted as a constructor) | — |
+| shape_report | PASS | — | equal | — |
+| tic_tac_toe | FAIL | transpile | n/a | `[skottc] ParseError: expected array length but found '3' (line 16)` — transpiler gap: literal array lengths (`[usize; 3]`, `[Option<Player>; 9]`) and array-repeat unsupported |
+| weekly_timesheet | PASS | — | diff (`s[..colon]` → `s[0..colon]`) | — |
+
+**AMEND note (AC2):** 12/16 is below the 13/16 reference rate. All four
+failures are spike-transpiler gaps, not Rattle rejections of token-equal
+output: `mut self` receivers (dungeon_crawl), `where` clauses /
+associated-type bound emission (matrix_product), array-repeat expressions
+(life), and literal array lengths (tic_tac_toe). These four go to the
+E02-S03 grammar coverage table as `rejected`/`passthrough` decisions; no
+transpiler fix was made beyond what the 26 programs needed in their
+`.skott` ports, and no M0 block arises.

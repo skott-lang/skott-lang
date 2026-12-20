@@ -1,0 +1,91 @@
+// ported from anthropics/rattle tests/first_programs/maze_solver (Apache-2.0)
+#![dialect(Rust)]
+
+using std::collections::VecDeque;
+
+const DIRS: usize = 4;
+
+const MAZE: in str = "\
+#############
+#S  #     # #
+# # # ### # #
+# #   #     #
+# ##### ### #
+#     #   #E#
+#############";
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+record Point {
+    Row: usize,
+    Col: usize,
+}
+
+impl Point {
+    // The maze has a wall all around it, so these never leave the grid.
+    own fn Neighbors(this): [Point; DIRS] {
+        let Point { Row, Col } = this;
+        [
+            Point { Row: Row - 1, Col },
+            Point { Row: Row + 1, Col },
+            Point { Row, Col: Col - 1 },
+            Point { Row, Col: Col + 1 },
+        ]
+    }
+}
+
+fn FindTile(grid: in [Vec<char>], tile: char): Option<Point> {
+    for (row, line) in grid.Iter().Enumerate() {
+        if let Some(col) = line.Iter().Position((c) => *c == tile) {
+            return Some(Point { row, col });
+        }
+    }
+    None
+}
+
+fn ShortestPath(grid: in [Vec<char>]): Option<Vec<Point>> {
+    let start = FindTile(grid, 'S')?;
+    let exit = FindTile(grid, 'E')?;
+    let mut came_from: Vec<Vec<Option<Point>>> = vec![vec![None; grid[0].Len()]; grid.Len()];
+    let mut queue = VecDeque::New();
+    queue.PushBack(start);
+
+    while let Some(current) = queue.PopFront() {
+        if current == exit {
+            let mut path = vec![exit];
+            let mut at = exit;
+            while let Some(previous) = came_from[at.Row][at.Col] {
+                path.Push(previous);
+                at = previous;
+            }
+            path.Reverse();
+            return Some(path);
+        }
+        for next in current.Neighbors() {
+            let seen = next == start || came_from[next.Row][next.Col].IsSome();
+            if !seen && grid[next.Row][next.Col] != '#' {
+                came_from[next.Row][next.Col] = Some(current);
+                queue.PushBack(next);
+            }
+        }
+    }
+    None
+}
+
+fn main() {
+    let mut grid: Vec<Vec<char>> = MAZE.Lines().Map((line) => line.Chars().Collect()).Collect();
+    println!("Solving a {}x{} maze", grid[0].Len(), grid.Len());
+
+    let Some(path) = ShortestPath(in grid) else {
+        println!("There is no way out!");
+        return;
+    };
+
+    for point in in path[1..path.Len() - 1] {
+        grid[point.Row][point.Col] = '*';
+    }
+    for row in in grid {
+        let line: String = row.Iter().Collect<String>();
+        println!("{}", line);
+    }
+    println!("Reached {:?} in {} steps", path.Last().Unwrap(), path.Len() - 1);
+}

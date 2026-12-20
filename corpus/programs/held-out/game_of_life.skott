@@ -1,0 +1,82 @@
+// ported from anthropics/rattle tests/first_programs/game_of_life (Apache-2.0)
+#![dialect(Rust)]
+
+using std::fmt;
+
+const WIDTH: usize = 8;
+const HEIGHT: usize = 8;
+
+#[derive(Clone, PartialEq)]
+record World {
+    Cells: Vec<Vec<bool>>,
+}
+
+impl World {
+    static fn New(alive: in [(usize, usize)]): Self {
+        let mut cells = vec![vec![false; WIDTH]; HEIGHT];
+        for &(row, col) in alive {
+            cells[row][col] = true;
+        }
+        World { cells }
+    }
+
+    /// Counts live neighbors, wrapping around the edges.
+    fn LiveNeighbors(row: usize, col: usize): u8 {
+        let mut count = 0;
+        for dr in -1..=1 {
+            for dc in -1..=1 {
+                if dr == 0 && dc == 0 {
+                    continue;
+                }
+                let r = (row as i32 + dr).RemEuclid(HEIGHT as i32) as usize;
+                let c = (col as i32 + dc).RemEuclid(WIDTH as i32) as usize;
+                if this.Cells[r][c] {
+                    count += 1;
+                }
+            }
+        }
+        count
+    }
+
+    fn Step(): World {
+        let mut next = this.Clone();
+        for (r, row) in next.Cells.IterMut().Enumerate() {
+            for (c, cell) in row.IterMut().Enumerate() {
+                *cell = matches!((*cell, this.LiveNeighbors(r, c)), (true, 2) | (_, 3));
+            }
+        }
+        next
+    }
+
+    fn Population(): usize {
+        this.Cells.Iter().Flatten().Filter((alive) => **alive).Count()
+    }
+}
+
+impl fmt::Display for World {
+    fn Fmt(f: ref fmt::Formatter): fmt::Result {
+        for row in in this.Cells {
+            let line: String = row.Iter().Map((on) => if *on { '#' } else { '.' }).Collect();
+            writeln!(f, "{line}")?;
+        }
+        Ok(())
+    }
+}
+
+fn main() {
+    let start = World::New(in [(0, 1), (1, 2), (2, 0), (2, 1), (2, 2)]);
+    let mut world = start.Clone();
+    println!("Starting position:\n{world}");
+
+    for generation in 1..=100 {
+        world = world.Step();
+        if generation % 10 == 0 {
+            println!("Generation {} ({} alive):", generation, world.Population());
+            println!("{world}");
+        }
+        if world == start {
+            println!("The glider came home after {generation} generations.");
+            break;
+        }
+    }
+}

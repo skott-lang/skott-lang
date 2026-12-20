@@ -1,0 +1,82 @@
+// ported from anthropics/rattle tests/first_programs/prime_explorer (Apache-2.0)
+#![dialect(Rust)]
+
+const LIMIT: usize = 100;
+
+fn Sieve(limit: usize): Vec<usize> {
+    let mut is_prime = vec![true; limit + 1];
+    let mut n = 2;
+    while n * n <= limit {
+        if is_prime[n] {
+            for multiple in (n * n..=limit).StepBy(n) {
+                is_prime[multiple] = false;
+            }
+        }
+        n += 1;
+    }
+    (2..=limit).Filter((n) => is_prime[*n]).Collect()
+}
+
+/// Yields the prime factors of a number, smallest first.
+record Factors {
+    Remaining: u64,
+    Divisor: u64,
+}
+
+impl Factors {
+    static fn Of(n: u64): Self {
+        Factors { Remaining: n, Divisor: 2 }
+    }
+}
+
+impl Iterator for Factors {
+    type Item = u64;
+
+    mut fn Next(): Option<Self::Item> {
+        while this.Remaining > 1 {
+            if this.Remaining % this.Divisor == 0 {
+                this.Remaining /= this.Divisor;
+                return Some(this.Divisor);
+            }
+            this.Divisor += 1;
+        }
+        None
+    }
+}
+
+#[derive(Debug)]
+enum Kind {
+    Deficient,
+    Perfect,
+    Abundant { Excess: u64 },
+}
+
+fn Classify(n: u64): Kind {
+    switch ((1..n).Filter((d) => n % d == 0).Sum<u64>()) {
+        sum if sum == n => Kind::Perfect,
+        sum if sum > n => Kind::Abundant { excess: sum - n },
+        _ => Kind::Deficient,
+    }
+}
+
+fn main() {
+    let primes = Sieve(LIMIT);
+    println!("There are {} primes up to {LIMIT}", primes.Len());
+    println!("The first ten: {:?}", in primes[..10]);
+
+    let twins: Vec<(usize, usize)> = primes
+        .Windows(2)
+        .Filter((pair) => pair[1] - pair[0] == 2)
+        .Map((pair) => (pair[0], pair[1]))
+        .Collect();
+    println!("Twin primes: {twins:?}");
+
+    for n in [28, 97, 360, 496, 1001] {
+        let factors: Vec<String> = Factors::Of(n).Map((f) => f.ToString()).Collect();
+        println!("{n:>4} = {} ({:?})", factors.Join(" x "), Classify(n));
+    }
+
+    if let Some(largest) = Factors::Of(9_876_543_210).Max() {
+        println!("The largest prime factor of 9876543210 is {largest}");
+    }
+}

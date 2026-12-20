@@ -1,0 +1,88 @@
+// ported from anthropics/rattle tests/first_programs/lunar_lander (Apache-2.0)
+#![dialect(Rust)]
+
+const GRAVITY: f64 = 1.62;
+const MAX_THRUST: f64 = 4.0;
+const TIME_STEP: f64 = 0.1;
+
+#[derive(Debug)]
+record Lander {
+    Altitude: f64,
+    Speed: f64,
+    Fuel: f64,
+}
+
+trait Pilot {
+    fn Name(): String;
+
+    /// How hard to burn, from 0.0 to 1.0.
+    mut fn Throttle(_lander: in Lander): f64 {
+        0.0
+    }
+}
+
+record Asleep {}
+
+impl Pilot for Asleep {
+    fn Name(): String {
+        String::From("Asleep")
+    }
+}
+
+record Braker {
+    StartHeight: f64,
+    Braking: bool,
+}
+
+impl Pilot for Braker {
+    fn Name(): String {
+        format!("Brake at {} m", this.StartHeight)
+    }
+
+    mut fn Throttle(lander: in Lander): f64 {
+        if !this.Braking && lander.Altitude < this.StartHeight {
+            this.Braking = true;
+            println!("{}: ignition at {:.1} m/s", this.Name(), lander.Speed);
+        }
+        if this.Braking { lander.Speed - 1.0 } else { 0.0 }
+    }
+}
+
+fn Fly(pilot: ref dyn Pilot): (Lander, f64) {
+    let mut lander = Lander { Altitude: 500.0, Speed: 0.0, Fuel: 30.0 };
+    let mut ticks = 0;
+    while lander.Altitude > 0.0 {
+        let wanted = pilot.Throttle(in lander).Clamp(0.0, 1.0) * TIME_STEP;
+        let burned = wanted.Min(lander.Fuel);
+        lander.Fuel -= burned;
+        lander.Speed += GRAVITY * TIME_STEP - MAX_THRUST * burned;
+        lander.Altitude -= lander.Speed * TIME_STEP;
+        ticks += 1;
+    }
+    (lander, ticks as f64 * TIME_STEP)
+}
+
+fn main() {
+    let mut pilots: Vec<Box<dyn Pilot>> = vec![Box::New(Asleep {})];
+    for start_height in [150.0, 200.0, 220.0, 400.0] {
+        pilots.Push(Box::New(Braker { start_height, Braking: false }));
+    }
+
+    let mut results = Vec::New();
+    for pilot in ref pilots {
+        let (lander, seconds) = Fly(pilot.AsMut());
+        results.Push((pilot.Name(), lander, seconds));
+    }
+    results.SortBy((a, b) => a.1.Speed.PartialCmp(in b.1.Speed).Unwrap());
+
+    println!("\n{:<16}{:>8}{:>8}{:>8}  Outcome", "Pilot", "Time", "Speed", "Fuel");
+    println!("{}", "-".Repeat(54));
+    for (name, lander, seconds) in in results {
+        let outcome = switch (lander.Speed) {
+            s if s < 2.0 => "soft landing",
+            s if s < 8.0 => "bent a leg",
+            _ => "new crater",
+        };
+        println!("{name:<16}{seconds:>8.1}{:>8.2}{:>8.1}  {outcome}", lander.Speed, lander.Fuel);
+    }
+}

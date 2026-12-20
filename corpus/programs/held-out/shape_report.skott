@@ -1,0 +1,88 @@
+// ported from anthropics/rattle tests/first_programs/shape_report (Apache-2.0)
+#![dialect(Rust)]
+
+using std::f64::consts::PI;
+
+trait Shape {
+    fn Name(): in str;
+    fn Area(): f64;
+    fn Perimeter(): f64;
+
+    fn Describe(): String {
+        format!("{:<10} {:>8.2} {:>10.2}", this.Name(), this.Area(), this.Perimeter())
+    }
+}
+
+record Circle {
+    Radius: f64,
+}
+
+record Rectangle {
+    Width: f64,
+    Height: f64,
+}
+
+record Triangle(f64, f64, f64);
+
+impl Shape for Circle {
+    fn Name(): in str {
+        "circle"
+    }
+
+    fn Area(): f64 {
+        PI * this.Radius.Powi(2)
+    }
+
+    fn Perimeter(): f64 {
+        2.0 * PI * this.Radius
+    }
+}
+
+impl Shape for Rectangle {
+    fn Name(): in str {
+        if this.Width == this.Height { "square" } else { "rectangle" }
+    }
+
+    fn Area(): f64 {
+        this.Width * this.Height
+    }
+
+    fn Perimeter(): f64 {
+        2.0 * (this.Width + this.Height)
+    }
+}
+
+impl Shape for Triangle {
+    fn Name(): in str {
+        "triangle"
+    }
+
+    fn Area(): f64 {
+        let s = this.Perimeter() / 2.0;
+        (s * (s - this.0) * (s - this.1) * (s - this.2)).Sqrt()
+    }
+
+    fn Perimeter(): f64 {
+        this.0 + this.1 + this.2
+    }
+}
+
+fn main() {
+    let mut shapes: Vec<Box<dyn Shape>> = vec![
+        Box::New(Rectangle { Width: 3.0, Height: 4.5 }),
+        Box::New(Circle { Radius: 2.5 }),
+        Box::New(Triangle(3.0, 4.0, 5.0)),
+        Box::New(Rectangle { Width: 2.0, Height: 2.0 }),
+    ];
+    shapes.SortBy((a, b) => b.Area().PartialCmp(in a.Area()).Unwrap());
+
+    println!("   {:<10} {:>8} {:>10}", "shape", "area", "perimeter");
+    for (i, shape) in shapes.Iter().Enumerate() {
+        println!("{}. {}", i + 1, shape.Describe());
+    }
+
+    let total: f64 = shapes.Iter().Map((s) => s.Area()).Sum();
+    let average = total / shapes.Len() as f64;
+    let above = shapes.Iter().Filter((s) => s.Area() > average).Count();
+    println!("Total area {total:.2}, with {above} shapes above the average of {average:.2}");
+}
