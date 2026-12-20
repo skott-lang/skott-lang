@@ -80,7 +80,12 @@ export function defaultGateSeams(): GateSeams {
   return {
     stdinIsTTY: process.stdin.isTTY === true,
     stdoutIsTTY: process.stdout.isTTY === true,
-    openDevTty: () => devTtyFd() !== null,
+    openDevTty: () => {
+      const fd = devTtyFd();
+      if (fd === null) return false;
+      closeSync(fd);
+      return true;
+    },
     promptYes: () => {
       const fd = devTtyFd();
       if (fd === null) return "";
