@@ -6,3 +6,7 @@ node_modules/
 .playwright-cli/
 .internal/blueprint/concepts/10/vendor/gaia_sky_map/
 .internal/blueprint/concepts/10/assets/textures/
+.internal/blueprint/concepts/10-app/node_modules/
+.internal/blueprint/concepts/10-app/dist/
+.internal/blueprint/concepts/10-app/.astro/
+.internal/blueprint/concepts/10-app/public/vendor/gaia_sky_map
