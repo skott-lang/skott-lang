@@ -7,57 +7,263 @@
 @import '@fontsource/geist-mono/500.css';
 @import "tailwindcss";
 
-/* ---- CI tokens (§7 void/ink/disc-ramp + §8 glass UI; dark only) ---- */
-@theme {
---void-0:#030508; --void-1:#05070B; --void-2:#0A0E14; --void-3:#101620; --void-4:#172030;
-  --void-5:#222D40; --void-6:#33415A; --void-7:#56657F; --void-8:#727F99; --void-9:#9AA5BC;
-  --ink-100:#EDEFF5; --ink-200:#C4CCDD; --ink-300:#8F9AB2;
-  --disc-1800:#A63A0C; --disc-2400:#E2661C; --disc-3000:#FFA24D; --disc-4200:#FFCB8A;
-  --disc-5500:#FFE9D2; --disc-9000:#D6E4FF;
-  --cold:#A9C7F5; --signal:#FFFFFF; --link:var(--ink-200);
-  --warn:#FFA24D; --error:#FF7A5C; --focus:#FFFFFF;
-  --selection-bg:rgba(255,162,77,.35);
-  --cta-bg:rgba(255,255,255,.20); --cta-fg:var(--ink-100); --cta-hover:rgba(255,255,255,.32); --cta-active:rgba(255,255,255,.12);
-  --glass-tint:rgba(255,255,255,.08); --glass-border:rgba(255,255,255,.16);
-  --glass-spec:rgba(255,255,255,.35); --glass-grad:rgba(255,255,255,.10);
-  --code-glass:rgb(5 7 11 / clamp(.48, calc(var(--glass-alpha, .64) - .12), .80));
-  --nav-fill:rgb(5 7 11 / min(.94, calc(var(--glass-alpha, .64) + .12)));
-  --r-sm:10px; --r-md:16px; --r-lg:24px;
-  --panel-fill:rgb(5 7 11 / var(--glass-alpha, .64));
-  --shadow-color:rgba(3,5,8,.5); --line:var(--glass-border); --line-strong:var(--void-6);
-  --navpill:var(--void-4);
-  --syn-default:#EDEFF5; --syn-kw:#FFA24D; --syn-contract:#A9C7F5; --syn-type:#FFCB8A;
-  --syn-str:#FFE9D2; --syn-num:#FF8C42; --syn-comment:#9AA5BC;
-  --syn-fn:#EDEFF5; --syn-punct:#9AA5BC;
-  --arm-1:#EDEFF5; --arm-2:var(--void-9); --arm-3:#EDEFF5; --arm-4:var(--void-8);
-  --arm-3-hatch:var(--void-1);
-  --glow-cold:rgba(169,199,245,.16);
-  --bar-bg:#000; --vig-edge:rgba(3,5,8,.24); --grain-stage:.06;
+/* =====================================================================
+   E06 frozen design tokens (epics/E06/design-spec.md §3-§5). Dark only.
+   `static` = every token is emitted even when only read via var() in
+   .astro/.svelte/.js (getComputedStyle) and not by a Tailwind utility.
+   ===================================================================== */
+@theme static {
+  /* reset: no default palette, radius, breakpoint, shadow or font leaks */
+  --color-*: initial;
+  --radius-*: initial;
+  --breakpoint-*: initial;
+  --shadow-*: initial;
+  --font-*: initial;
+
+  /* §3.1 breakpoints: sm = tablet from 641, lg = desktop from 1025 */
+  --breakpoint-sm: 40.0625rem;
+  --breakpoint-lg: 64.0625rem;
+
+  /* §3.2 colour */
+  --color-void-1: #05070B;
+  --color-void-2: #0A0E14;
+  --color-void-3: #101620;
+  --color-void-4: #172030;
+  --color-ink-100: #EDEFF5;
+  --color-ink-200: #C4CCDD;
+  --color-ink-300: #B4BED2;
+  --color-ink-disabled: #8F9AB2;
+  --color-focus: #FFFFFF;
+  --color-line: rgb(255 255 255 / .16);
+  --color-line-strong: rgb(255 255 255 / .28);
+  --color-line-control: rgb(255 255 255 / .50);
+  --color-fill-rest: rgb(255 255 255 / .06);
+  --color-fill-hover: rgb(255 255 255 / .16);
+  --color-fill-ghost: rgb(255 255 255 / .10);
+  --color-fill-current: rgb(255 255 255 / .16);
+  --color-fill-active: rgb(5 7 11 / .40);
+  --color-bright: rgb(255 255 255 / .86);
+  --color-bright-hover: rgb(255 255 255 / .94);
+  --color-bright-active: rgb(255 255 255 / .78);
+  --color-bright-foreground: #05070B;
+  --color-code-nested: rgb(5 7 11 / .50);
+  --color-input-fill: rgb(5 7 11 / .35);
+  --color-selection: rgb(255 255 255 / .18);
+  --color-syn-default: #EDEFF5;
+  --color-syn-fn: #EDEFF5;
+  --color-syn-kw: #FFA24D;
+  --color-syn-contract: #A9C7F5;
+  --color-syn-type: #FFCB8A;
+  --color-syn-str: #FFE9D2;
+  --color-syn-num: #FF8C42;
+  --color-syn-comment: #A3AEC6;
+  --color-syn-punct: #A3AEC6;
+  --color-arm-1: #EDEFF5;
+  --color-arm-2: #B4BED2;
+  --color-arm-3: #EDEFF5;
+  --color-arm-4: #C4CCDD;
+
+  /* §3.3 families */
+  --font-display: "Syncopate", ui-sans-serif, system-ui, sans-serif;
+  --font-sans: "Geist Sans", ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "Geist Mono", ui-monospace, "SF Mono", Menlo, monospace;
+
+  /* §3.3 type scale (size, line-height, tracking) */
+  --text-hero: clamp(2.5rem, 1.5rem + 4.5vw, 4.5rem);
+  --text-hero--line-height: 1.05;
+  --text-hero--letter-spacing: .06em;
+  --text-h1: clamp(1.125rem, .75rem + 1.9vw, 2.5rem);
+  --text-h1--line-height: 1.2;
+  --text-h1--letter-spacing: .06em;
+  --text-h2: clamp(1rem, .75rem + 1.2vw, 1.625rem);
+  --text-h2--line-height: 1.25;
+  --text-h2--letter-spacing: .06em;
+  --text-h3: 1.125rem;
+  --text-h3--line-height: 1.35;
+  --text-h4: 1rem;
+  --text-h4--line-height: 1.4;
+  --text-lede: clamp(1rem, .95rem + .25vw, 1.1875rem);
+  --text-lede--line-height: 1.6;
+  --text-body: 1rem;
+  --text-body--line-height: 1.65;
+  --text-small: .875rem;
+  --text-small--line-height: 1.55;
+  --text-caption: .75rem;
+  --text-caption--line-height: 1.5;
+  --text-kicker: .75rem;
+  --text-kicker--line-height: 1.4;
+  --text-kicker--letter-spacing: .24em;
+  --text-code: clamp(.8125rem, .78rem + .1vw, .875rem);
+  --text-code--line-height: 1.75rem;
+  --text-code-inline: .875em;
+  --text-code-inline--line-height: inherit;
+
+  /* §3.4 spacing, container scale, radius */
+  --spacing: .25rem;
+  --container-page: 79rem;
+  --container-wide: 55rem;
+  --container-read: 47.5rem;
+  --container-narrow: 40rem;
+  --container-popover: 21.25rem;
+  --radius-xs: 6px;
+  --radius-sm: 10px;
+  --radius-md: 16px;
+  --radius-lg: 24px;
+
+  /* §3.4 glass shadows (each carries the inset specular edge) and blur */
+  --shadow-glass-nav: inset 0 1px 0 rgb(255 255 255 / .30), 0 8px 32px rgb(3 5 8 / .50);
+  --shadow-glass-panel: inset 0 1px 0 rgb(255 255 255 / .30), 0 12px 40px rgb(3 5 8 / .50);
+  --shadow-glass-popover: inset 0 1px 0 rgb(255 255 255 / .30), 0 20px 60px rgb(3 5 8 / .60);
+  --shadow-none-edge: inset 0 1px 0 rgb(255 255 255 / .30);
+  --blur-glass-nav: 24px;
+  --blur-glass-panel: 24px;
+  --blur-glass-code: 20px;
+  --blur-glass-popover: 28px;
+  --blur-glass-chip: 20px;
+
+  /* §3.5 motion */
+  --ease-standard: cubic-bezier(.2, .8, .2, 1);
+  --ease-in-out: cubic-bezier(.4, 0, .2, 1);
+  --animate-rise: rise 600ms var(--ease-standard) both;
+  --animate-reveal: reveal 480ms var(--ease-standard) both;
+  --animate-pop-in: pop-in 200ms var(--ease-standard) both;
+  --animate-sheet-in: sheet-in 220ms var(--ease-standard) both;
+  --animate-tick-pop: tick-pop 350ms var(--ease-standard) both;
+  @keyframes rise { from { opacity: 0; transform: translateY(.35em); } to { opacity: 1; transform: none; } }
+  @keyframes reveal { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+  @keyframes pop-in { from { opacity: 0; transform: translateY(-6px) scale(.98); } to { opacity: 1; transform: none; } }
+  @keyframes sheet-in { from { opacity: 0; transform: translateY(-8px); } to { opacity: 1; transform: none; } }
+  @keyframes tick-pop { 0% { transform: scale(.6); } 60% { transform: scale(1.1); } 100% { transform: scale(1); } }
+
+  /* §3.5 stage */
+  --stage-grain: .06;
+  --stage-calm-dim: .55;
 }
 
-/* tokens.css — concept 10 "Event Horizon" §§7-8: void/ink/dic-ramp kept for the IMAGE;
-   every UI component is colourless frosted glass (§8). No hex/rgb outside this file. */
-
-::selection { background:var(--selection-bg); color:var(--ink-100); }
-/* Stage-constant tokens: the stage is night in BOTH themes (§3), so these never
-   flip with [data-theme]. Defined last so light overrides above cannot touch them. */
+/* Glass adaptive boost (stage still-mode / slow-frame governor raise it to .22) and sticky offset. */
 :root {
-  --font-display:"Syncopate",sans-serif;
-  --font-body:"Geist",sans-serif;
-  --font-mono:"Geist Mono",monospace;
-  --stage-void:#05070B; --stage-ink-100:#EDEFF5; --stage-ink-200:#C4CCDD; --stage-ink-300:#8F9AB2;
-  --stage-hud:#FFCB8A; --stage-disc-hot:#FFE9D2; --stage-void-shadow:rgba(3,5,8,.8);
-  --glow-warm:rgba(166,58,12,.12);
-  --shadow:0 12px 40px var(--shadow-color);
-  --top-hi:var(--glass-spec);
+  color-scheme: dark;
+  --glass-boost: 0;
+  --header-clear: 7rem;
 }
+html[data-glass="solid"] { --glass-boost: .22; }
+
+/* =====================================================================
+   TEMPORARY prototype->frozen ALIASES (E06 removes this block).
+   Old concept-10 names still read by global.css selectors, benchmark-page.css,
+   docs-page.css, index/benchmark astro inline styles and stage.js. Each now
+   resolves to the FROZEN value. Delete once those usages are renamed.
+   ===================================================================== */
+:root {
+  --void-1: var(--color-void-1); --void-2: var(--color-void-2); --void-3: var(--color-void-3); --void-4: var(--color-void-4);
+  --ink-100: var(--color-ink-100); --ink-200: var(--color-ink-200); --ink-300: var(--color-ink-300);
+  --link: var(--color-ink-100); --signal: var(--color-focus);
+  --selection-bg: var(--color-selection);
+  --cta-bg: var(--color-bright); --cta-hover: var(--color-bright-hover); --cta-active: var(--color-bright-active);
+  --cta-fg: var(--color-bright-foreground);
+  --glass-tint: var(--color-fill-rest);
+  --line: var(--color-line);
+  --top-hi: rgb(255 255 255 / .30);
+  --syn-default: var(--color-syn-default); --syn-fn: var(--color-syn-fn); --syn-kw: var(--color-syn-kw);
+  --syn-contract: var(--color-syn-contract); --syn-type: var(--color-syn-type); --syn-str: var(--color-syn-str);
+  --syn-num: var(--color-syn-num); --syn-comment: var(--color-syn-comment); --syn-punct: var(--color-syn-punct);
+  --arm-1: var(--color-arm-1); --arm-2: var(--color-arm-2); --arm-3: var(--color-arm-3); --arm-4: var(--color-arm-4);
+  --arm-3-hatch: transparent;
+  --r-sm: var(--radius-sm); --r-md: var(--radius-md); --r-lg: var(--radius-lg);
+  --font-body: var(--font-sans);
+  --navpill: var(--color-fill-current);
+  --grain-stage: var(--stage-grain);
+  /* floors .72 / .82 / .80 + boost; the prototype JS-set --glass-alpha can only raise them */
+  --panel-fill: rgb(5 7 11 / min(.94, max(calc(.72 + var(--glass-boost)), var(--glass-alpha, 0))));
+  --code-glass: rgb(5 7 11 / min(.94, max(calc(.82 + var(--glass-boost)), calc(var(--glass-alpha, 0) + .1))));
+  --nav-fill: rgb(5 7 11 / min(.94, max(calc(.80 + var(--glass-boost)), calc(var(--glass-alpha, 0) + .12))));
+  --shadow: 0 12px 40px rgb(3 5 8 / .50);
+  /* no frozen equivalent: kept at prototype values until the consuming rules are rebuilt */
+  --glass-grad: rgba(255,255,255,.10);
+  --glow-cold: rgba(169,199,245,.16); --glow-warm: rgba(166,58,12,.12);
+  --vig-edge: rgba(3,5,8,.24);
+  --disc-3000: #FFA24D; --disc-9000: #D6E4FF;
+  --stage-void: #05070B; --stage-ink-100: #EDEFF5; --stage-ink-200: #C4CCDD; --stage-ink-300: #B4BED2;
+  --stage-hud: #FFCB8A; --stage-disc-hot: #FFE9D2; --stage-void-shadow: rgba(3,5,8,.8);
+}
+
+/* ---- frozen base (§5 focus, scroll, hidden) ---- */
+@layer base {
+  html { scroll-padding-top: 6.5rem; }
+  @media (prefers-reduced-motion: no-preference) { html { scroll-behavior: smooth; } }
+  [hidden] { display: none !important; }
+  * { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / .28) transparent; }
+}
+
+/* ---- frozen glass tiers (§4): one definition each; nested glass is FLAT (shadow-none-edge, no blur) ---- */
+@utility glass-nav {
+  background-color: rgb(5 7 11 / min(.94, calc(.80 + var(--glass-boost))));
+  border: 1px solid var(--color-line);
+  box-shadow: var(--shadow-glass-nav);
+  backdrop-filter: blur(var(--blur-glass-nav)) saturate(120%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-nav)) saturate(120%);
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { background-color: var(--color-void-2); border-color: var(--color-line-strong); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  @supports not (backdrop-filter: blur(1px)) { background-color: var(--color-void-2); border-color: var(--color-line-strong); }
+  html[data-glass="solid"] & { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@utility glass-panel {
+  background-color: rgb(5 7 11 / min(.94, calc(.72 + var(--glass-boost))));
+  border: 1px solid var(--color-line);
+  box-shadow: var(--shadow-glass-panel);
+  backdrop-filter: blur(var(--blur-glass-panel)) saturate(120%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-panel)) saturate(120%);
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { background-color: var(--color-void-3); border-color: var(--color-line-strong); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  @supports not (backdrop-filter: blur(1px)) { background-color: var(--color-void-3); border-color: var(--color-line-strong); }
+  html[data-glass="solid"] & { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@utility glass-code {
+  background-color: rgb(5 7 11 / min(.94, calc(.82 + var(--glass-boost))));
+  border: 1px solid var(--color-line);
+  box-shadow: var(--shadow-glass-panel);
+  backdrop-filter: blur(var(--blur-glass-code)) saturate(120%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-code)) saturate(120%);
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { background-color: var(--color-void-2); border-color: var(--color-line-strong); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  @supports not (backdrop-filter: blur(1px)) { background-color: var(--color-void-2); border-color: var(--color-line-strong); }
+  html[data-glass="solid"] & { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@utility glass-popover {
+  background-color: rgb(5 7 11 / min(.94, calc(.90 + var(--glass-boost))));
+  border: 1px solid var(--color-line);
+  box-shadow: var(--shadow-glass-popover);
+  backdrop-filter: blur(var(--blur-glass-popover)) saturate(120%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-popover)) saturate(120%);
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { background-color: var(--color-void-3); border-color: var(--color-line-strong); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  @supports not (backdrop-filter: blur(1px)) { background-color: var(--color-void-3); border-color: var(--color-line-strong); }
+  html[data-glass="solid"] & { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+@utility glass-chip {
+  background-color: rgb(5 7 11 / min(.94, calc(.78 + var(--glass-boost))));
+  border: 1px solid var(--color-line-strong);
+  box-shadow: var(--shadow-glass-panel);
+  backdrop-filter: blur(var(--blur-glass-chip)) saturate(120%);
+  -webkit-backdrop-filter: blur(var(--blur-glass-chip)) saturate(120%);
+  @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) { background-color: var(--color-void-3); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  @supports not (backdrop-filter: blur(1px)) { background-color: var(--color-void-3); }
+  html[data-glass="solid"] & { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
+/* ---- frozen z scale (base/zindex.md) ---- */
+@utility z-base { z-index: 0; }
+@utility z-docked { z-index: 10; }
+@utility z-dropdown { z-index: 1000; }
+@utility z-sticky { z-index: 1100; }
+@utility z-overlay { z-index: 1300; }
+@utility z-popover { z-index: 1500; }
+@utility z-skipLink { z-index: 1600; }
+
+/* tokens.css — concept 10 "Event Horizon": every UI component is colourless frosted glass. */
 
 /* ---- component styles (ported from concept 10 standalone) ---- */
 *{box-sizing:border-box}
 html{overflow-x:clip;scroll-padding-top:104px}
 body{margin:0;font-family:var(--font-body);background:var(--stage-void);color:var(--ink-100);line-height:1.55;overflow-x:clip}
-::selection{background:var(--signal);color:var(--cta-fg)}
-:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+::selection{background:var(--color-selection);color:var(--color-ink-100)}
+:focus-visible{outline:2px solid var(--color-focus);outline-offset:2px}
 a{color:var(--link)}
 main{position:relative;z-index:3}
 /* ---- stage stack: shader / stills / assets / fx2d / film (UI never filtered) ---- */
@@ -83,7 +289,6 @@ h1.display,h2.display{font-family:var(--font-display);font-weight:700;letter-spa
 h1.display{font-size:clamp(2.7rem,6.2vw,5.2rem);color:var(--stage-ink-100);text-shadow:0 2px 18px var(--stage-void-shadow)}
 h2.display{font-size:clamp(1.7rem,3.4vw,2.6rem);text-wrap:balance}
 .split .ch{display:inline-block;animation:rise .7s cubic-bezier(.2,.8,.2,1) both}
-@keyframes rise{from{opacity:0;transform:translateY(.35em)}to{opacity:1;transform:none}}
 .hero-line{font-size:clamp(1.02rem,1.6vw,1.3rem);color:var(--stage-ink-300);margin:16px 0 0;max-width:24ch;text-wrap:balance}
 .hero-line strong{color:var(--stage-ink-100)}
 .panel p.body{color:var(--ink-300);margin:14px 0 0}
@@ -97,13 +302,13 @@ h2.display{font-size:clamp(1.7rem,3.4vw,2.6rem);text-wrap:balance}
 .tick svg{width:14px;height:14px}
 .tick:hover{background:var(--void-4)}
 .tick:active{transform:translateY(-50%) scale(.94)}
-@keyframes tick-pop{0%{transform:translateY(-50%) scale(.6)}60%{transform:translateY(-50%) scale(1.15)}100%{transform:translateY(-50%) scale(1)}}
-.tick.show{animation:tick-pop .35s ease both}
+/* temp: prototype tick is absolutely centred with translateY(-50%); frozen tick-pop (theme) has no translate. Remove with the aliases when ProofTick is rebuilt. */
+@keyframes tick-pop-proto{0%{transform:translateY(-50%) scale(.6)}60%{transform:translateY(-50%) scale(1.15)}100%{transform:translateY(-50%) scale(1)}}
+.tick.show{animation:tick-pop-proto .35s ease both}
 .pop{position:absolute;z-index:60;width:min(340px,86vw);background:var(--void-3);color:var(--ink-100);border:1px solid var(--line);border-radius:16px;box-shadow:var(--shadow);padding:16px 18px;font-size:.9rem;line-height:1.55;display:none;backdrop-filter:blur(32px);-webkit-backdrop-filter:blur(32px)}
 .pop.open{display:block;animation:pop-in .2s ease both}
 .pop .proved{color:var(--signal);font-weight:700}
 .pop .foot{color:var(--ink-300);font-size:.78rem;margin-top:8px;display:block}
-@keyframes pop-in{from{opacity:0;transform:translateY(-8px) scale(.98)}to{opacity:1;transform:none}}
 /* install / buttons */
 .install{margin-top:20px;display:flex;flex-direction:column;gap:8px;max-width:460px}
 .cmd{display:flex;align-items:center;gap:10px;background:var(--glass-tint);border:1px solid var(--line);border-radius:12px;padding:8px 8px 8px 16px;backdrop-filter:blur(20px) saturate(1.6);-webkit-backdrop-filter:blur(20px) saturate(1.6)}
@@ -187,7 +392,9 @@ footer pre{white-space:pre-wrap;word-break:break-word;font-family:var(--font-mon
 .reveal{opacity:0;transform:translateY(26px);transition:opacity .6s ease,transform .6s ease}
 .reveal.in{opacity:1;transform:none}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}
-@media (prefers-reduced-motion:reduce){#grain{animation:none}*,*::before,*::after{animation-duration:.01ms!important;animation-iteration-count:1!important;transition-duration:.15s!important}.split .ch{animation:none}.reveal{opacity:1;transform:none}html{scroll-behavior:auto}}
+@keyframes fade-in{from{opacity:0}to{opacity:1}}
+/* reduced motion: movement dropped, a 150ms opacity fade stays (never 0ms) */
+@media (prefers-reduced-motion:reduce){#grain,.nav-sheen{animation:none}*,*::before,*::after{transition-duration:.15s!important}.split .ch{animation:none}.reveal{opacity:1;transform:none}.animate-pop-in,.animate-sheet-in,.animate-reveal,.animate-tick-pop,.pop.open,#sheet.open,.tick.show{animation:fade-in .15s linear both!important}html{scroll-behavior:auto}}
 @media (max-width:900px){
 
 .shot-in{padding:88px 18px 54px;align-items:flex-end}
