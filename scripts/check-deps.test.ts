@@ -59,10 +59,36 @@ test("transpiler -> protocol dynamic import fails", () => {
 test("allowed edges and external imports pass", () => {
   const violations = checkFiles([
     file("policy-sandbox", 'import { DiagnosticSchema } from "@skott-lang/protocol";\nimport { spawn } from "node:child_process";\n'),
-    file("cli", 'import { spawn } from "node:child_process";\nimport { transpile } from "@skott-lang/transpiler";\n'),
+    { file: "packages/cli/src/remote.ts", source: 'import { spawn } from "node:child_process";\n' },
+    file("cli", 'import { transpile } from "@skott-lang/transpiler";\n'),
     file("protocol", 'import { z } from "zod";\n'),
   ]);
   assert.deepEqual(violations, []);
+});
+
+test("node:child_process in cli outside the ssh/rsync wrapper is forbidden (INTERIM-UNSAFE one call site)", () => {
+  const violations = checkFiles([
+    file("cli", 'import { spawn } from "node:child_process";\n'),
+  ]);
+  assert.equal(violations.length, 1);
+  assert.match(violations[0] ?? "", /cli -> node:child_process is forbidden/);
+});
+
+test("failing fixture: a tree adding such an import makes check-deps exit non-zero", async () => {
+  const { spawnSync } = await import("node:child_process");
+  const { mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = mkdtempSync(join(tmpdir(), "skott-check-deps-fixture-"));
+  const dir = join(root, "packages", "cli", "src");
+  mkdirSync(dir, { recursive: true });
+  writeFileSync(join(dir, "index.ts"), 'import { spawn } from "node:child_process";\nspawn("true");\n');
+  const script = new URL("./check-deps.ts", import.meta.url).pathname;
+  const bad = spawnSync(process.execPath, [script, root], { encoding: "utf8" });
+  assert.notEqual(bad.status, 0);
+  assert.match(bad.stderr, /cli -> node:child_process/);
+  const good = spawnSync(process.execPath, [script, new URL("../", import.meta.url).pathname], { encoding: "utf8" });
+  assert.equal(good.status, 0, good.stderr);
 });
 
 test("node:child_process outside policy-sandbox/cli is forbidden", () => {

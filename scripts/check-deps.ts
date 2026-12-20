@@ -54,8 +54,18 @@ const ALLOWED: Record<Pkg, readonly Pkg[]> = {
   site: ["protocol"],
 };
 
-/** Only these packages may import node:child_process (spawning policy). */
-const CHILD_PROCESS_OK: ReadonlySet<Pkg> = new Set(["policy-sandbox", "cli"]);
+/**
+ * Spawning policy (E02-S07 INTERIM-UNSAFE one-call-site rule): the
+ * child-process module is importable only in `policy-sandbox` (any file)
+ * and in the cli ssh/rsync wrapper file `packages/cli/src/remote.ts`.
+ * Everywhere else — including other cli files — it is forbidden.
+ */
+const CHILD_PROCESS_OK_FILES: ReadonlySet<string> = new Set(["packages/cli/src/remote.ts"]);
+
+function childProcessAllowed(file: string): boolean {
+  const from = packageOf(file);
+  return from === "policy-sandbox" || CHILD_PROCESS_OK_FILES.has(file);
+}
 
 export interface SourceFileEntry {
   /** Repo-relative path, e.g. "packages/transpiler/src/index.ts". */
@@ -155,7 +165,7 @@ export function checkFiles(entries: readonly SourceFileEntry[]): string[] {
       const spec = edge.specifier;
       if (
         (spec === "node:child_process" || spec === "child_process") &&
-        !CHILD_PROCESS_OK.has(from)
+        !childProcessAllowed(entry.file)
       ) {
         violations.push(`${entry.file}: ${from} -> node:child_process is forbidden`);
         continue;

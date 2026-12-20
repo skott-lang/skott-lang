@@ -1,0 +1,119 @@
+/**
+ * The `skott` argv parser. This is the ONLY place `actor` defaults to
+ * `"cli"` (E02-S07 AC5c); core services take `actor` explicitly. The
+ * `--unsafe-no-sandbox` spelling exists only here as an argv flag: it is
+ * never read from the environment, `skott.toml`, or any config/JSON/MCP
+ * field, and `--yes` never implies it (AC5b).
+ */
+
+export const COMMANDS = [
+  "init",
+  "setup",
+  "check",
+  "build",
+  "run",
+  "doctor",
+  "config",
+  "bench",
+  "version",
+  "translate",
+  "mcp",
+  "bake",
+  "remote-run",
+  "remote-tail",
+] as const;
+export type Command = (typeof COMMANDS)[number];
+
+export class UsageError extends Error {
+  readonly exitCode = 2 as const;
+  constructor(message: string) {
+    super(message);
+    this.name = "UsageError";
+  }
+}
+
+export interface ParsedArgs {
+  command: Command | "help";
+  /** Defaulted to "cli" here and nowhere else. */
+  actor: "cli";
+  yes: boolean;
+  unsafeNoSandbox: boolean;
+  json: boolean;
+  quiet: boolean;
+  local: boolean;
+  dryRun: boolean;
+  help: boolean;
+  mode: string | null;
+  remote: string | null;
+  paths: string[];
+}
+
+const VALUE_FLAGS = new Set(["--mode", "--remote"]);
+
+export function parseArgv(argv: readonly string[]): ParsedArgs {
+  const out: ParsedArgs = {
+    command: "help",
+    actor: "cli",
+    yes: false,
+    unsafeNoSandbox: false,
+    json: false,
+    quiet: false,
+    local: false,
+    dryRun: false,
+    help: false,
+    mode: null,
+    remote: null,
+    paths: [],
+  };
+  let commandSeen = false;
+  for (let i = 0; i < argv.length; i++) {
+    const arg = argv[i] ?? "";
+    if (arg === "--yes") out.yes = true;
+    else if (arg === "--unsafe-no-sandbox") out.unsafeNoSandbox = true;
+    else if (arg === "--json") out.json = true;
+    else if (arg === "--quiet") out.quiet = true;
+    else if (arg === "--local") out.local = true;
+    else if (arg === "--dry-run") out.dryRun = true;
+    else if (arg === "--help" || arg === "-h") out.help = true;
+    else if (VALUE_FLAGS.has(arg)) {
+      const value = argv[i + 1];
+      if (value === undefined || value.startsWith("--")) {
+        throw new UsageError(`${arg} requires a value`);
+      }
+      i++;
+      if (arg === "--mode") out.mode = value;
+      else out.remote = value;
+    } else if (arg.startsWith("--")) {
+      throw new UsageError(`unknown flag ${arg}`);
+    } else if (!commandSeen) {
+      if (!(COMMANDS as readonly string[]).includes(arg)) {
+        throw new UsageError(`unknown command "${arg}" (try: ${COMMANDS.join(", ")})`);
+      }
+      out.command = arg as Command;
+      commandSeen = true;
+    } else {
+      out.paths.push(arg);
+    }
+  }
+  if (out.help) out.command = "help";
+  return out;
+}
+
+/**
+ * INTERIM-UNSAFE scope at the argv layer (the sandbox gate re-enforces
+ * it): the flag unlocks only `check` and `build`. Returns a refusal
+ * message (exit 4) or null when in scope.
+ */
+export function unsafeScopeError(parsed: ParsedArgs): string | null {
+  if (!parsed.unsafeNoSandbox) return null;
+  if (parsed.command === "check" || parsed.command === "build") return null;
+  return `--unsafe-no-sandbox covers only check and build, never ${parsed.command} (INTERIM-UNSAFE scope)`;
+}
+
+export const USAGE = [
+  "skott — AI layer over the pinned Rattle compiler",
+  "usage: skott <command> [flags] [paths...]",
+  `commands: ${COMMANDS.join(", ")}`,
+  "flags: --yes --json --quiet --local --dry-run --mode <unproved|proved> --remote <alias>",
+  "       --unsafe-no-sandbox  (INTERIM-UNSAFE: check/build only, human TTY confirmation)",
+].join("\n");
