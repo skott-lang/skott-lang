@@ -14,7 +14,13 @@
 # printed as a labelled secondary count, never merged into the headline.
 # Each failure is listed by its FIRST failing step.
 #
-# Usage: scripts/r38-gate.sh corpus-dev|corpus-heldout
+# `contracts` (E02-S01/SPK3b) reuses the same two steps per program under
+# corpus/contracts/<id>/ (hand-written main.rt plus optional specs/ and
+# proofs/): build --unproved (`<id>_unproved`, proved=False), then prove
+# (the `<id>` target). Headline pass = both steps on the hand-written .rt;
+# the .skott twin's token-equality is reported in the tok column only.
+#
+# Usage: scripts/r38-gate.sh corpus-dev|corpus-heldout|contracts
 # Env: SKOTT_R38_HOST (default 192.168.1.40), SKOTT_GATE_ONLY=<name> to run
 # a single program (smoke/debug).
 #
@@ -26,7 +32,8 @@ SET="${1:-}"
 case "$SET" in
   corpus-dev) DIR=dev; BAR=8 ;;
   corpus-heldout) DIR=held-out; BAR=13 ;;
-  *) echo "usage: $0 corpus-dev|corpus-heldout" >&2; exit 2 ;;
+  contracts) DIR=contracts; BAR=10 ;;
+  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts" >&2; exit 2 ;;
 esac
 
 # Fork-PR guard: never run on CI for a fork PR.
@@ -52,7 +59,7 @@ $SSH id || { echo "r38-gate: ssh skott@$HOST failed" >&2; exit 3; }
 echo "--- rsync corpus to r38 (as skott)"
 $SSH "mkdir -p $GATE_DIR/corpus-sync" || { echo "r38-gate: cannot create remote gate dir" >&2; exit 3; }
 rsync -a --delete --exclude out/ \
-  "$ROOT/corpus/tools" "$ROOT/corpus/programs" "$ROOT/corpus/originals.lock" \
+  "$ROOT/corpus/tools" "$ROOT/corpus/programs" "$ROOT/corpus/contracts" "$ROOT/corpus/originals.lock" \
   "skott@$HOST:$GATE_DIR/corpus-sync/" || { echo "r38-gate: rsync failed" >&2; exit 3; }
 
 # Remote runner. Args: SET_DIR BAR GATE_ONLY
@@ -101,6 +108,71 @@ process.exit(r.equal ? 0 : 1);
 EOF
 
 BZ="nice -n 15 taskset -c 0-23 $BAZEL --output_user_root=$GATE/bazel-root"
+
+# --- contracts set (E02-S01): hand-written .rt crates under corpus/contracts ---
+if [ "$DIR" = contracts ]; then
+  pass=0; accepted=0; total=0
+  for src_dir in "$GATE/corpus-sync/contracts"/*/; do
+    name="$(basename "$src_dir")"
+    [ -n "$ONLY" ] && [ "$name" != "$ONLY" ] && continue
+    [ -f "$src_dir/main.rt" ] || continue
+    total=$((total+1))
+    step=""; err=""; tok="n/a"; bld="-"; prv="-"
+    crate="tests/skott_contracts/$name"
+    rm -rf "$crate"; mkdir -p "$crate/src"
+    cp "$src_dir/main.rt" "$crate/src/main.rt"
+    [ -d "$src_dir/specs" ] && cp -r "$src_dir/specs" "$crate/specs"
+    [ -d "$src_dir/proofs" ] && cp -r "$src_dir/proofs" "$crate/proofs"
+    cat > "$crate/BUILD.bazel" <<EOF
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "$name",
+    deps = ["//library/std"],
+)
+
+rattle_binary(
+    name = "${name}_unproved",
+    proved = False,
+    deps = ["//library/std"],
+)
+EOF
+    # Twin token-equality is informational for contracts (golden-tested locally).
+    if [ -f "$src_dir/main.skott" ]; then
+      if node "$GATE/corpus-sync/tools/src/cli.ts" "$src_dir/main.skott" -o "$WORK/out/$name.rt" --map "$WORK/out/$name.map.json" 2>"$WORK/out/$name.log"; then
+        if node "$GATE/token-equal.mjs" "$WORK/out/$name.rt" "$src_dir/main.rt" >"$WORK/out/$name.tok" 2>/dev/null; then
+          tok="equal"
+        else
+          tok="diff: $(head -1 "$WORK/out/$name.tok" | cut -c1-120)"
+        fi
+      else
+        tok="transpile-fail"
+      fi
+    fi
+    blog="$WORK/out/$name.build.log"; plog="$WORK/out/$name.prove.log"
+    if $BZ build "//$crate:${name}_unproved" >"$blog" 2>&1; then
+      bld="pass"
+      if $BZ build "//$crate:$name" >"$plog" 2>&1; then
+        prv="pass"
+      else
+        prv="fail"; step="prove"
+        err="$(grep -m1 -E 'ERROR:|error:' "$plog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+      fi
+    else
+      bld="fail"; step="build"
+      err="$(grep -m1 -E 'ERROR:|error:' "$blog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+    fi
+    if [ "$bld" = pass ] && [ "$prv" = pass ]; then accepted=$((accepted+1)); fi
+    if [ -z "$step" ] && [ "$bld" = pass ] && [ "$prv" = pass ]; then
+      pass=$((pass+1)); status="PASS"
+    else
+      status="FAIL"; [ -z "$step" ] && step="build"
+    fi
+    printf 'RESULT\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$status" "$step" "$tok" "$bld" "$prv" "$err"
+  done
+  echo "SUMMARY pass=$pass rattle_accepted=$accepted total=$total bar=$BAR"
+  if [ "$pass" -ge "$BAR" ]; then echo "GATE PASS"; exit 0; else echo "GATE FAIL"; exit 1; fi
+fi
 first_build_done=0
 pass=0; accepted=0; total=0
 for skott in "$GATE/corpus-sync/programs/$DIR"/*.skott; do
