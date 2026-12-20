@@ -17,6 +17,8 @@ site/dist/
 # ~/.cache/skott/originals/<rev>/ (scripts/fetch-originals.sh); a repo-local
 # mirror dir and transpiler test output must never be committed.
 .cache/skott/originals/
+# Upstream Rattle copies from the S3 spike (AC6); kept locally only.
+.internal/brainstorm/spikes/S3-transpiler/samples/*/expected.rt
 corpus/tools/out/
 packages/*/dist/
 site/.astro/

@@ -8,8 +8,11 @@
 # with bazel --output_user_root under /data/skott-run. The build step uses
 # an extra `<name>_unproved` rattle_binary(proved=False) target declared in
 # the copied BUILD file (the `rattle build --unproved` step); the prove
-# step builds the program's own proved target (verdict). Token-equal is
-# reported but does not gate pass: pass = transpile + build + prove.
+# step builds the program's own proved target (verdict). HEADLINE pass =
+# all four steps (transpile + token-equal + build + prove), per AC2/AC3;
+# `rattle_accepted` (transpile + build + prove, token-equal ignored) is
+# printed as a labelled secondary count, never merged into the headline.
+# Each failure is listed by its FIRST failing step.
 #
 # Usage: scripts/r38-gate.sh corpus-dev|corpus-heldout
 # Env: SKOTT_R38_HOST (default 192.168.1.40), SKOTT_GATE_ONLY=<name> to run
@@ -99,7 +102,7 @@ EOF
 
 BZ="nice -n 15 taskset -c 0-23 $BAZEL --output_user_root=$GATE/bazel-root"
 first_build_done=0
-pass=0; total=0
+pass=0; accepted=0; total=0
 for skott in "$GATE/corpus-sync/programs/$DIR"/*.skott; do
   name="$(basename "$skott" .skott)"
   [ -n "$ONLY" ] && [ "$name" != "$ONLY" ] && continue
@@ -145,14 +148,23 @@ EOF
       err="$(grep -m1 -E 'ERROR:|error:' "$blog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
     fi
   fi
-  if [ -z "$step" ] && [ "$bld" = "pass" ] && [ "$prv" = "pass" ]; then
+  # Secondary: accepted by Rattle (transpile+build+prove), token-equal ignored.
+  if [ "$step" != "transpile" ] && [ "$bld" = "pass" ] && [ "$prv" = "pass" ]; then
+    accepted=$((accepted+1))
+  fi
+  # First failing step wins (transpile > token-equal > build > prove).
+  if [ "$step" != "transpile" ] && [ "$tok" != "equal" ]; then
+    step="token-equal"
+  fi
+  # Headline pass = all four steps.
+  if [ -z "$step" ] && [ "$tok" = "equal" ] && [ "$bld" = "pass" ] && [ "$prv" = "pass" ]; then
     pass=$((pass+1)); status="PASS"
   else
     status="FAIL"; [ -z "$step" ] && step="build"
   fi
   printf 'RESULT\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$name" "$status" "$step" "$tok" "$bld" "$prv" "$err"
 done
-echo "SUMMARY pass=$pass total=$total bar=$BAR"
+echo "SUMMARY pass=$pass rattle_accepted=$accepted total=$total bar=$BAR"
 if [ "$pass" -ge "$BAR" ]; then echo "GATE PASS"; exit 0; else echo "GATE FAIL"; exit 1; fi
 REMOTE
 rc=$?
