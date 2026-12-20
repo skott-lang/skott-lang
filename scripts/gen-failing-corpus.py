@@ -277,8 +277,24 @@ def check_class(cls, block):
     if cls == "parse":
         return bool(re.search(r"^error: (expected|this brace is never closed)", block, re.M))
     if cls == "type":
-        return ("has goals that proofs/" not in block
-                and bool(re.search(r"^error: ", block, re.M)))
+        # Require a genuine type/borrow marker (mirrors the parser's type
+        # leg in 3237c149.ts classify): a bare non-proof `error:` — e.g. a
+        # misfired injection producing a parse error — must NOT pass as type.
+        if "has goals that proofs/" in block:
+            return False
+        if "doesn't implement `Termination`" in block:
+            return False  # link class, not type
+        message = next((l[len("error: "):] for l in block.splitlines()
+                        if l.startswith("error: ")), "")
+        return bool(
+            re.match(r"expected `[^`]+`, found ", message)
+            or "doesn't implement" in message
+            or "has no method" in message
+            or "can't be indexed" in message
+            or "is not in scope" in message
+            or "nothing named" in message
+            or "not in scope" in message
+        )
     return False
 
 

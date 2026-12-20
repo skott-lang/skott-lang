@@ -33,7 +33,7 @@ const UNKNOWN_REV_FILE = "src/main.rt";
  * Unknown rev: one `RATTLE-UNCLASSIFIED` diagnostic with `raw` equal to the
  * verbatim text (nothing dropped), plus a warning naming the rev on stderr.
  * Known rev but unknown text: the per-rev parser applies the same
- * pass-through rule per unrecognized block.
+ * pass-through rule per unrecognized block (raw = full verbatim text).
  */
 export function parseDiagnostics(rev: string, text: string): Diagnostic[] {
   for (const [prefix, parse] of Object.entries(PARSERS)) {

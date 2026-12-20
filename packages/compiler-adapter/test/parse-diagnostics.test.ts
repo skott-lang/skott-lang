@@ -43,13 +43,26 @@ function isCorrect(text: string, expected: Expected): boolean {
   );
 }
 
-function report(set: string, label: string): { n: number; total: number; goalN: number; goalTotal: number } {
+function report(
+  set: string,
+  label: string,
+): { n: number; total: number; spannedN: number; spannedTotal: number; goalN: number; goalTotal: number } {
   const cases = loadCorpus(set);
   let n = 0;
+  let spannedN = 0;
+  let spannedTotal = 0;
   let goalN = 0;
   let goalTotal = 0;
   for (const c of cases) {
-    if (isCorrect(c.text, c.expected)) n++;
+    const ok = isCorrect(c.text, c.expected);
+    if (ok) n++;
+    // Spanned-only subset: the compiler reported a span (expected.line
+    // non-null). Spanless link-step cases prove code only, so the headline
+    // rate must never depend on their waiver — report both rates.
+    if (c.expected.line !== null) {
+      spannedTotal++;
+      if (ok) spannedN++;
+    }
     if (c.expected.code === "RATTLE-PROOF-OBLIGATION") {
       goalTotal++;
       const diags = parseDiagnostics(REV, c.text);
@@ -57,7 +70,13 @@ function report(set: string, label: string): { n: number; total: number; goalN: 
     }
   }
   console.log(`${label} rate: ${n}/${cases.length} = ${((n / Math.max(1, cases.length)) * 100).toFixed(1)}%`);
-  return { n, total: cases.length, goalN, goalTotal };
+  console.log(
+    `${label} spanned-only rate: ${spannedN}/${spannedTotal} = ${((spannedN / Math.max(1, spannedTotal)) * 100).toFixed(1)}%`,
+  );
+  console.log(
+    `${label} strict rate (spanless=fail): ${spannedN}/${cases.length} = ${((spannedN / Math.max(1, cases.length)) * 100).toFixed(1)}%`,
+  );
+  return { n, total: cases.length, spannedN, spannedTotal, goalN, goalTotal };
 }
 
 test("dev corpus: >=90% classified with right .rt file and line (AC2)", () => {
@@ -66,6 +85,10 @@ test("dev corpus: >=90% classified with right .rt file and line (AC2)", () => {
   assert.ok(
     dev.n / dev.total >= 0.9,
     `dev rate ${dev.n}/${dev.total} below the 90% bar`,
+  );
+  assert.ok(
+    dev.spannedTotal > 0 && dev.spannedN / dev.spannedTotal >= 0.9,
+    `spanned-only dev rate ${dev.spannedN}/${dev.spannedTotal} below the 90% bar`,
   );
 });
 
@@ -90,6 +113,75 @@ test("unknown text -> RATTLE-UNCLASSIFIED with raw = verbatim input (AC3)", () =
   assert.equal(diags.length, 1);
   assert.equal(diags[0]?.code, "RATTLE-UNCLASSIFIED");
   assert.equal(diags[0]?.raw, text);
+});
+
+test("error-shaped unknown block -> RATTLE-UNCLASSIFIED raw === full verbatim input (AC3)", () => {
+  const text =
+    "preamble prose before the compiler block\n" +
+    "error: some novel frobnicate exploded in an unprecedented way\n" +
+    "  --> tests/skott_s3/rpn/src/main.rt:9:3\n" +
+    "   |\n" +
+    "9 | xyz\n" +
+    "   |   ^^^\n" +
+    "found 1 error\n";
+  const diags = parseDiagnostics(REV, text);
+  assert.equal(diags.length, 1);
+  assert.equal(diags[0]?.code, "RATTLE-UNCLASSIFIED");
+  assert.equal(diags[0]?.raw, text, "unclassified raw must be the exact input incl. preamble, trailer and trailing newline");
+});
+
+test("raw invariant: covered spans + leftovers reproduce the input exactly", () => {
+  // Classified synthetic with preamble + trailer: raws partition the input.
+  const classified =
+    "preamble prose\n" +
+    "error: expected `i64`, found `bool`\n" +
+    "  --> tests/skott_s3/rpn/src/main.rt:42:5\n" +
+    "   |\n" +
+    "42 | left + true\n" +
+    "   |        ^^^^\n" +
+    "found 1 error\n";
+  const diags = parseDiagnostics(REV, classified);
+  assert.equal(diags[0]?.code, "RATTLE-TYPE-BORROW");
+  assert.equal(diags.map((d) => d.raw).join(""), classified, "classified raws must partition the input (nothing dropped)");
+  // Every corpus case: either some unclassified raw covers the whole input,
+  // or the classified raws concatenated reproduce it byte-for-byte.
+  for (const set of ["failing", "failing-heldout"]) {
+    for (const c of loadCorpus(set)) {
+      const ds = parseDiagnostics(REV, c.text);
+      const coversAll = ds.some((d) => d.code === "RATTLE-UNCLASSIFIED" && d.raw === c.text);
+      const partitions = ds.map((d) => d.raw).join("") === c.text;
+      assert.ok(coversAll || partitions, `${set}/${c.name}: input text not fully covered by diagnostic raws`);
+    }
+  }
+});
+
+test("column conversion failure -> placeholder column + hint with native unit, never the native number (AC8 branch)", () => {
+  // Native codepoint col 52 against a 1-char snippet: toUtf16Col throws.
+  const text =
+    "error: expected `i64`, found `bool`\n" +
+    "  --> tests/skott_s3/rpn/src/main.rt:42:52\n" +
+    "   |\n" +
+    "42 | x\n" +
+    "   | ^\n" +
+    "found 1 error\n";
+  const warnings: string[] = [];
+  const origWarn = console.warn;
+  console.warn = (...args: unknown[]) => {
+    warnings.push(args.map(String).join(" "));
+  };
+  let diags: ReturnType<typeof parseDiagnostics>;
+  try {
+    diags = parseDiagnostics(REV, text);
+  } finally {
+    console.warn = origWarn;
+  }
+  assert.equal(diags[0]?.code, "RATTLE-TYPE-BORROW", "diagnostic is kept (fail loud-but-safe)");
+  assert.notEqual(diags[0]?.span.startCol, 52, "must never emit the codepoint column as if UTF-16");
+  assert.equal(diags[0]?.span.startCol, 1, "protocol span columns are int>=1; placeholder column is 1");
+  assert.match(diags[0]?.hint ?? "", /column unavailable/);
+  assert.match(diags[0]?.hint ?? "", /52 \(codepoint\)/, "hint records native column and columnUnit");
+  assert.ok(warnings.some((w) => w.includes("[parseRattle3237c149]") && w.includes("52")), `server-side warn expected, got: ${warnings.join(" | ")}`);
+  assert.ok(DiagnosticSchema.safeParse(diags[0]).success, "diagnostic still validates against the protocol schema");
 });
 
 test("unknown rev -> raw pass-through only + warning naming the rev (AC4)", () => {

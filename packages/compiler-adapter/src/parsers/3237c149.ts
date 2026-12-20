@@ -110,22 +110,39 @@ interface Block {
   severity: "error" | "warning";
   message: string;
   lines: string[];
+  /** Char offset of this block's head line in the input text. */
+  start: number;
+  /** Char offset where the next block starts (or end of text). */
+  end: number;
 }
 
-/** Split compiler text into `error:`/`warning:` blocks (trailer excluded). */
+/**
+ * Split compiler text into `error:`/`warning:` blocks. A block's span is
+ * contiguous input text: from its head line up to the next head line (or
+ * EOF), so trailer (`found N errors`), inter-block gaps and trailing
+ * prose belong to the preceding block's segment instead of being dropped.
+ * Text before the first head line is the preamble, returned via the first
+ * block's `start` offset (callers slice it off the input). Nothing is
+ * dropped: preamble + block segments partition the input exactly.
+ */
 function splitBlocks(text: string): Block[] {
-  const lines = text.split("\n");
   const blocks: Block[] = [];
   let current: Block | null = null;
-  for (const line of lines) {
+  let offset = 0;
+  for (const line of text.split("\n")) {
+    const lineStart = offset;
+    offset += line.length + 1;
     const head = /^(error|warning): (.*)$/.exec(line);
     if (head) {
-      current = { severity: head[1] === "warning" ? "warning" : "error", message: head[2] ?? "", lines: [line] };
+      if (current) current.end = lineStart;
+      current = {
+        severity: head[1] === "warning" ? "warning" : "error",
+        message: head[2] ?? "",
+        lines: [line],
+        start: lineStart,
+        end: text.length,
+      };
       blocks.push(current);
-      continue;
-    }
-    if (/^found \d+ errors?$/.test(line.trim())) {
-      current = null;
       continue;
     }
     current?.lines.push(line);
@@ -141,9 +158,13 @@ function extractGoal(block: Block): string | undefined {
   return undefined;
 }
 
-/** Parse one block into a Diagnostic; `null` class → RATTLE-UNCLASSIFIED. */
-function blockToDiagnostic(rev: string, block: Block, cls: Classified | null): Diagnostic {
-  const raw = block.lines.join("\n").replace(/\n+$/, "");
+/**
+ * Parse one block into a Diagnostic; `null` class → RATTLE-UNCLASSIFIED.
+ * `raw` is supplied by the caller as an exact slice of the input (never
+ * re-joined or stripped): the block's segment for classified blocks, the
+ * full verbatim input for unclassified ones.
+ */
+function blockToDiagnostic(rev: string, block: Block, cls: Classified | null, raw: string): Diagnostic {
   const code = cls?.code ?? CODE_UNCLASSIFIED;
   const phase: Phase = cls?.phase ?? "build";
 
@@ -152,6 +173,7 @@ function blockToDiagnostic(rev: string, block: Block, cls: Classified | null): D
   let col = 1;
   let snippet: string | undefined;
   let caretCount = 1;
+  let columnNote: string | undefined;
 
   for (let i = 0; i < block.lines.length; i++) {
     const loc = /^\s*--> (\S+):(\d+):(\d+)\s*$/.exec(block.lines[i] ?? "");
@@ -174,8 +196,21 @@ function blockToDiagnostic(rev: string, block: Block, cls: Classified | null): D
     }
     try {
       col = toUtf16Col(snippet ?? "", nativeCol, COLUMN_UNIT);
-    } catch {
-      col = nativeCol; // column past the snippet we could see; keep native value
+    } catch (err) {
+      // Fail loud-but-safe: never emit the native (codepoint) column as if
+      // it were UTF-16. The protocol span requires int>=1 columns (no
+      // null), so fall back to the placeholder column 1, keep the
+      // diagnostic, log server-side, and record the native column + unit
+      // in `hint` (the schema's note field) as unavailable-for-position.
+      console.warn(
+        `[parseRattle3237c149] column conversion failed for ${file}:${line}:${nativeCol} (${COLUMN_UNIT}); ` +
+          `span column is placeholder 1, see diagnostic hint`,
+        err,
+      );
+      col = 1;
+      columnNote =
+        `column unavailable: compiler column ${nativeCol} (${COLUMN_UNIT}) could not be converted to UTF-16 ` +
+        `against the captured snippet; span startCol/endCol are placeholder 1 and must not be used as a position`;
     }
     break;
   }
@@ -200,6 +235,7 @@ function blockToDiagnostic(rev: string, block: Block, cls: Classified | null): D
       snippet,
     };
   }
+  if (columnNote !== undefined) diag.hint = columnNote;
   if (code === CODE_PROOF_OBLIGATION) {
     const goalText = extractGoal(block);
     if (goalText !== undefined) diag.goal = { text: goalText };
@@ -226,12 +262,20 @@ function unclassified(rev: string, text: string): Diagnostic {
 
 /**
  * Parse r38 (rev 3237c149…) compiler text into protocol diagnostics.
- * Text matching no known class yields `RATTLE-UNCLASSIFIED` with `raw` set
- * to the verbatim block (or the whole text when no block is recognizable);
- * nothing is dropped.
+ * Nothing is dropped: an unclassified block yields `RATTLE-UNCLASSIFIED`
+ * with `raw` === the full verbatim input text (exact bytes, incl. any
+ * trailing newline); classified diagnostics keep their exact input slice
+ * (preamble attached to the first block, block segments run to the next
+ * block/EOF incl. trailer), so when every block is classified the
+ * diagnostics' raws concatenated in order reproduce the input exactly.
  */
 export function parseRattle3237c149(rev: string, text: string): Diagnostic[] {
   const blocks = splitBlocks(text);
   if (blocks.length === 0) return [unclassified(rev, text)];
-  return blocks.map((b) => blockToDiagnostic(rev, b, classify(b.message)));
+  const preamble = text.slice(0, blocks[0]?.start ?? 0);
+  return blocks.map((b, i) => {
+    const cls = classify(b.message);
+    const segment = (i === 0 ? preamble : "") + text.slice(b.start, b.end);
+    return blockToDiagnostic(rev, b, cls, cls === null ? text : segment);
+  });
 }

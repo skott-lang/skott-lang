@@ -30,7 +30,11 @@ Commit order (AC1/AC7/AC9, verified with `git log --diff-filter=A`):
 ## Rates (`pnpm --filter @skott-lang/compiler-adapter test`)
 
 - dev rate: 30/30 = 100.0% (bar ≥90% classified with the right `.rt` file and line)
+- dev spanned-only rate: 28/28 = 100.0% (only cases where the compiler reported a span)
+- dev strict rate (spanless=fail): 28/30 = 93.3% (cap recount; still ≥90%)
 - held-out rate: 10/10 = 100.0% (reported separately, never merged)
+- held-out spanned-only rate: 9/9 = 100.0%
+- held-out strict rate (spanless=fail): 9/10 = 90.0%
 - goal extracted: 9/9 proof-failure cases
 
 Correct = a diagnostic with the expected code, `.rt` file, and line. The
@@ -58,7 +62,15 @@ openrattleorg after M2 (AMEND input).
 ## Parser
 
 `parseDiagnostics(rev, text)` in `packages/compiler-adapter` dispatches on
-the rev prefix to `src/parsers/3237c149.ts`. Unknown text →
-`RATTLE-UNCLASSIFIED` with `raw` = verbatim text; unknown rev → raw
-pass-through plus a warning naming the rev; proof-failure blocks populate
-`goal.text` from the first `goal …` line.
+the rev prefix to `src/parsers/3237c149.ts`. Unknown text (incl. an
+error-shaped unknown block) → `RATTLE-UNCLASSIFIED` with `raw` = the full
+verbatim input text (exact bytes incl. preamble/trailer/trailing newline);
+classified diagnostics keep their exact input slice, and the classified
+raws partition the input (preamble + block segments incl. trailer), so no
+input text is dropped. If a codepoint column cannot be converted to UTF-16
+against the captured snippet, the diagnostic is kept with placeholder
+column 1 plus a `hint` recording the native column and `columnUnit`
+(codepoint) and a server-side warning — the native number is never emitted
+as if it were UTF-16. Unknown rev → raw pass-through plus a warning
+naming the rev; proof-failure blocks populate `goal.text` from the first
+`goal …` line.
