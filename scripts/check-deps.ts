@@ -1,0 +1,216 @@
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
+import { pathToFileURL } from "node:url";
+import ts from "typescript";
+
+/**
+ * Dependency-rule lint (architecture-base "Dependency rules"). Parses imports
+ * with the TypeScript compiler API so type-only edges are distinguished from
+ * runtime edges exactly (`import type`, inline `type` specifiers, re-exports,
+ * dynamic import()). Exits non-zero naming each forbidden edge.
+ */
+
+const PACKAGES = [
+  "protocol",
+  "transpiler",
+  "compiler-adapter",
+  "policy-sandbox",
+  "cli",
+  "mcp",
+  "jeeves",
+  "translate",
+  "bench",
+] as const;
+
+type Pkg = (typeof PACKAGES)[number] | "site";
+
+/** Allowed repo-internal edges (same-package imports always allowed). */
+const ALLOWED: Record<Pkg, readonly Pkg[]> = {
+  protocol: [],
+  transpiler: ["protocol"], // type-only, enforced below
+  "compiler-adapter": ["protocol", "policy-sandbox"],
+  "policy-sandbox": ["protocol"],
+  cli: [
+    "protocol",
+    "transpiler",
+    "compiler-adapter",
+    "policy-sandbox",
+    "jeeves",
+    "mcp",
+    "translate",
+    "bench",
+  ],
+  mcp: ["protocol", "cli", "policy-sandbox"],
+  jeeves: ["protocol", "policy-sandbox"],
+  translate: ["protocol"],
+  bench: ["protocol", "policy-sandbox", "compiler-adapter", "transpiler", "jeeves"],
+  site: ["protocol"],
+};
+
+/** Only these packages may import node:child_process (spawning policy). */
+const CHILD_PROCESS_OK: ReadonlySet<Pkg> = new Set(["policy-sandbox", "cli"]);
+
+export interface SourceFileEntry {
+  /** Repo-relative path, e.g. "packages/transpiler/src/index.ts". */
+  file: string;
+  source: string;
+}
+
+function packageOf(file: string): Pkg | null {
+  const parts = file.split(/[\\/]/);
+  if (parts[0] === "packages") {
+    const name = parts[1];
+    if (name !== undefined && (PACKAGES as readonly string[]).includes(name)) {
+      return name as Pkg;
+    }
+    return null;
+  }
+  if (parts[0] === "site") return "site";
+  return null;
+}
+
+/** Map a module specifier in `fromFile` to a repo package, or null if external. */
+function resolveSpecifier(spec: string, fromFile: string): Pkg | null {
+  if (spec.startsWith("@skott-lang/")) {
+    const name = spec.slice("@skott-lang/".length).split("/")[0];
+    if (name !== undefined && (PACKAGES as readonly string[]).includes(name)) {
+      return name as Pkg;
+    }
+    return null;
+  }
+  if ((PACKAGES as readonly string[]).includes(spec)) return spec as Pkg;
+  if (spec.startsWith(".") || spec.startsWith("/")) {
+    // Resolve against the importing file's directory, then find its package.
+    const slash = Math.max(fromFile.lastIndexOf("/"), fromFile.lastIndexOf("\\"));
+    const dir = slash >= 0 ? fromFile.slice(0, slash) : "";
+    const joined = resolve(`/${dir}`, spec).slice(1).split(sep).join("/");
+    const targetPkg = packageOf(joined);
+    // `joined` may still be an intermediate path with ../ segments already
+    // normalised by resolve(); exact package detection suffices here.
+    return targetPkg;
+  }
+  return null;
+}
+
+interface ImportEdge {
+  specifier: string;
+  typeOnly: boolean;
+}
+
+function collectImports(sourceText: string, file: string): ImportEdge[] {
+  const sf = ts.createSourceFile(file, sourceText, ts.ScriptTarget.Latest, true);
+  const edges: ImportEdge[] = [];
+  const isTypeOnlyBindings = (clause: ts.ImportClause | undefined): boolean => {
+    if (clause === undefined) return false;
+    if (clause.isTypeOnly) return true;
+    const nb = clause.namedBindings;
+    if (nb !== undefined && ts.isNamespaceImport(nb)) return false;
+    if (nb !== undefined && ts.isNamedImports(nb)) {
+      // Type-only only when every specifier is marked `type`.
+      return nb.elements.length > 0 && nb.elements.every((el) => el.isTypeOnly);
+    }
+    return false; // default import is a runtime import
+  };
+  const visit = (node: ts.Node): void => {
+    if (ts.isImportDeclaration(node) && ts.isStringLiteral(node.moduleSpecifier)) {
+      edges.push({
+        specifier: node.moduleSpecifier.text,
+        typeOnly: isTypeOnlyBindings(node.importClause),
+      });
+    } else if (
+      ts.isExportDeclaration(node) &&
+      node.moduleSpecifier !== undefined &&
+      ts.isStringLiteral(node.moduleSpecifier)
+    ) {
+      edges.push({ specifier: node.moduleSpecifier.text, typeOnly: node.isTypeOnly });
+    } else if (
+      ts.isCallExpression(node) &&
+      node.expression.kind === ts.SyntaxKind.ImportKeyword &&
+      node.arguments.length === 1 &&
+      node.arguments[0] !== undefined &&
+      ts.isStringLiteral(node.arguments[0])
+    ) {
+      edges.push({ specifier: node.arguments[0].text, typeOnly: false });
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return edges;
+}
+
+/** Return one violation string per forbidden edge, naming `from -> to`. */
+export function checkFiles(entries: readonly SourceFileEntry[]): string[] {
+  const violations: string[] = [];
+  for (const entry of entries) {
+    const from = packageOf(entry.file);
+    if (from === null) continue;
+    for (const edge of collectImports(entry.source, entry.file)) {
+      const spec = edge.specifier;
+      if (
+        (spec === "node:child_process" || spec === "child_process") &&
+        !CHILD_PROCESS_OK.has(from)
+      ) {
+        violations.push(`${entry.file}: ${from} -> node:child_process is forbidden`);
+        continue;
+      }
+      const to = resolveSpecifier(spec, entry.file);
+      if (to === null || to === from) continue;
+      if (!ALLOWED[from].includes(to)) {
+        violations.push(`${entry.file}: ${from} -> ${to} is forbidden (${spec})`);
+      } else if (from === "transpiler" && to === "protocol" && !edge.typeOnly) {
+        violations.push(
+          `${entry.file}: transpiler -> protocol must be type-only (import type), got runtime import (${spec})`,
+        );
+      }
+    }
+  }
+  return violations;
+}
+
+function collectTree(root: string): SourceFileEntry[] {
+  const entries: SourceFileEntry[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      if (name === "node_modules" || name === "dist" || name.startsWith(".")) continue;
+      const full = join(dir, name);
+      if (statSync(full).isDirectory()) walk(full);
+      else if (/\.(ts|mts|cts)$/.test(name)) {
+        entries.push({
+          file: relative(root, full).split(sep).join("/"),
+          source: readFileSync(full, "utf8"),
+        });
+      }
+    }
+  };
+  for (const pkg of PACKAGES) {
+    const dir = join(root, "packages", pkg, "src");
+    try {
+      walk(dir);
+    } catch {
+      // Package not scaffolded yet; nothing to check.
+    }
+  }
+  try {
+    walk(join(root, "site", "src"));
+  } catch {
+    // No site sources.
+  }
+  return entries;
+}
+
+export function main(argv: readonly string[]): number {
+  const root = resolve(argv[0] ?? ".");
+  const violations = checkFiles(collectTree(root));
+  if (violations.length > 0) {
+    for (const v of violations) console.error(`[check-deps] ${v}`);
+    console.error(`[check-deps] ${violations.length} forbidden edge(s)`);
+    return 1;
+  }
+  console.log("[check-deps] ok");
+  return 0;
+}
+
+const entry = process.argv[1];
+if (entry !== undefined && import.meta.url === pathToFileURL(resolve(entry)).href) {
+  process.exit(main(process.argv.slice(2)));
+}

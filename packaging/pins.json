@@ -1,6 +1,24 @@
 {
   "packageManager": "pnpm@11.5.3",
   "node": ">=22.18 (.nvmrc 22.23.3)",
+  "rootDevDependencies": {
+    "@types/node": "22.18.6",
+    "esbuild": "0.28.2",
+    "postject": "1.0.0-alpha.6",
+    "typescript": "5.9.3"
+  },
+  "packages": {
+    "zod": "4.6.7",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "typescript (translate)": "5.9.3"
+  },
+  "overrides": {
+    "zod": "4.6.7",
+    "astro>zod": "3.25.76",
+    "zod-to-ts>zod": "3.25.76",
+    "@modelcontextprotocol/sdk": "1.32.3",
+    "note": "Astro 5 branch keeps its nested zod 3.25.76 (architecture L1 carve-out); every protocol/tooling package resolves the single pinned zod 4.6.7. pnpm why zod therefore reports the carved-out site copy plus the one pinned version."
+  },
   "site": {
     "@astrojs/check": "0.9.12",
     "@astrojs/svelte": "7.2.5",
@@ -16,6 +34,16 @@
     "tailwindcss": "4.3.5",
     "typescript": "5.9.3"
   },
+  "audit": {
+    "method": "pnpm audit --json (npm audit requires package-lock.json; workspace is pnpm-only). Filtered to the AC6 packages: zod, @modelcontextprotocol/sdk, esbuild.",
+    "date": "2026-12-20",
+    "zod@4.6.7": "no advisories",
+    "@modelcontextprotocol/sdk@1.32.3": "no advisories",
+    "esbuild@0.28.2 (pinned root devDependency)": "no advisories; the one esbuild advisory found (GHSA-g7r4-m6w7-qqqr, low) affects only the site-nested esbuild 0.27.7 (astro branch), not the pinned 0.28.2",
+    "postject@1.0.0-alpha.6": "no advisories",
+    "deprecated": "none of zod, @modelcontextprotocol/sdk, esbuild, postject is deprecated"
+  },
+  "mcpSmoke": "packages/mcp/test/smoke.test.ts (10 lines): registers a dummy tool on McpServer from @modelcontextprotocol/sdk@1.32.3 with a zod@4.6.7 input schema, lists and calls it through an in-memory client; exit 0. zod 4 + SDK 1.32.3 are compatible, so the zod 3.25 fallback was not applied.",
   "dropped": {
     "lucide-svelte": "replaced by inline Lucide SVG paths in site/src/lib/icons/ (ISC)"
   }

@@ -12,4 +12,5 @@ node_modules/
 .internal/blueprint/concepts/10-app/public/vendor/gaia_sky_map
 .playwright-mcp/
 site/dist/
+packages/*/dist/
 site/.astro/

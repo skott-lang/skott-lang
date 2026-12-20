@@ -4,3 +4,8 @@ packages:
 allowBuilds:
   esbuild: true
   sharp: true
+overrides:
+  astro>zod: '3.25.76'
+  zod-to-ts>zod: '3.25.76'
+  zod: '4.6.7'
+  '@modelcontextprotocol/sdk': '1.32.3'
