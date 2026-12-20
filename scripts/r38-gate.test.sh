@@ -19,12 +19,17 @@ check "fork-PR CI exits 2" 2 $?
 "$ROOT/scripts/r38-gate.sh" >/dev/null 2>&1
 check "no-arg usage exits 2" 2 $?
 
-# 3. fetch --verify-only on an empty cache -> nonzero (missing is a failure).
+# 3. fetch with a bogus local source -> nonzero (dependency failure denied).
+SKOTT_ORIGINALS_CACHE="$(mktemp -d)/cache" SKOTT_ORIGINALS_SRC=/nonexistent/skott-src \
+  "$ROOT/scripts/fetch-originals.sh" >/dev/null 2>&1
+rc=$?; [ "$rc" != 0 ]; check "fetch bogus SKOTT_ORIGINALS_SRC exits nonzero" 0 $?
+
+# 4. fetch --verify-only on an empty cache -> nonzero (missing is a failure).
 TMP="$(mktemp -d)"
 SKOTT_ORIGINALS_CACHE="$TMP/cache" "$ROOT/scripts/fetch-originals.sh" --verify-only >/dev/null 2>&1
 rc=$?; [ "$rc" != 0 ]; check "verify-only empty cache exits nonzero" 0 $?
 
-# 4. Tamper leg (only when a populated cache can seed a local source tree):
+# 5. Tamper leg (only when a populated cache can seed a local source tree):
 #    flip one byte -> both --verify-only and plain fetch exit nonzero and
 #    refuse to overwrite.
 REV="$(grep -E '^[[:space:]]*rev[[:space:]]*=' "$ROOT/skott.toml" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
