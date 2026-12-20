@@ -17,7 +17,7 @@ uid=1001(skott) gid=1001(skott) groups=1001(skott)
 | Gate script | `scripts/r38-gate.sh corpus-dev` / `corpus-heldout` (manual maintainer gate; not a self-hosted runner; exits 2 in CI on a fork PR) |
 | Remote work dir | `/data/skott-run/skott-gate/` (skott-owned): corpus sync, skott-owned copy of the pinned tree (whole checkout root minus `.git` and `rattle/build/*` except the `rattle` binary), `--output_user_root=/data/skott-run/skott-gate/bazel-root` |
 | First-build cost | 65 s cold (fresh `output_user_root`, first program's build step, bank smoke run 2026-12-20T22:2xZ incl. Bazelisk/Bazel 9.3.1 download, antt + std build); subsequent programs seconds each (warm cache) |
-| Originals | sha256-verified against `corpus/originals.lock` on r38 before the run (all 26 OK); locally fetched by `scripts/fetch-originals.sh` into `~/.cache/skott/originals/<rev>/`, never committed |
+| Originals | sha256-verified against `corpus/originals.lock` on r38 before the run (all 26 OK); locally fetched by `scripts/fetch-originals.sh` into `~/.cache/skott/originals/<rev>/`, never committed. `git ls-files 'corpus/**/*.rt' 'corpus/**/*.rs'` is empty and no lock sha appears in any committed file; the only `expected.rt` paths in git are the pre-E01-S05 spike artifacts under `.internal/brainstorm/spikes/S3-transpiler/samples/` (tracked before this story, not corpus copies) |
 
 Per program the gate runs, in order: transpile (`corpus/tools` spike
 transpiler) → token-equal vs the original (spike equivalence rule) →
