@@ -133,7 +133,7 @@ function makeFx(ctx) {
         c.beginPath(); c.moveTo(px - dx / len * L, py - dy / len * L); c.lineTo(px, py); c.stroke();
       }
       c.globalAlpha = 0.25 + 0.4 * d.z;
-      c.fillStyle = d.z > 0.7 ? tok('--stage-ink-100') : tok('--disc-9000');
+      c.fillStyle = d.z > 0.7 ? tok('--color-ink-100') : tok('--color-syn-contract');
       c.beginPath(); c.arc(px, py, d.z * 1.6, 0, 7); c.fill();
     }
     c.restore();

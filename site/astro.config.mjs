@@ -1,11 +1,34 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
-import { existsSync, rmSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import svelte from '@astrojs/svelte';
 import tailwindcss from '@tailwindcss/vite';
 
+/** F-2 build guard: mock fixture values and gallery-only sample numbers must never reach dist. */
+function mockGuard(dirPath) {
+  const banned = [/41k|58k|97k|124k/, /Layout sample|layout-sample/, /"mock"\s*:\s*true/];
+  const offenders = [];
+  const walk = (d) => {
+    for (const entry of readdirSync(d, { withFileTypes: true })) {
+      const p = join(d, entry.name);
+      if (entry.isDirectory()) walk(p);
+      else if (/\.(html|xml|json|txt)$/.test(entry.name)) {
+        const text = readFileSync(p, 'utf8');
+        if (banned.some((re) => re.test(text))) offenders.push(p);
+      }
+    }
+  };
+  walk(dirPath);
+  if (offenders.length) {
+    throw new Error(`F-2 guard: mock/sample values leaked into dist:\n${offenders.join('\n')}`);
+  }
+}
+
 export default defineConfig({
+  redirects: {
+    '/docs/': '/docs/getting-started/',
+  },
   integrations: [
     svelte(),
     {
@@ -19,6 +42,7 @@ export default defineConfig({
           if (existsSync(target)) {
             throw new Error(`dev-only route leaked into dist: ${target}`);
           }
+          mockGuard(dir.pathname);
         },
       },
     },

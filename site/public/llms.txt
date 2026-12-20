@@ -1,0 +1,11 @@
+# Skott
+
+> Skott is the AI layer for Rattle. Write less. Prove it. A TypeScript-shaped syntax that lowers to .rt source-to-source, an MCP server that gives an AI agent the checker as tools, and a local decision model (Jeeves).
+
+- [Home](https://skott-lang.dev/): overview, syntax, MCP, Jeeves, benchmark and install.
+- [Getting started](https://skott-lang.dev/docs/getting-started/): install the CLI, create a project and watch your first contract get proved.
+- [Syntax reference](https://skott-lang.dev/docs/syntax/): every construct Skott lowers, passes through or rejects.
+- [Benchmark](https://skott-lang.dev/benchmark/): total tokens, lower is better; first run pending.
+- [Jeeves & MCP](https://skott-lang.dev/jeeves-mcp/): connect your agent, tool tiers and execution policy.
+- [Blog](https://skott-lang.dev/blog/): releases and progress.
+- [About](https://skott-lang.dev/about/): what Skott is, licence and credits.

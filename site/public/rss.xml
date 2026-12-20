@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0">
+  <channel>
+    <title>Skott blog</title>
+    <link>https://skott-lang.dev/blog/</link>
+    <description>Releases and progress.</description>
+    <item>
+      <title>Skott 0.1 preview</title>
+      <link>https://skott-lang.dev/blog/skott-0-1-preview/</link>
+      <guid>https://skott-lang.dev/blog/skott-0-1-preview/</guid>
+      <pubDate>Sat, 20 Dec 2026 00:00:00 GMT</pubDate>
+      <description>What the 0.x preview ships, what is still experimental, and how to check every claim yourself.</description>
+    </item>
+  </channel>
+</rss>
