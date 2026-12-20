@@ -9,19 +9,29 @@ import {
   mkdirSync,
   openSync,
   readSync,
+  realpathSync,
   statSync,
   writeSync,
 } from "node:fs";
 import { hostname as osHostname } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   AUDIT_RECORD_PROVISIONAL,
   AuditRecordSchema,
+  COMMAND_NAMES,
+  CommandNameSchema,
+  JobSpecSchema,
+  PolicyDecisionSchema,
   SCHEMA_VERSION,
   type Actor,
   type AuditRecord,
   type AuditTier,
+  type PolicyDecision,
+  type PolicyTier,
 } from "@skott-lang/protocol";
+
+export { COMMAND_NAMES, CommandNameSchema, JobSpecSchema, PolicyDecisionSchema };
+export type { PolicyDecision, PolicyTier };
 
 /** Allow-list validator and sandboxed runner (M1: INTERIM-UNSAFE branch only). */
 export const PACKAGE_NAME = "@skott-lang/policy-sandbox" as const;
@@ -434,4 +444,327 @@ export function captureReadonly(
     return { exitCode: 127, stdout: "" };
   }
   return { exitCode: res.status ?? 1, stdout: res.stdout ?? "" };
+}
+
+// ---------------------------------------------------------------------------
+// E03-S02: closed allow-list validator, tier table, path checks, audit,
+// and model-facing data caps. Extends (never forks) the E02-S07 audit
+// writer above: validate() appends through appendAuditRecord and the
+// single AuditRecord schema (fields unchanged; `allow-unsafe` already
+// present from E02-S07).
+// ---------------------------------------------------------------------------
+
+/** Normalize the two-word `config get` / `config set` spellings to the closed enum names. */
+function normalizeCommand(command: unknown): string {
+  if (typeof command !== "string") return "";
+  if (command === "config get") return "config-get";
+  if (command === "config set") return "config-set";
+  return command;
+}
+
+const READ_COMMANDS: ReadonlySet<string> = new Set([
+  "lookup",
+  "lookup-contract",
+  "lookup-lemma",
+  "pending",
+  "audit",
+  "explain",
+  "doctor",
+  "config-get",
+  "version",
+  "remote-tail",
+  "mcp",
+]);
+const CODE_EXECUTION_COMMANDS: ReadonlySet<string> = new Set(["check", "build", "run", "translate", "bake", "bench"]);
+const ASK_FIRST_COMMANDS: ReadonlySet<string> = new Set(["setup", "config-set", "init", "remote-run"]);
+const REMOTE_INNER_COMMANDS: ReadonlySet<string> = new Set(["check", "build", "run", "translate"]);
+
+export interface ClassifyContext {
+  writesOutsideProject?: boolean;
+  /** Any network outside the approved setup phase. */
+  network?: boolean;
+  /** Escalation to a cloud model. */
+  escalation?: boolean;
+  remoteHostChange?: boolean;
+}
+
+/**
+ * Tier table (E03-S02 AC3): read = lookup/pending/audit/doctor-read/
+ * version (+ lookup-contract, lookup-lemma, explain, config-get,
+ * remote-tail, mcp dispatch); code-execution = check/build/run
+ * (+ translate/bake/bench, which execute project code); ask-first =
+ * setup, config-set, init, remote-run (highest-risk entry), and any
+ * request flagged writes-outside-project / network / escalation /
+ * remote-host-change. Unknown commands fail closed to ask-first.
+ * Note: architecture-base tiers remote-run by JobSpec kind; AC3 (which
+ * wins) makes remote-run itself the highest-risk, ask-first entry and
+ * re-validates its inner command on the remote.
+ */
+export function classify(command: string, ctx: ClassifyContext = {}): PolicyTier {
+  const name = normalizeCommand(command);
+  if (ctx.writesOutsideProject === true || ctx.network === true || ctx.escalation === true || ctx.remoteHostChange === true) {
+    return "ask-first";
+  }
+  if (READ_COMMANDS.has(name)) return "read";
+  if (CODE_EXECUTION_COMMANDS.has(name)) return "code-execution";
+  if (ASK_FIRST_COMMANDS.has(name)) return "ask-first";
+  return "ask-first";
+}
+
+function auditTierFor(command: string, tier: PolicyTier): AuditTier {
+  if (tier === "read") return "read";
+  if (tier === "ask-first") return command === "setup" ? "setup" : "ask-first";
+  if (command === "check" || command === "build" || command === "run") return command;
+  return "code-execution";
+}
+
+/** Shell metacharacters that must never appear in a command or argument: no free shell. */
+const SHELL_METACHAR_RE = /[;`;&|]|\$\(|\|\||&&|[><\n\r]/;
+
+function hasDotDotSegment(raw: string): boolean {
+  return raw.split(/[\\/]+/).some((seg) => seg === "..");
+}
+
+/** realpath of the deepest existing prefix, with the non-existing tail re-appended. */
+function realpathExistingPrefix(candidate: string): string {
+  let cur = resolve(candidate);
+  const tail: string[] = [];
+  for (;;) {
+    try {
+      const real = realpathSync.native(cur);
+      return tail.length === 0 ? real : join(real, ...tail.reverse());
+    } catch {
+      const parent = dirname(cur);
+      if (parent === cur) return resolve(candidate);
+      tail.push(basename(cur));
+      cur = parent;
+    }
+  }
+}
+
+/**
+ * Path check (AC2): deny when the raw argument contains a `..` segment,
+ * or when its realpath (existing prefix resolved, symlinks followed)
+ * escapes the project root. Returns a deny reason or null when inside.
+ */
+function pathDenyReason(projectRoot: string, raw: string): string | null {
+  if (typeof raw !== "string" || raw.length === 0) return "empty path argument";
+  if (hasDotDotSegment(raw)) return `path argument contains a '..' segment: ${raw}`;
+  const realRoot = realpathExistingPrefix(projectRoot);
+  const candidate = isAbsolute(raw) ? raw : resolve(projectRoot, raw);
+  const realCandidate = realpathExistingPrefix(candidate);
+  const rel = relative(realRoot, realCandidate);
+  if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+    return `path argument resolves outside the project root: ${raw}`;
+  }
+  return null;
+}
+
+export interface PolicyRequest {
+  command: string;
+  args?: readonly string[];
+  /** Explicit path arguments, always path-checked against projectRoot. */
+  paths?: readonly string[];
+  /** remote-run only: the typed JobSpec object (never a shell string). */
+  payload?: unknown;
+  actor?: Actor;
+  projectRoot?: string;
+  /** `--yes` confirmation for ask-first tiers. */
+  yes?: boolean;
+  unsafeNoSandbox?: boolean;
+  writesOutsideProject?: boolean;
+  network?: boolean;
+  escalation?: boolean;
+  remoteHostChange?: boolean;
+  jobId?: string;
+}
+
+/**
+ * Validate a request against the closed allow-list (AC1-AC5).
+ * Unknown/metacharacter commands return `{allow:false, exit:4}`;
+ * ask-first requests with no TTY and no `--yes` deny fail-closed.
+ * When `projectRoot` is supplied, exactly one NDJSON AuditRecord is
+ * appended per decision (mode 0600, argv hashed — no source text or
+ * secret values); an audit-append failure denies with exit 3.
+ * Without `projectRoot` the decision is pure (no audit possible).
+ */
+export function validate(request: PolicyRequest, seams: GateSeams = defaultGateSeams()): PolicyDecision {
+  const command = normalizeCommand(request.command);
+  const args: readonly string[] = Array.isArray(request.args) ? request.args : [];
+  const paths: readonly string[] = Array.isArray(request.paths) ? request.paths : [];
+  const tier = classify(command, request);
+  let allow = true;
+  let exit: 0 | 3 | 4 = 0;
+  let reason = "";
+  let jobId: string | undefined = request.jobId;
+  let jobSpecForHash: unknown;
+  const deny = (r: string): void => {
+    allow = false;
+    exit = 4;
+    reason = r;
+  };
+
+  if (!Array.isArray(request.args) && request.args !== undefined) {
+    deny("args must be an array of strings");
+  } else if (!args.every((a) => typeof a === "string")) {
+    deny("args must be an array of strings");
+  } else if (!COMMAND_NAMES.includes(command as (typeof COMMAND_NAMES)[number])) {
+    deny(`command is outside the closed CommandName allow-list: ${command.slice(0, 64)}`);
+  } else if (/[^a-z0-9-]/.test(command)) {
+    deny(`command contains characters outside the closed allow-list: ${command.slice(0, 64)}`);
+  }
+
+  if (allow) {
+    for (const arg of [...args, ...paths]) {
+      if (typeof arg !== "string" || SHELL_METACHAR_RE.test(arg)) {
+        deny(`argument contains shell metacharacters (no free shell): ${String(arg).slice(0, 64)}`);
+        break;
+      }
+      if (hasDotDotSegment(arg)) {
+        deny(`argument contains a '..' segment: ${arg.slice(0, 64)}`);
+        break;
+      }
+    }
+  }
+
+  if (allow && command === "remote-run") {
+    const payload: unknown = request.payload;
+    if (typeof payload === "string" || payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+      deny("remote-run accepts only a typed JobSpec object, never a shell string");
+    } else {
+      const parsed = JobSpecSchema.safeParse(payload);
+      if (!parsed.success) {
+        const where = parsed.error.issues.map((i) => i.path.join(".") || "(root)").join(", ");
+        deny(`remote-run JobSpec invalid (unknown keys refused): ${where}`);
+      } else {
+        jobSpecForHash = parsed.data;
+        jobId = parsed.data.jobId;
+        const inner = parsed.data.command;
+        if (!REMOTE_INNER_COMMANDS.has(inner)) {
+          deny(`remote-run inner command is not re-validatable remotely: ${inner}`);
+        } else {
+          for (const arg of parsed.data.args) {
+            if (SHELL_METACHAR_RE.test(arg) || hasDotDotSegment(arg)) {
+              deny(`remote-run JobSpec arg refused (shell metacharacters or '..'): ${arg.slice(0, 64)}`);
+              break;
+            }
+          }
+          if (allow && typeof request.projectRoot === "string" && request.projectRoot.length > 0) {
+            for (const arg of parsed.data.args) {
+              if (arg.includes("/")) {
+                const bad = pathDenyReason(request.projectRoot, arg);
+                if (bad !== null) {
+                  deny(`remote-run JobSpec arg ${bad}`);
+                  break;
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  }
+
+  if (allow && typeof request.projectRoot === "string" && request.projectRoot.length > 0) {
+    for (const p of paths) {
+      const bad = pathDenyReason(request.projectRoot, p);
+      if (bad !== null) {
+        deny(bad);
+        break;
+      }
+    }
+    if (allow && (tier === "code-execution" || tier === "ask-first")) {
+      for (const arg of args) {
+        if (arg.includes("/")) {
+          const bad = pathDenyReason(request.projectRoot, arg);
+          if (bad !== null) {
+            deny(bad);
+            break;
+          }
+        }
+      }
+    }
+  }
+
+  const userConfirmed =
+    allow && tier === "ask-first" && (request.yes === true || seams.stdinIsTTY === true);
+  if (allow && tier === "ask-first" && !userConfirmed) {
+    deny("ask-first request refused: no TTY and no --yes (fail closed)");
+  }
+
+  const decisionCommand = command.length > 0 ? command : "(empty)";
+  if (typeof request.projectRoot === "string" && request.projectRoot.length > 0) {
+    const hashInputs: string[] = [...args, ...paths];
+    if (jobSpecForHash !== undefined) hashInputs.push(JSON.stringify(jobSpecForHash));
+    const record: AuditRecord = {
+      schemaVersion: SCHEMA_VERSION,
+      ts: seams.now(),
+      actor: request.actor ?? "cli",
+      command: decisionCommand,
+      argvHash: argvHashFor(decisionCommand, hashInputs),
+      tier: auditTierFor(command, tier),
+      decision: !allow ? "refuse" : request.unsafeNoSandbox === true ? "allow-unsafe" : "allow",
+      userConfirmed: allow && (userConfirmed || request.yes === true),
+      host: seams.hostname(),
+      ...(jobId !== undefined && jobId.length > 0 ? { jobId } : {}),
+    };
+    try {
+      appendAuditRecord(request.projectRoot, AuditRecordSchema.parse(record));
+    } catch (error) {
+      console.error("[policy-sandbox.validate audit] append failed; failing closed", error);
+      return PolicyDecisionSchema.parse({
+        allow: false,
+        exit: 3,
+        tier,
+        command: decisionCommand,
+        reason: "audit append failed (.skott/audit.log); decision denied (fail closed)",
+        userConfirmed: false,
+      });
+    }
+  }
+
+  return PolicyDecisionSchema.parse({
+    allow,
+    exit,
+    tier,
+    command: decisionCommand,
+    ...(reason.length > 0 ? { reason } : {}),
+    userConfirmed: allow && (userConfirmed || request.yes === true) ? true : allow ? false : false,
+  });
+}
+
+// ---------------------------------------------------------------------------
+// AC6: model-facing data caps. Diagnostics/source/compiler output handed
+// to a model sits in a field named `data`, capped at documented limits.
+// ---------------------------------------------------------------------------
+
+/** Maximum lines of model-facing `data` (documented cap, AC6). */
+export const MODEL_DATA_MAX_LINES = 500;
+/** Maximum bytes (UTF-8) of model-facing `data` body (documented cap, AC6). */
+export const MODEL_DATA_MAX_BYTES = 64 * 1024;
+/** Marker appended when model-facing `data` is truncated. */
+export const MODEL_DATA_TRUNCATION_MARKER = "[skott: output truncated]";
+
+export interface ModelData {
+  data: string;
+  truncated: boolean;
+}
+
+/** Wrap untrusted text for a model: `{data}` capped at the line/byte limits above, with a truncation marker when capped. */
+export function wrapModelData(text: string): ModelData {
+  if (typeof text !== "string") {
+    throw new TypeError("wrapModelData: text must be a string");
+  }
+  const lines = text.split("\n");
+  let truncated = lines.length > MODEL_DATA_MAX_LINES;
+  let body = lines.slice(0, MODEL_DATA_MAX_LINES).join("\n");
+  const bytes = Buffer.from(body, "utf8");
+  if (bytes.length > MODEL_DATA_MAX_BYTES) {
+    truncated = true;
+    body = bytes.subarray(0, MODEL_DATA_MAX_BYTES).toString("utf8");
+    if (body.endsWith("\uFFFD")) body = body.slice(0, -1);
+  }
+  if (!truncated) return { data: body, truncated: false };
+  const data = body.endsWith("\n") || body.length === 0 ? `${body}${MODEL_DATA_TRUNCATION_MARKER}` : `${body}\n${MODEL_DATA_TRUNCATION_MARKER}`;
+  return { data, truncated: true };
 }

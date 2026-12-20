@@ -130,7 +130,73 @@ export const AUDIT_RECORD_PROVISIONAL = true as const;
 export const ActorSchema = z.enum(["cli", "mcp", "jeeves", "bench"]);
 export type Actor = z.infer<typeof ActorSchema>;
 
-export const AuditTierSchema = z.enum(["read", "check", "build", "run", "setup", "ask-first"]);
+/**
+ * Closed command allow-list (E03-S02; marked for the E03-S08 freeze).
+ * A request whose command is outside this enum is refused by policy
+ * (exit 4) — there is no free shell and no command string is ever
+ * passed to a shell.
+ */
+export const COMMAND_NAMES = [
+  "check",
+  "build",
+  "run",
+  "translate",
+  "lookup",
+  "lookup-contract",
+  "lookup-lemma",
+  "pending",
+  "audit",
+  "explain",
+  "doctor",
+  "config-get",
+  "config-set",
+  "version",
+  "init",
+  "setup",
+  "remote-run",
+  "remote-tail",
+  "bake",
+  "bench",
+  "mcp",
+] as const;
+export const CommandNameSchema = z.enum(COMMAND_NAMES);
+export type CommandName = z.infer<typeof CommandNameSchema>;
+
+/** Policy tiers (E03-S02; marked for the E03-S08 freeze). */
+export const PolicyTierSchema = z.enum(["read", "code-execution", "ask-first"]);
+export type PolicyTier = z.infer<typeof PolicyTierSchema>;
+
+/**
+ * Typed remote job specification (E03-S02; marked for the E03-S08
+ * freeze). `remote-run` accepts ONLY this object — never a shell
+ * string — and unknown keys are refused (strict object). The remote
+ * re-validates `command` through the same allow-list.
+ */
+export const JobSpecSchema = z.strictObject({
+  command: CommandNameSchema,
+  args: z.array(z.string()),
+  jobId: z.string().min(1),
+  sessionId: z.string().min(1),
+  mode: z.enum(["unproved", "proved", "both"]),
+});
+export type JobSpec = z.infer<typeof JobSpecSchema>;
+
+/**
+ * Result of `policy-sandbox.validate(request)` (E03-S02; marked for
+ * the E03-S08 freeze). `exit` 0 = allow, 4 = policy refused,
+ * 3 = environment/audit failure (fail closed).
+ */
+export const PolicyDecisionSchema = z.strictObject({
+  allow: z.boolean(),
+  exit: z.union([z.literal(0), z.literal(3), z.literal(4)]),
+  tier: PolicyTierSchema,
+  command: z.string(),
+  reason: z.string().optional(),
+  userConfirmed: z.boolean().optional(),
+});
+export type PolicyDecision = z.infer<typeof PolicyDecisionSchema>;
+
+export const AuditTierSchema = z.enum(["read", "check", "build", "run", "setup", "ask-first", "code-execution"]);
 export type AuditTier = z.infer<typeof AuditTierSchema>;
 
 export const AuditDecisionSchema = z.enum(["allow-unsafe", "refuse", "allow"]);
