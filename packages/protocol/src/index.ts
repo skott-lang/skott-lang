@@ -105,3 +105,49 @@ export function toUtf16Col(lineText: string, col: number, unit: ColumnUnit): num
   }
   return utf16;
 }
+
+/**
+ * Compiler pin (`skott.toml [compiler]`). `rev` is a full 40-hex commit;
+ * a branch name or short rev is rejected. `sha256` is the hex SHA-256 of
+ * the canonical file manifest of the checked-out tree at `rev` (see
+ * compiler-adapter), never a tarball hash.
+ */
+export const CompilerPinSchema = z.strictObject({
+  repo: z.string().min(1),
+  rev: z.string().regex(/^[0-9a-f]{40}$/, "compiler rev must be a 40-hex commit id, not a branch name"),
+  sha256: z.string().regex(/^[0-9a-f]{64}$/, "compiler sha256 must be 64 lowercase hex chars"),
+});
+export type CompilerPin = z.infer<typeof CompilerPinSchema>;
+
+/**
+ * PROVISIONAL (E02-S07; frozen at E03-S08). The minimal audit record
+ * appended to `.skott/audit.log` before any compiler spawn. E03 extends
+ * this schema; the AC5(e) field names (`actor`, `command`, `argvHash`,
+ * `tier`, `decision`, `userConfirmed`, `host`) must not be renamed.
+ */
+export const AUDIT_RECORD_PROVISIONAL = true as const;
+
+export const ActorSchema = z.enum(["cli", "mcp", "jeeves", "bench"]);
+export type Actor = z.infer<typeof ActorSchema>;
+
+export const AuditTierSchema = z.enum(["read", "check", "build", "run", "setup", "ask-first"]);
+export type AuditTier = z.infer<typeof AuditTierSchema>;
+
+export const AuditDecisionSchema = z.enum(["allow-unsafe", "refuse", "allow"]);
+export type AuditDecision = z.infer<typeof AuditDecisionSchema>;
+
+export const AuditRecordSchema = z.strictObject({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  /** ISO-8601 timestamp of the decision. */
+  ts: z.string().min(1),
+  actor: ActorSchema,
+  command: z.string().min(1),
+  /** SHA-256 hex of the canonical argv JSON (no source text, no secrets). */
+  argvHash: z.string().regex(/^[0-9a-f]{64}$/),
+  tier: AuditTierSchema,
+  decision: AuditDecisionSchema,
+  userConfirmed: z.boolean(),
+  host: z.string().min(1),
+  jobId: z.string().min(1).optional(),
+});
+export type AuditRecord = z.infer<typeof AuditRecordSchema>;
