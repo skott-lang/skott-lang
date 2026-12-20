@@ -1,0 +1,6 @@
+packages:
+  - 'site'
+  - 'packages/*'
+allowBuilds:
+  esbuild: true
+  sharp: true

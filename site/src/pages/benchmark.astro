@@ -1,0 +1,83 @@
+---
+import Base from '../layouts/Base.astro';
+import '../styles/benchmark-page.css';
+import CodeBlock from '../components/CodeBlock.astro';
+import CopyButton from '../islands/CopyButton.svelte';
+---
+<Base title="Benchmark — Skott">
+  <main id="main" class="bench-page">
+
+<div style="display:flex;gap:16px;align-items:flex-start;flex-wrap:wrap;justify-content:space-between">
+<div><p class="titlecard-b"><span class="idx">06 / 10</span> Benchmark — Measured</p><h1 class="display">Benchmark</h1><p class="lede">Total tokens, lower is better, median of 3 seeds. Illustrative until the first run lands — the method below is the contract the run will be judged against.</p></div>
+<span class="badge"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>Illustrative · first run pending</span>
+</div>
+<div class="grid2">
+<section class="panel" aria-labelledby="chartH">
+<h2 id="chartH">Results</h2>
+<div class="seg" role="group" aria-label="Metric">
+<button type="button" id="segTokens" aria-pressed="true">Total tokens</button>
+<button type="button" id="segTime" aria-pressed="false">Wall time</button>
+</div>
+<p style="margin-top:14px" id="metricNote">Total tokens, lower is better, median of 3 seeds.</p>
+<div id="bars">
+<div class="bar-row"><div class="bar-lab">Skott syntax</div><div class="track"><div class="fill" data-tokens-w="42.3%" data-time-w="34.6%" data-tokens="41k (±6k)" data-time="9 min" style="width:42.3%;background:var(--arm-1);color:var(--arm-1)"></div></div><div class="bar-val">41k (±6k)</div></div>
+<div class="bar-row"><div class="bar-lab">plain .rt</div><div class="track"><div class="fill" data-tokens-w="59.8%" data-time-w="50%" data-tokens="58k (±9k)" data-time="13 min" style="width:59.8%;background:var(--arm-2);color:var(--arm-2)"></div></div><div class="bar-val">58k (±9k)</div></div>
+<div class="bar-row"><div class="bar-lab">Rattle without MCP</div><div class="track"><div class="fill" data-tokens-w="100%" data-time-w="100%" data-tokens="97k (±21k)" data-time="26 min" style="width:100%;background:var(--arm-3);color:var(--arm-3)"></div></div><div class="bar-val">97k (±21k)</div></div>
+<div class="bar-row"><div class="bar-lab">Verus</div><div class="track"><div class="fill" data-tokens-w="76.3%" data-time-w="69.2%" data-tokens="74k (±15k)" data-time="18 min" style="width:76.3%;background:var(--arm-4);color:var(--arm-4)"></div></div><div class="bar-val">74k (±15k)</div></div>
+</div>
+<p style="margin-top:16px">Illustrative. Measure your own workload.</p>
+</section>
+<section class="panel" aria-labelledby="tblH">
+<h2 id="tblH">Accessible table</h2>
+<div class="tblwrap"><table>
+<thead><tr><th scope="col">Arm</th><th scope="col">Median</th><th scope="col">Spread</th><th scope="col">Failures</th></tr></thead>
+<tbody>
+<tr><td>Skott syntax</td><td>41k tokens</td><td>±6k</td><td>0 of 3 pending</td></tr>
+<tr><td>plain .rt</td><td>58k tokens</td><td>±9k</td><td>0 of 3 pending</td></tr>
+<tr><td>Rattle without MCP</td><td>97k tokens</td><td>±21k</td><td>0 of 3 pending</td></tr>
+<tr><td>Verus</td><td>74k tokens</td><td>±15k</td><td>0 of 3 pending</td></tr>
+</tbody></table></div>
+</section>
+</div>
+<section class="panel" aria-labelledby="methodH"><h2 id="methodH">Method</h2>
+<p>Tasks, specs and hidden tests are committed before runs. The same prompt is used per arm except the syntax guide. At least 3 seeds per arm. All tokens are counted, including system prompt, tool schemas, retries and escalations. A cheat checker rejects <code>assume</code>, axioms, <code>proved=False</code> and weakened contracts.</p></section>
+<section class="panel" aria-labelledby="envH"><h2 id="envH">Environment</h2>
+<p>Placeholder: quiet named host, Linux x86-64 AVX2. <strong>To be filled at first run.</strong></p></section>
+<section class="panel" aria-labelledby="pinH"><h2 id="pinH">Pinned versions</h2>
+<p>Rattle commit, Skott tag, Verus version: <strong>pinned at git tag before run</strong>.</p></section>
+<section class="panel" aria-labelledby="rerunH"><h2 id="rerunH">Rerun</h2>
+<CodeBlock code={"skott bench --arm all --seeds 3"} lang="bash"><CopyButton slot="action" text="skott bench --arm all --seeds 3" /></CodeBlock></section>
+<section class="panel" aria-labelledby="failH"><h2 id="failH">Failures</h2>
+<div class="tblwrap"><table><thead><tr><th scope="col">Run</th><th scope="col">Status</th></tr></thead><tbody><tr><td>—</td><td>No runs yet; failures and negative results will be published here</td></tr></tbody></table></div></section>
+<section class="panel" aria-labelledby="barH"><h2 id="barH">Pre-registered bar</h2>
+<p>Bar set before the run: at least <strong>20% fewer total tokens than plain .rt</strong>.</p>
+<p>Illustrative. Measure your own workload.</p></section>
+<p style="margin-top:26px;display:flex;gap:12px;flex-wrap:wrap"><a class="btn btn-g" href="index.html">← Back to Home</a><a class="btn btn-p" href="docs.html">Read the docs</a></p>
+
+  </main>
+  <script is:inline>
+    // Token/time toggle + columns settle once (ported from standalone benchmark).
+    (() => {
+      const fills = document.querySelectorAll('#bars .fill');
+      const note = document.getElementById('metricNote');
+      const segT = document.getElementById('segTokens'), segW = document.getElementById('segTime');
+      function setMode(mode) {
+        fills.forEach(f => {
+          const w = mode === 'tokens' ? f.dataset.tokensW : f.dataset.timeW;
+          const v = mode === 'tokens' ? f.dataset.tokens : f.dataset.time;
+          if (w) f.style.width = w;
+          f.setAttribute('aria-label', v || '');
+        });
+        if (note) note.textContent = mode === 'tokens' ? 'Total tokens, lower is better, median of 3 seeds.' : 'Wall time, lower is better, median of 3 seeds.';
+        if (segT && segW) { segT.setAttribute('aria-pressed', String(mode === 'tokens')); segW.setAttribute('aria-pressed', String(mode === 'time')); }
+      }
+      if (segT) segT.addEventListener('click', () => setMode('tokens'));
+      if (segW) segW.addEventListener('click', () => setMode('time'));
+      const hangar = document.getElementById('hangar');
+      if (hangar) {
+        const io = new IntersectionObserver(es => es.forEach(e => { if (e.isIntersecting) { hangar.classList.add('settled'); io.disconnect(); } }), { threshold: 0.3 });
+        io.observe(hangar);
+      }
+    })();
+  </script>
+</Base>

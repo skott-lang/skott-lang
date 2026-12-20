@@ -10,3 +10,6 @@ node_modules/
 .internal/blueprint/concepts/10-app/dist/
 .internal/blueprint/concepts/10-app/.astro/
 .internal/blueprint/concepts/10-app/public/vendor/gaia_sky_map
+.playwright-mcp/
+site/dist/
+site/.astro/
