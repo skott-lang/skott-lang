@@ -9,10 +9,19 @@ import {
   MODEL_DATA_TRUNCATION_MARKER,
   classify,
   defaultGateSeams,
-  validate,
+  validate as validatePolicy,
   wrapModelData,
   type GateSeams,
+  type PolicyRequest,
 } from "../src/index.ts";
+
+/** Default root+actor for table tests; specific tests override projectRoot. */
+const TESTROOT = mkdtempSync(join(tmpdir(), "skott-policy-default-"));
+mkdirSync(join(TESTROOT, "src"), { recursive: true });
+writeFileSync(join(TESTROOT, "src", "a.skott"), "x");
+function validate(req: Partial<PolicyRequest> & { command: string }, s?: GateSeams) {
+  return validatePolicy({ actor: "cli", projectRoot: TESTROOT, ...req } as PolicyRequest, s ?? seams());
+}
 
 function seams(over: Partial<GateSeams> = {}): GateSeams {
   return {
@@ -53,7 +62,7 @@ test("AC1: >=30 denied command-table cases incl. rm, sh -c, ;, backticks, $(...)
 });
 
 test("AC1: shell metacharacters in args are denied (no free shell)", () => {
-  for (const arg of ["; rm -rf /", "$(id)", "`id`", "a && b", "a | b", "a > /etc/passwd", "line\nfeed", "a;b"]) {
+  for (const arg of ["; rm -rf /", "$(id)", "`id`", "a && b", "a | b", "a > /etc/passwd", "line\nfeed", "a;b", "$HOME", "${HOME}", "a\\b", "it's", 'say "hi"', "*.skott", "~/x", "(id)", "a?b"]) {
     const d = validate({ command: "check", args: [arg] });
     assert.equal(d.allow, false, JSON.stringify(arg));
     assert.equal(d.exit, 4, JSON.stringify(arg));
@@ -207,6 +216,81 @@ test("AC5 failure path: audit append failure denies fail-closed with exit 3", ()
   const d = validate({ command: "lookup", projectRoot: root }, seams());
   assert.equal(d.allow, false);
   assert.equal(d.exit, 3);
+});
+
+test("HIGH-1: args-channel symlink escape denied on every tier incl. bare names and JobSpec.args", () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-policy-argchan-"));
+  const outside = mkdtempSync(join(tmpdir(), "skott-policy-argout-"));
+  mkdirSync(join(root, "src"), { recursive: true });
+  writeFileSync(join(root, "inside.txt"), "in");
+  writeFileSync(join(outside, "secret.txt"), "out");
+  symlinkSync(join(outside, "secret.txt"), join(root, "link-escape.txt"));
+  symlinkSync(join(root, "inside.txt"), join(root, "link-inside.txt"));
+  symlinkSync(outside, join(root, "linkdir"));
+  for (const command of ["check", "lookup", "pending"]) {
+    for (const arg of ["link-escape.txt", "linkdir/secret.txt", join(outside, "secret.txt")]) {
+      const d = validatePolicy({ command, args: [arg], actor: "cli", projectRoot: root }, seams());
+      assert.equal(d.allow, false, `${command} arg=${arg}`);
+      assert.equal(d.exit, 4, `${command} arg=${arg}`);
+    }
+  }
+  // Positive controls: inside-root bare names via args still allow.
+  assert.equal(validatePolicy({ command: "lookup", args: ["link-inside.txt"], actor: "cli", projectRoot: root }, seams()).allow, true);
+  assert.equal(validatePolicy({ command: "check", args: ["inside.txt"], actor: "cli", projectRoot: root }, seams()).allow, true);
+  // JobSpec.args channel.
+  const remote = validatePolicy(
+    { command: "remote-run", payload: { ...JOB_SPEC, args: ["link-escape.txt"] }, yes: true, actor: "cli", projectRoot: root },
+    seams(),
+  );
+  assert.equal(remote.allow, false);
+  assert.equal(remote.exit, 4);
+});
+
+test("HIGH-2/MEDIUM: absent projectRoot or actor denies exit 3 (no unaudited allow, no fabricated actor)", () => {
+  const noRoot = validatePolicy({ command: "lookup", args: ["/etc/passwd"], actor: "cli" } as PolicyRequest, seams());
+  assert.equal(noRoot.allow, false);
+  assert.equal(noRoot.exit, 3);
+  const noActor = validatePolicy({ command: "check", projectRoot: TESTROOT } as PolicyRequest, seams());
+  assert.equal(noActor.allow, false);
+  assert.equal(noActor.exit, 3);
+  const badActor = validatePolicy({ command: "check", projectRoot: TESTROOT, actor: "root" } as unknown as PolicyRequest, seams());
+  assert.equal(badActor.allow, false);
+  assert.equal(badActor.exit, 3);
+  const emptyRoot = validatePolicy({ command: "check", projectRoot: "", actor: "cli" }, seams());
+  assert.equal(emptyRoot.allow, false);
+  assert.equal(emptyRoot.exit, 3);
+});
+
+test("MEDIUM: validate never stamps allow-unsafe (exclusive to authorize())", () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-policy-unsafe-"));
+  const req = { command: "check", actor: "cli", projectRoot: root, unsafeNoSandbox: true } as unknown as PolicyRequest;
+  const d = validatePolicy(req, seams());
+  assert.equal(d.allow, true);
+  const line = readFileSync(join(root, ".skott", "audit.log"), "utf8").trim();
+  const rec = AuditRecordSchema.parse(JSON.parse(line) as unknown);
+  assert.equal(rec.decision, "allow");
+});
+
+test("TC#BE-FAILPATH-SWEEP: non-array/non-string args and paths deny; wrapModelData non-string throws", () => {
+  const nonArray = validate({ command: "check", args: "src/a.skott" as unknown as string[] });
+  assert.equal(nonArray.allow, false);
+  assert.equal(nonArray.exit, 4);
+  const nonStringEl = validate({ command: "check", args: [42] as unknown as string[] });
+  assert.equal(nonStringEl.allow, false);
+  assert.equal(nonStringEl.exit, 4);
+  const nonArrayPaths = validate({ command: "check", paths: "src/a.skott" as unknown as string[] });
+  assert.equal(nonArrayPaths.allow, false);
+  assert.equal(nonArrayPaths.exit, 4);
+  const nonStringPath = validate({ command: "check", paths: [null] as unknown as string[] });
+  assert.equal(nonStringPath.allow, false);
+  assert.throws(() => wrapModelData(42 as unknown as string), TypeError);
+  assert.throws(() => wrapModelData(undefined as unknown as string), TypeError);
+});
+
+test("LOW: deny reasons never echo raw argument text", () => {
+  const d = validate({ command: "check", args: ["/etc/PLANTED_SECRET_PATH"] });
+  assert.equal(d.allow, false);
+  assert.equal((d.reason ?? "").includes("PLANTED_SECRET_PATH"), false);
 });
 
 test("AC6: 1 MB model-facing data is truncated with marker at documented caps", () => {

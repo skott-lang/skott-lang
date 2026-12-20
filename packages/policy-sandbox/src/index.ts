@@ -17,6 +17,7 @@ import { hostname as osHostname } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   AUDIT_RECORD_PROVISIONAL,
+  ActorSchema,
   AuditRecordSchema,
   COMMAND_NAMES,
   CommandNameSchema,
@@ -30,7 +31,7 @@ import {
   type PolicyTier,
 } from "@skott-lang/protocol";
 
-export { COMMAND_NAMES, CommandNameSchema, JobSpecSchema, PolicyDecisionSchema };
+export { COMMAND_NAMES, ActorSchema, CommandNameSchema, JobSpecSchema, PolicyDecisionSchema };
 export type { PolicyDecision, PolicyTier };
 
 /** Allow-list validator and sandboxed runner (M1: INTERIM-UNSAFE branch only). */
@@ -518,8 +519,12 @@ function auditTierFor(command: string, tier: PolicyTier): AuditTier {
   return "code-execution";
 }
 
-/** Shell metacharacters that must never appear in a command or argument: no free shell. */
-const SHELL_METACHAR_RE = /[;`;&|]|\$\(|\|\||&&|[><\n\r]/;
+/**
+ * Shell metacharacters that must never appear in a command or argument:
+ * no free shell, and no character a downstream shell-join consumer could
+ * reinterpret (`$`, quotes, backslash, glob/home characters included).
+ */
+const SHELL_METACHAR_RE = /[;`;&|$\\'"*?~()]|[><\n\r]/;
 
 function hasDotDotSegment(raw: string): boolean {
   return raw.split(/[\\/]+/).some((seg) => seg === "..");
@@ -549,13 +554,34 @@ function realpathExistingPrefix(candidate: string): string {
  */
 function pathDenyReason(projectRoot: string, raw: string): string | null {
   if (typeof raw !== "string" || raw.length === 0) return "empty path argument";
-  if (hasDotDotSegment(raw)) return `path argument contains a '..' segment: ${raw}`;
+  if (hasDotDotSegment(raw)) return "path argument refused: contains a '..' segment";
   const realRoot = realpathExistingPrefix(projectRoot);
   const candidate = isAbsolute(raw) ? raw : resolve(projectRoot, raw);
   const realCandidate = realpathExistingPrefix(candidate);
   const rel = relative(realRoot, realCandidate);
   if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
-    return `path argument resolves outside the project root: ${raw}`;
+    return "path argument refused: resolves outside the project root";
+  }
+  return null;
+}
+
+/**
+ * Single chokepoint for every string argument channel (args, paths,
+ * JobSpec.args) on every tier: shell-metacharacter scan, `..` segment
+ * scan, then realpath containment against the project root. A bare
+ * relative name is NOT exempt — a symlink with a bare name inside the
+ * root may realpath outside it. Returns a generic deny reason (raw
+ * argument text is never echoed into a model-facing decision).
+ */
+function argChannelDenyReason(projectRoot: string, values: readonly string[]): string | null {
+  for (const arg of values) {
+    if (arg === "") continue; // empty arg names no path (the argv slot itself is inert)
+    if (typeof arg !== "string" || SHELL_METACHAR_RE.test(arg)) {
+      return "argument refused: shell metacharacters (no free shell)";
+    }
+    if (hasDotDotSegment(arg)) return "argument refused: contains a '..' segment";
+    const bad = pathDenyReason(projectRoot, arg);
+    if (bad !== null) return bad;
   }
   return null;
 }
@@ -563,15 +589,16 @@ function pathDenyReason(projectRoot: string, raw: string): string | null {
 export interface PolicyRequest {
   command: string;
   args?: readonly string[];
-  /** Explicit path arguments, always path-checked against projectRoot. */
+  /** Explicit path arguments; checked at the same chokepoint as args. */
   paths?: readonly string[];
   /** remote-run only: the typed JobSpec object (never a shell string). */
   payload?: unknown;
-  actor?: Actor;
-  projectRoot?: string;
+  /** Required: provenance for the audit record; never fabricated. */
+  actor: Actor;
+  /** Required: containment root for path checks and the audit log location. */
+  projectRoot: string;
   /** `--yes` confirmation for ask-first tiers. */
   yes?: boolean;
-  unsafeNoSandbox?: boolean;
   writesOutsideProject?: boolean;
   network?: boolean;
   escalation?: boolean;
@@ -583,16 +610,22 @@ export interface PolicyRequest {
  * Validate a request against the closed allow-list (AC1-AC5).
  * Unknown/metacharacter commands return `{allow:false, exit:4}`;
  * ask-first requests with no TTY and no `--yes` deny fail-closed.
- * When `projectRoot` is supplied, exactly one NDJSON AuditRecord is
- * appended per decision (mode 0600, argv hashed — no source text or
- * secret values); an audit-append failure denies with exit 3.
- * Without `projectRoot` the decision is pure (no audit possible).
+ * `projectRoot` and `actor` are REQUIRED: absent or invalid either one
+ * denies with exit 3 (fail closed) — there is no unaudited allow path.
+ * Exactly one NDJSON AuditRecord is appended per decision (mode 0600,
+ * argv hashed — no source text or secret values) whenever root+actor
+ * are present; an audit-append failure denies with exit 3. validate()
+ * only ever emits audit decisions `allow`/`refuse`; `allow-unsafe` is
+ * exclusive to authorize().
  */
 export function validate(request: PolicyRequest, seams: GateSeams = defaultGateSeams()): PolicyDecision {
   const command = normalizeCommand(request.command);
   const args: readonly string[] = Array.isArray(request.args) ? request.args : [];
   const paths: readonly string[] = Array.isArray(request.paths) ? request.paths : [];
   const tier = classify(command, request);
+  const decisionCommand = command.length > 0 ? command.slice(0, 128) : "(empty)";
+  const rootOk = typeof request.projectRoot === "string" && request.projectRoot.length > 0;
+  const actorOk = ActorSchema.safeParse(request.actor).success;
   let allow = true;
   let exit: 0 | 3 | 4 = 0;
   let reason = "";
@@ -604,27 +637,24 @@ export function validate(request: PolicyRequest, seams: GateSeams = defaultGateS
     reason = r;
   };
 
-  if (!Array.isArray(request.args) && request.args !== undefined) {
+  if (request.args !== undefined && !Array.isArray(request.args)) {
     deny("args must be an array of strings");
-  } else if (!args.every((a) => typeof a === "string")) {
-    deny("args must be an array of strings");
+  } else if (request.paths !== undefined && !Array.isArray(request.paths)) {
+    deny("paths must be an array of strings");
+  } else if (!args.every((a) => typeof a === "string") || !paths.every((p) => typeof p === "string")) {
+    deny("args and paths must be arrays of strings");
   } else if (!COMMAND_NAMES.includes(command as (typeof COMMAND_NAMES)[number])) {
-    deny(`command is outside the closed CommandName allow-list: ${command.slice(0, 64)}`);
+    deny("command is outside the closed CommandName allow-list");
   } else if (/[^a-z0-9-]/.test(command)) {
-    deny(`command contains characters outside the closed allow-list: ${command.slice(0, 64)}`);
+    deny("command contains characters outside the closed allow-list");
   }
 
-  if (allow) {
-    for (const arg of [...args, ...paths]) {
-      if (typeof arg !== "string" || SHELL_METACHAR_RE.test(arg)) {
-        deny(`argument contains shell metacharacters (no free shell): ${String(arg).slice(0, 64)}`);
-        break;
-      }
-      if (hasDotDotSegment(arg)) {
-        deny(`argument contains a '..' segment: ${arg.slice(0, 64)}`);
-        break;
-      }
-    }
+  // Single chokepoint: EVERY arg/path string on EVERY tier (no slash or
+  // tier gating — a bare symlink name can escape). Skipped only when the
+  // root precondition below will deny exit 3 anyway.
+  if (allow && rootOk) {
+    const bad = argChannelDenyReason(request.projectRoot, [...args, ...paths]);
+    if (bad !== null) deny(bad);
   }
 
   if (allow && command === "remote-run") {
@@ -634,56 +664,39 @@ export function validate(request: PolicyRequest, seams: GateSeams = defaultGateS
     } else {
       const parsed = JobSpecSchema.safeParse(payload);
       if (!parsed.success) {
-        const where = parsed.error.issues.map((i) => i.path.join(".") || "(root)").join(", ");
-        deny(`remote-run JobSpec invalid (unknown keys refused): ${where}`);
+        deny("remote-run JobSpec invalid (unknown keys refused)");
       } else {
         jobSpecForHash = parsed.data;
         jobId = parsed.data.jobId;
         const inner = parsed.data.command;
         if (!REMOTE_INNER_COMMANDS.has(inner)) {
-          deny(`remote-run inner command is not re-validatable remotely: ${inner}`);
-        } else {
-          for (const arg of parsed.data.args) {
-            if (SHELL_METACHAR_RE.test(arg) || hasDotDotSegment(arg)) {
-              deny(`remote-run JobSpec arg refused (shell metacharacters or '..'): ${arg.slice(0, 64)}`);
-              break;
-            }
-          }
-          if (allow && typeof request.projectRoot === "string" && request.projectRoot.length > 0) {
-            for (const arg of parsed.data.args) {
-              if (arg.includes("/")) {
-                const bad = pathDenyReason(request.projectRoot, arg);
-                if (bad !== null) {
-                  deny(`remote-run JobSpec arg ${bad}`);
-                  break;
-                }
-              }
-            }
-          }
+          deny("remote-run inner command is not re-validatable remotely");
+        } else if (rootOk) {
+          const bad = argChannelDenyReason(request.projectRoot, parsed.data.args);
+          if (bad !== null) deny(bad);
         }
       }
     }
   }
 
-  if (allow && typeof request.projectRoot === "string" && request.projectRoot.length > 0) {
-    for (const p of paths) {
-      const bad = pathDenyReason(request.projectRoot, p);
-      if (bad !== null) {
-        deny(bad);
-        break;
-      }
+  // Precondition chokepoint: no projectRoot or no valid actor means no
+  // path containment and no honest audit record — deny exit 3 instead
+  // of allowing unaudited. (An already-computed policy deny exit 4 keeps
+  // its code; it is returned unaudited only because audit is impossible.)
+  if (!rootOk || !actorOk) {
+    if (allow) {
+      allow = false;
+      exit = 3;
+      reason = "validate requires a projectRoot and a valid actor (fail closed)";
     }
-    if (allow && (tier === "code-execution" || tier === "ask-first")) {
-      for (const arg of args) {
-        if (arg.includes("/")) {
-          const bad = pathDenyReason(request.projectRoot, arg);
-          if (bad !== null) {
-            deny(bad);
-            break;
-          }
-        }
-      }
-    }
+    return PolicyDecisionSchema.parse({
+      allow,
+      exit,
+      tier,
+      command: decisionCommand,
+      ...(reason.length > 0 ? { reason } : {}),
+      userConfirmed: false,
+    });
   }
 
   const userConfirmed =
@@ -692,18 +705,17 @@ export function validate(request: PolicyRequest, seams: GateSeams = defaultGateS
     deny("ask-first request refused: no TTY and no --yes (fail closed)");
   }
 
-  const decisionCommand = command.length > 0 ? command : "(empty)";
-  if (typeof request.projectRoot === "string" && request.projectRoot.length > 0) {
+  {
     const hashInputs: string[] = [...args, ...paths];
     if (jobSpecForHash !== undefined) hashInputs.push(JSON.stringify(jobSpecForHash));
     const record: AuditRecord = {
       schemaVersion: SCHEMA_VERSION,
       ts: seams.now(),
-      actor: request.actor ?? "cli",
+      actor: request.actor,
       command: decisionCommand,
       argvHash: argvHashFor(decisionCommand, hashInputs),
       tier: auditTierFor(command, tier),
-      decision: !allow ? "refuse" : request.unsafeNoSandbox === true ? "allow-unsafe" : "allow",
+      decision: allow ? "allow" : "refuse",
       userConfirmed: allow && (userConfirmed || request.yes === true),
       host: seams.hostname(),
       ...(jobId !== undefined && jobId.length > 0 ? { jobId } : {}),
@@ -729,7 +741,7 @@ export function validate(request: PolicyRequest, seams: GateSeams = defaultGateS
     tier,
     command: decisionCommand,
     ...(reason.length > 0 ? { reason } : {}),
-    userConfirmed: allow && (userConfirmed || request.yes === true) ? true : allow ? false : false,
+    userConfirmed: allow && (userConfirmed || request.yes === true),
   });
 }
 
