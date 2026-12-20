@@ -8,6 +8,13 @@ import ts from "typescript";
  * with the TypeScript compiler API so type-only edges are distinguished from
  * runtime edges exactly (`import type`, inline `type` specifiers, re-exports,
  * dynamic import()). Exits non-zero naming each forbidden edge.
+ *
+ * Scope: only the src trees of packages/<pkg> and of site are scanned — the
+ * production import graph. `test/` files are exempt by design: tests may
+ * import across packages for assertions that must not ship (e.g.
+ * transpiler's test asserting its local SCHEMA_VERSION equals protocol's).
+ * Later stories must not rely on a forbidden edge hiding in a test file to
+ * reach production code; move the assertion, not the edge.
  */
 
 const PACKAGES = [

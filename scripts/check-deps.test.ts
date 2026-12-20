@@ -73,6 +73,34 @@ test("node:child_process outside policy-sandbox/cli is forbidden", () => {
   assert.match(violations[0] ?? "", /compiler-adapter -> node:child_process/);
 });
 
+test("relative runtime transpiler -> protocol import fails", () => {
+  const violations = checkFiles([
+    file("transpiler", 'import { SCHEMA_VERSION } from "../../protocol/src/index.ts";\n'),
+  ]);
+  assert.equal(violations.length, 1);
+  assert.match(violations[0] ?? "", /transpiler -> protocol must be type-only/);
+});
+
+test("relative import type transpiler -> protocol is allowed", () => {
+  const violations = checkFiles([
+    file("transpiler", 'import type { Diagnostic } from "../../protocol/src/index.ts";\n'),
+  ]);
+  assert.deepEqual(violations, []);
+});
+
+test("relative protocol -> transpiler import is forbidden and named", () => {
+  const violations = checkFiles([
+    file("protocol", 'import { transpile } from "../../transpiler/src/index.ts";\n'),
+  ]);
+  assert.equal(violations.length, 1);
+  assert.match(violations[0] ?? "", /protocol -> transpiler/);
+});
+
+test("relative same-package import is allowed", () => {
+  const violations = checkFiles([file("transpiler", 'import { lex } from "./lexer.ts";\n')]);
+  assert.deepEqual(violations, []);
+});
+
 test("site -> compiler package is forbidden", () => {
   const violations = checkFiles([
     { file: "site/src/index.ts", source: 'import { transpile } from "@skott-lang/transpiler";\n' },

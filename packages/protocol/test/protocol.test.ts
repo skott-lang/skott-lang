@@ -72,4 +72,5 @@ test("toUtf16Col: rejects out-of-range and mid-character byte columns", () => {
   assert.throws(() => toUtf16Col(line, 12, "byte"), RangeError);
   assert.throws(() => toUtf16Col(line, 2, "byte"), RangeError); // inside ≡ (3 bytes)
   assert.throws(() => toUtf16Col(line, 1.5, "utf16"), RangeError);
+  assert.throws(() => toUtf16Col(line, 4, "utf16"), RangeError); // inside the emoji surrogate pair (cols 3-4)
 });

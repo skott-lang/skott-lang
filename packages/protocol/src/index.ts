@@ -68,8 +68,9 @@ const encoder = new TextEncoder();
  * `col` counts units from the start of the line: UTF-8 bytes for `"byte"`,
  * Unicode code points for `"codepoint"`, UTF-16 code units for `"utf16"`.
  * The column may point one past the last unit (end of line). A column that
- * is not an integer, is < 1, lies past the end of the line in `unit`, or
- * (for `"byte"`) lands inside a multi-byte character throws a RangeError.
+ * is not an integer, is < 1, lies past the end of the line in `unit`, lands
+ * inside a multi-byte character (`"byte"`), or between the halves of a
+ * surrogate pair (`"utf16"`) throws a RangeError.
  */
 export function toUtf16Col(lineText: string, col: number, unit: ColumnUnit): number {
   if (!Number.isInteger(col) || col < 1) {
@@ -78,6 +79,12 @@ export function toUtf16Col(lineText: string, col: number, unit: ColumnUnit): num
   if (unit === "utf16") {
     if (col > lineText.length + 1) {
       throw new RangeError(`toUtf16Col: utf16 column ${col} past end of line (length ${lineText.length})`);
+    }
+    const idx = col - 1;
+    const prev = idx > 0 ? lineText.charCodeAt(idx - 1) : 0;
+    const here = idx < lineText.length ? lineText.charCodeAt(idx) : 0;
+    if (prev >= 0xd800 && prev <= 0xdbff && here >= 0xdc00 && here <= 0xdfff) {
+      throw new RangeError(`toUtf16Col: utf16 column ${col} lands inside a surrogate pair`);
     }
     return col;
   }
