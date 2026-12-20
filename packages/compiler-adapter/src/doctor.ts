@@ -140,7 +140,7 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     label: "systemd-run",
     ok: systemdRun !== null,
     detail: systemdRun !== null ? systemdRun : "systemd-run not present (resource limits fall back to timeout/ulimit)",
-    hint: "optional: present on systemd hosts; absence only loses cgroup limits",
+    hint: "install systemd (provides systemd-run) on systemd hosts — doctor requires it, so its absence fails this preflight (exit 3) even though limits fall back to timeout/ulimit", 
   });
 
   const prlimit = seams.which("prlimit");

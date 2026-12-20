@@ -101,11 +101,16 @@ export function parseArgv(argv: readonly string[]): ParsedArgs {
 
 /**
  * INTERIM-UNSAFE scope at the argv layer (the sandbox gate re-enforces
- * it): the flag unlocks only `check` and `build`. Returns a refusal
- * message (exit 4) or null when in scope.
+ * it): the flag unlocks only `check` and `build`, never `--remote`.
+ * Returns a refusal message (exit 4) or null when in scope. Dispatch
+ * must also consume `parsed.remote` (see cli index) — a parsed safety
+ * flag is never ignored.
  */
 export function unsafeScopeError(parsed: ParsedArgs): string | null {
   if (!parsed.unsafeNoSandbox) return null;
+  if (parsed.remote !== null) {
+    return "--unsafe-no-sandbox never covers a remote host (INTERIM-UNSAFE scope): --remote is refused";
+  }
   if (parsed.command === "check" || parsed.command === "build") return null;
   return `--unsafe-no-sandbox covers only check and build, never ${parsed.command} (INTERIM-UNSAFE scope)`;
 }

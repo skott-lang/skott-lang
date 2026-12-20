@@ -144,10 +144,17 @@ function collectImports(sourceText: string, file: string): ImportEdge[] {
       ts.isCallExpression(node) &&
       node.expression.kind === ts.SyntaxKind.ImportKeyword &&
       node.arguments.length === 1 &&
-      node.arguments[0] !== undefined &&
-      ts.isStringLiteral(node.arguments[0])
+      node.arguments[0] !== undefined
     ) {
-      edges.push({ specifier: node.arguments[0].text, typeOnly: false });
+      const arg = node.arguments[0];
+      if (ts.isStringLiteral(arg) || ts.isNoSubstitutionTemplateLiteral(arg)) {
+        edges.push({ specifier: arg.text, typeOnly: false });
+      } else {
+        // Non-literal dynamic import: the specifier cannot be checked
+        // statically, so it fails closed (a computed "node:child_process"
+        // must never be able to hide behind import(expr)).
+        edges.push({ specifier: "<non-literal dynamic import>", typeOnly: false });
+      }
     }
     ts.forEachChild(node, visit);
   };
@@ -163,6 +170,10 @@ export function checkFiles(entries: readonly SourceFileEntry[]): string[] {
     if (from === null) continue;
     for (const edge of collectImports(entry.source, entry.file)) {
       const spec = edge.specifier;
+      if (spec === "<non-literal dynamic import>") {
+        violations.push(`${entry.file}: non-literal dynamic import is forbidden (specifier cannot be checked)`);
+        continue;
+      }
       if (
         (spec === "node:child_process" || spec === "child_process") &&
         !childProcessAllowed(entry.file)

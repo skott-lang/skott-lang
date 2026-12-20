@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 /** `skott` CLI entry point: argv -> core services (actor "cli" defaulted by the parser only). */
 import { readFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { FIRST_BUILD_MESSAGE } from "@skott-lang/compiler-adapter";
 import type { SourceInput } from "@skott-lang/compiler-adapter";
@@ -34,6 +34,13 @@ const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
 function readSources(paths: string[], root: string): SourceInput[] {
   return paths.map((p) => {
     const abs = resolve(root, p);
+    // Current-project scope (AC5a): a source outside the project root
+    // (absolute path elsewhere, or `../` escape) is a usage error
+    // exit 2, never read — under --unsafe-no-sandbox or otherwise.
+    const rel = relative(root, abs);
+    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+      throw new UsageError(`source ${p} is outside the project root ${root}`);
+    }
     let content: string;
     try {
       content = readFileSync(abs, "utf8");
@@ -51,6 +58,36 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
   const root = seams.cwd ?? process.cwd();
   const env = seams.env ?? process.env;
   const gate = seams.gate ?? defaultGateSeams();
+  // A parsed --remote is consumed here, never ignored: remote mode is
+  // out of INTERIM-UNSAFE scope (and not implemented at M1), so any
+  // check/build naming a remote host is refused audited — exit 4 with
+  // the unsafe flag (AC5a/d), exit 3 without it — before any prompt
+  // or spawn, instead of silently running locally unsandboxed.
+  if (parsed.remote !== null) {
+    const spec = {
+      command: parsed.command,
+      argv: [env.SKOTT_BAZEL ?? "bazel", "build"],
+      projectRoot: root,
+      actor: parsed.actor,
+      ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
+      remote: true,
+    };
+    try {
+      authorize(spec, gate);
+    } catch (error) {
+      if (error instanceof SandboxRefusal) {
+        writeErr(error.message);
+        return error.exitCode;
+      }
+      console.error("[cli] remote refusal failed", error);
+      return parsed.unsafeNoSandbox ? 4 : 3;
+    }
+    // authorize() allowed it (only possible without the unsafe flag on
+    // a future sandbox host): remote dispatch does not exist at M1.
+    auditRefusalRecord(spec, gate);
+    writeErr(`--remote ${parsed.remote}: remote mode lands in a later epic; refusing a silent local run`);
+    return parsed.unsafeNoSandbox ? 4 : 3;
+  }
   const scope = unsafeScopeError(parsed);
   if (scope !== null) {
     try {
@@ -72,6 +109,18 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
       console.error("[cli] scope refusal failed", error);
       return 4;
     }
+    // authorize() unexpectedly allowed an out-of-scope command:
+    // refuse audited rather than proceeding.
+    auditRefusalRecord(
+      {
+        command: parsed.command,
+        argv: [env.SKOTT_BAZEL ?? "bazel", "build"],
+        projectRoot: root,
+        actor: parsed.actor,
+        unsafeNoSandbox: true,
+      },
+      gate,
+    );
     writeErr(scope);
     return 4;
   }
@@ -104,7 +153,18 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
     writeErr(error instanceof Error ? error.message : "invalid compiler pin");
     return 2;
   }
-  const sources = readSources(parsed.paths, root);
+  let sources: SourceInput[];
+  try {
+    sources = readSources(parsed.paths, root);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      writeErr(error.message);
+      return 2;
+    }
+    console.error("[cli.check] source read failed", error);
+    writeErr("cannot read sources; see stderr log");
+    return 2;
+  }
   try {
     const result = await coreCheck({
       actor: parsed.actor,
@@ -116,6 +176,7 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
         outputUserRoot,
         projectRoot: root,
         ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
+        ...(parsed.remote !== null ? { remote: true } : {}),
       },
       seams: gate,
     });
@@ -146,22 +207,36 @@ async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   const root = seams.cwd ?? process.cwd();
   const env = seams.env ?? process.env;
   const gate = seams.gate ?? defaultGateSeams();
+  // Every setup refusal below is audited (AC5d) with its AC5 exit code
+  // before anything runs: unsafe flag -> 4, no --yes / no TTY -> 3,
+  // typed decline -> 4.
+  const setupSpec = {
+    command: "setup",
+    argv: ["skott", "setup"],
+    projectRoot: root,
+    actor: parsed.actor,
+    ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
+  };
   if (parsed.unsafeNoSandbox) {
+    auditRefusalRecord(setupSpec, gate);
     writeErr("--unsafe-no-sandbox never covers compiler setup; setup is a separate ask-first action");
     return 4;
   }
   writeOut(FIRST_BUILD_MESSAGE);
   if (!parsed.yes) {
+    auditRefusalRecord(setupSpec, gate);
     writeErr("compiler setup refused: pass --yes after reading the first-build cost (setup also needs a TTY confirmation)");
     return 3;
   }
   const isTty = seams.stdinIsTTY ?? gate.stdinIsTTY;
-  if (!isTty || !gate.openDevTty()) {
+  if (!isTty || !gate.stdoutIsTTY || !gate.openDevTty()) {
+    auditRefusalRecord(setupSpec, gate);
     writeErr("compiler setup refused: no TTY confirmation available (fail closed)");
     return 3;
   }
   gate.writeStderr("compiler setup (network on, fetch/verify/build) — type \"yes\" to continue: ");
   if (gate.promptYes().trim() !== "yes") {
+    auditRefusalRecord(setupSpec, gate);
     writeErr("compiler setup declined");
     return 4;
   }
@@ -181,11 +256,18 @@ async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
         log: writeOut,
         ...(env.SKOTT_COMPILER_TREE !== undefined ? { treeDir: env.SKOTT_COMPILER_TREE } : {}),
       },
-      ttyConfirmed: true,
+      actor: parsed.actor,
+      projectRoot: root,
+      seams: gate,
     });
     writeOut(result.cacheHit ? `cache hit: ${result.cacheDir}` : `compiler ready: ${result.cacheDir}`);
     return 0;
   } catch (error) {
+    if (error instanceof SandboxRefusal) {
+      // coreSetup already audited this refusal before throwing.
+      writeErr(error.message);
+      return error.exitCode;
+    }
     console.error("[cli.setup] ensureCompiler failed", error);
     writeErr(error instanceof Error ? error.message : "compiler setup failed");
     return 3;
@@ -220,9 +302,30 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
       return runCheckOrBuild(parsed, seams);
     case "setup":
       return runSetup(parsed, seams);
-    default:
+    default: {
+      // Audited refusal at dispatch (AC5d): with the unsafe flag this
+      // is an out-of-scope command -> exit 4; without it the command
+      // simply does not exist at M1 -> exit 3. Either way audited,
+      // never a silent unaudited refusal.
+      const gate = seams.gate ?? defaultGateSeams();
+      auditRefusalRecord(
+        {
+          command: parsed.command,
+          argv: ["skott", parsed.command],
+          projectRoot: seams.cwd ?? process.cwd(),
+          actor: parsed.actor,
+          ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
+          ...(parsed.remote !== null ? { remote: true } : {}),
+        },
+        gate,
+      );
+      if (parsed.unsafeNoSandbox) {
+        writeErr(`--unsafe-no-sandbox covers only check and build, never ${parsed.command} (INTERIM-UNSAFE scope)`);
+        return 4;
+      }
       writeErr(`skott ${parsed.command} lands in a later epic; see USAGE`);
       return 3;
+    }
   }
 }
 

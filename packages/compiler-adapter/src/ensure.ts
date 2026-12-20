@@ -1,7 +1,6 @@
-import { copyFile, mkdir, readFile, writeFile } from "node:fs/promises";
-import { existsSync } from "node:fs";
+import { copyFile, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { CompilerPinSchema, type CompilerPin } from "@skott-lang/protocol";
 import { computeCanonicalManifestHash } from "./manifest.ts";
 
@@ -38,8 +37,14 @@ export interface EnsureOptions {
   /** The `--yes` confirmation for the first build. Never implies INTERIM-UNSAFE. */
   yes?: boolean;
   log?: (line: string) => void;
-  /** Seam: perform the real first build into `cacheDir` (setup phase). */
-  buildCompiler?: (cacheDir: string, pin: CompilerPin, treeDir: string | undefined) => Promise<void>;
+  /**
+   * Seam: perform the real first build into `cacheDir` (setup phase).
+   * May return the produced binary's path; when it returns void the
+   * conventional `join(cacheDir, "rattle")` must exist afterwards.
+   * Either way the binary is verified to exist before any cache
+   * marker is written — a marker never certifies a missing artifact.
+   */
+  buildCompiler?: (cacheDir: string, pin: CompilerPin, treeDir: string | undefined) => Promise<string | void>;
   /**
    * Borrow an already-built `rattle` binary from an existing built tree
    * (read-only copy) after `treeDir` passes the pin hash gate — the r38
@@ -62,12 +67,31 @@ function parsePin(input: unknown): CompilerPin {
   return parsed.data;
 }
 
+const REV_RE = /^[0-9a-f]{40}$/;
+const SHA256_RE = /^[0-9a-f]{64}$/;
+
 async function readMarker(cacheDir: string): Promise<CacheMarker | null> {
   try {
     const raw = await readFile(join(cacheDir, "marker.json"), "utf8");
     const marker = JSON.parse(raw) as CacheMarker;
-    if (typeof marker.rev === "string" && typeof marker.sha256 === "string") return marker;
+    if (REV_RE.test(marker.rev ?? "") && SHA256_RE.test(marker.sha256 ?? "")) return marker;
     return null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The one cache chokepoint: a marker counts only when the binary it
+ * certifies exists as a file inside this cache dir. Returns the
+ * verified binary path, or null (cache miss — never a hit).
+ */
+async function verifiedBinary(cacheDir: string, marker: CacheMarker): Promise<string | null> {
+  if (typeof marker.binary !== "string" || marker.binary.length === 0) return null;
+  const rel = relative(cacheDir, marker.binary);
+  if (rel.startsWith("..") || isAbsolute(rel)) return null;
+  try {
+    return (await stat(marker.binary)).isFile() ? marker.binary : null;
   } catch {
     return null;
   }
@@ -109,8 +133,14 @@ export async function ensureCompiler(pinInput: unknown, opts: EnsureOptions = {}
 
   const existing = await readMarker(cacheDir);
   if (existing !== null && existing.rev === pin.rev && existing.sha256 === pin.sha256) {
-    log(`cache hit: ${cacheDir}`);
-    return { cacheDir, cacheHit: true, pin, binary: existing.binary ?? null };
+    // A hit is re-verified on every use: schema + binary existence.
+    // A marker whose artifact is gone is a miss, not a ready compiler.
+    const binary = await verifiedBinary(cacheDir, existing);
+    if (binary !== null) {
+      log(`cache hit: ${cacheDir}`);
+      return { cacheDir, cacheHit: true, pin, binary };
+    }
+    log(`cache marker without a compiler binary in ${cacheDir}; treating as a miss`);
   }
 
   if (opts.yes !== true) {
@@ -124,32 +154,42 @@ export async function ensureCompiler(pinInput: unknown, opts: EnsureOptions = {}
   await mkdir(cacheDir, { recursive: true });
   let binary: string | null = null;
   if (opts.buildCompiler !== undefined) {
-    await opts.buildCompiler(cacheDir, pin, opts.treeDir);
+    const produced = await opts.buildCompiler(cacheDir, pin, opts.treeDir);
+    binary = typeof produced === "string" ? produced : join(cacheDir, "rattle");
   } else if (opts.treeDir !== undefined || opts.seedBinaryFrom !== undefined) {
     // Seed from an existing built tree, read-only: copy only the binary.
     const sourceBinary =
       opts.seedBinaryFrom ?? join(opts.treeDir ?? "", "rattle", "build", "rattle");
-    if (existsSync(sourceBinary)) {
-      binary = join(cacheDir, "rattle");
-      await copyFile(sourceBinary, binary);
-    }
+    binary = join(cacheDir, "rattle");
+    await copyFile(sourceBinary, binary).catch((error: unknown) => {
+      console.error(`[compiler-adapter.ensureCompiler] seed copy from ${sourceBinary} failed`, error);
+      binary = null;
+    });
   } else {
     throw new EnsureError(
       3,
       "no checked-out compiler tree supplied and no build seam configured; fetch/setup is a separate ask-first step",
     );
   }
+  // Fail closed: no verified artifact, no marker, no "ready".
+  if (binary === null || (await stat(binary).then((s) => s.isFile(), () => false)) !== true) {
+    throw new EnsureError(
+      3,
+      `no compiler binary produced in ${cacheDir}; refusing to mark the cache ready`,
+    );
+  }
   const marker: CacheMarker = {
     rev: pin.rev,
     sha256: pin.sha256,
     ...(opts.treeDir !== undefined ? { seededFrom: opts.treeDir } : {}),
-    ...(binary !== null ? { binary } : {}),
+    binary,
   };
   await writeFile(join(cacheDir, "marker.json"), `${JSON.stringify(marker, null, 2)}\n`, "utf8");
   const written = await readMarker(cacheDir);
-  if (written === null) {
-    throw new EnsureError(3, `compiler cache marker missing after build in ${cacheDir}`);
+  const verified = written !== null ? await verifiedBinary(cacheDir, written) : null;
+  if (written === null || verified === null) {
+    throw new EnsureError(3, `compiler cache marker/binary missing after build in ${cacheDir}`);
   }
   log(`compiler ready: ${cacheDir}`);
-  return { cacheDir, cacheHit: false, pin, binary: written.binary ?? binary };
+  return { cacheDir, cacheHit: false, pin, binary: verified };
 }

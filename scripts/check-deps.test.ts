@@ -91,6 +91,23 @@ test("failing fixture: a tree adding such an import makes check-deps exit non-ze
   assert.equal(good.status, 0, good.stderr);
 });
 
+test("non-literal dynamic import fails closed (round-2 regression)", () => {
+  const violations = checkFiles([
+    file("cli", 'const spec = "node:child_process"; const m = await import(spec);\n'),
+    file("compiler-adapter", 'const m = await import(`node:${"child_process"}`);\n'),
+  ]);
+  assert.equal(violations.length, 2, violations.join(" | "));
+  assert.match(violations[0] ?? "", /non-literal dynamic import/);
+});
+
+test("literal dynamic import of node:child_process in cli index is forbidden", () => {
+  const violations = checkFiles([
+    file("cli", 'const m = await import("node:child_process");\n'),
+  ]);
+  assert.equal(violations.length, 1);
+  assert.match(violations[0] ?? "", /child_process/);
+});
+
 test("node:child_process outside policy-sandbox/cli is forbidden", () => {
   const violations = checkFiles([
     file("compiler-adapter", 'import { spawn } from "node:child_process";\n'),

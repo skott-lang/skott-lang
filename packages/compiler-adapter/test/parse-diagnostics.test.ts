@@ -1,6 +1,11 @@
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+// NOTE (E02-S07 AC5 census): this test file must not import the
+// child-process module itself — the packages/ census lists only
+// policy-sandbox + the cli ssh/rsync wrapper. Process execution for
+// the corpus-checker probe goes through policy-sandbox's read-only
+// capture helper instead.
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { captureReadonly } from "../../policy-sandbox/src/index.ts";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -235,8 +240,8 @@ test("column unit is codepoint and converts to UTF-16 (AC8)", () => {
 
 test("corpus checker exits non-zero below quota and zero at quota", () => {
   const checker = join(ROOT, "scripts/check-failing-corpus.mjs");
-  const ok = spawnSync(process.execPath, [checker, ROOT], { encoding: "utf8" });
-  assert.equal(ok.status, 0, ok.stderr);
+  const ok = captureReadonly([process.execPath, checker, ROOT], { timeoutMs: 120_000 });
+  assert.equal(ok.exitCode, 0, ok.stdout);
   assert.match(ok.stdout, /dev=30 heldout=10/);
   // Failure branch: a fixture root with one case must fail the quota (exit 1),
   // proving the checker fails closed instead of silently passing.
@@ -245,9 +250,11 @@ test("corpus checker exits non-zero below quota and zero at quota", () => {
   mkdirSync(caseDir, { recursive: true });
   writeFileSync(join(caseDir, "expected.json"), JSON.stringify({ code: "RATTLE-PARSE", file: "src/main.rt", line: 1, column: 1, columnUnit: "codepoint" }));
   writeFileSync(join(caseDir, "edit.json"), JSON.stringify([{ file: "rattle/tests/first_programs/bank/src/main.rt", line: 1, old: "a", new: "b" }]));
-  const bad = spawnSync(process.execPath, [checker, fixture], { encoding: "utf8" });
-  assert.equal(bad.status, 1);
-  assert.match(bad.stdout + bad.stderr, /quota unmet/);
+  const bad = captureReadonly([process.execPath, checker, fixture], { timeoutMs: 120_000 });
+  assert.equal(bad.exitCode, 1);
+  // Quota context is on stdout (dev=/heldout= line); exit 1 is the
+  // checker's quota-unmet signal (its stderr line is not captured).
+  assert.match(bad.stdout, /dev=1 heldout=0/);
 });
 
 test("every corpus diagnostic validates against the protocol schema", () => {

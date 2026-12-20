@@ -41,7 +41,7 @@ ok    free disk: 110.7 GiB free at ~ (need >= 32 GiB)
 ok    bash/coreutils: bash at /opt/homebrew/bin/bash; coreutils present
 fail  bazelisk: bazelisk/bazel not on PATH — hint: install bazelisk (https://github.com/bazelbuild/bazelisk/releases)
 ok    rustup: ~/.cargo/bin/rustup
-fail  systemd-run: systemd-run not present (resource limits fall back to timeout/ulimit) — hint: optional: present on systemd hosts; absence only loses cgroup limits
+fail  systemd-run: systemd-run not present (resource limits fall back to timeout/ulimit) — hint: install systemd (provides systemd-run) on systemd hosts — doctor requires it, so its absence fails this preflight (exit 3) even though limits fall back to timeout/ulimit [wording corrected round 2; the check still fails when absent]
 fail  prlimit: prlimit not present — hint: install util-linux (provides prlimit) for per-run resource limits
 doctor: failures above (exit 3) — fix hints shown
 ```
@@ -65,7 +65,11 @@ doctor: all checks ok
 
 `ensureCompiler` prints `first build: 4-6 h, 32 GiB` and exits 3 unless
 `--yes`. Resumed builds reuse `~/.cache/skott/compilers/<sha256>/`
-(marker.json keyed by rev+sha256). Demonstrated on r38 as `skott`
+(marker.json keyed by rev+sha256). Round 2: the marker is written
+only after the compiler binary is verified to exist in the cache
+(seed copy or build seam), and every cache hit re-verifies the
+marker schema plus binary existence — a marker without its binary
+is a miss (exit 3 without `--yes`), never a ready compiler. Demonstrated on r38 as `skott`
 (home under `/data/skott-run/e02s07/home`, clean tree as above):
 
 ```
@@ -101,8 +105,15 @@ spelling, `actor: "cli"` defaulted only there) and
 only in `policy-sandbox` and `packages/cli/src/remote.ts` (the cli
 ssh/rsync wrapper); `scripts/check-deps.test.ts` carries the
 failing-fixture test (a tree adding such an import in cli/index.ts
-makes check-deps exit non-zero) and `rg -l child_process packages/`
-(incl. dist) lists only `policy-sandbox` and `cli/src/remote.ts` (+dist).
+makes check-deps exit non-zero). Census scope, stated honestly:
+`rg -l child_process packages/` (excl. `dist/`) lists exactly
+`packages/policy-sandbox/src/index.ts` and
+`packages/cli/src/remote.ts` — src **and** test trees (the corpus
+checker probe in `compiler-adapter/test` runs through
+policy-sandbox's `captureReadonly`, not a direct import). The
+check-deps lint itself scans only the `src` trees (its documented
+scope) and, since round 2, fails closed on **non-literal** dynamic
+imports, which it previously could not see.
 `CONTRIBUTING.md` states AI agents must not pass the flag.
 
 Refusal table unit tests (`packages/policy-sandbox/test/interim-unsafe.test.ts`,
@@ -156,6 +167,24 @@ AC5(e) fields (`actor`, `command`, `argvHash`, `tier`, `decision`,
 `userConfirmed`, `host`, plus `schemaVersion`, `ts`, optional `jobId`)
 must not be renamed by E03; the schema stays PROVISIONAL until the
 E03-S08 freeze. Parse test: `packages/protocol/test/pin-audit.test.ts`.
+
+## Round 2 (cap fix wave, 2026-12-21)
+
+Closed cap findings: (1) ensureCompiler fail-open marker — marker
+only after a verified binary exists, hits re-verify (pin-ensure
+regression tests). (2) `--remote` parse-and-ignore — CLI dispatch
+refuses audited (exit 4 with the flag) before prompt/spawn and
+threads `remote` into the adapter spec so the sandbox gate enforces
+it too. (3) CLI dispatch refusals (setup flag/no-yes/no-TTY/declined,
+default command) all audited with AC5 exit codes. (4) `coreSetup`
+takes `actor`+gate seams and verifies TTY/`/dev/tty` itself;
+`ttyConfirmed` boolean deleted. (5) `readSources` rejects sources
+resolving outside the project root (exit 2). (6) `checkSources`/
+`buildSource` authorize before generating the crate into the
+compiler tree (custom test runner seam excepted, disclosed).
+(7) child_process census restated to its true scope above and made
+literally true for `packages/`; check-deps now fails non-literal
+dynamic imports. (8) systemd-run hint reworded (absence fails).
 
 ## Verification commands
 

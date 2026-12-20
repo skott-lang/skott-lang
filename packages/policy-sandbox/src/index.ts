@@ -327,12 +327,23 @@ function runUnsandboxed(spec: RunSpec): Promise<{ exitCode: number; stdout: stri
   });
 }
 
+export interface RunSandboxedOptions {
+  /**
+   * Skip the authorize+audit step because the caller authorized this
+   * exact spec immediately before (same call stack, before any side
+   * effect it gates). One audit record per spawn is preserved: the
+   * record appended by that authorize() is the spawn's record.
+   * Never set without a preceding authorize() of the identical spec.
+   */
+  alreadyAuthorized?: boolean;
+}
+
 /**
  * The single call site for every compiler/Bazel spawn. At M1 its only
  * branch is `runUnsandboxed`, reachable only via INTERIM-UNSAFE.
  */
-export async function runSandboxed(spec: RunSpec, seams: GateSeams = defaultGateSeams()): Promise<RunResult> {
-  const audit = authorize(spec, seams);
+export async function runSandboxed(spec: RunSpec, seams: GateSeams = defaultGateSeams(), opts: RunSandboxedOptions = {}): Promise<RunResult> {
+  const audit = opts.alreadyAuthorized === true ? buildRecord(spec, "allow-unsafe", true, seams) : authorize(spec, seams);
   const ran = await runUnsandboxed(spec);
   return { ...ran, audit };
 }

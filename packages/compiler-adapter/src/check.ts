@@ -1,7 +1,9 @@
 import { mkdir, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { isAbsolute, join, relative, resolve } from "node:path";
 import type { Actor, Diagnostic } from "@skott-lang/protocol";
 import {
+  authorize,
+  defaultGateSeams,
   runSandboxed,
   type GateSeams,
   type RunResult,
@@ -63,6 +65,8 @@ export interface CheckOptions {
   projectRoot: string;
   actor: Actor;
   unsafeNoSandbox?: boolean;
+  /** Threaded to the sandbox gate: INTERIM-UNSAFE never covers remote. */
+  remote?: boolean;
   seams?: GateSeams;
   runner?: SandboxRunner;
   env?: Record<string, string>;
@@ -114,10 +118,15 @@ async function generateCrate(
   await writeFile(join(compilerTree, crateRel, files.sourceRelPath), source.content, "utf8");
   await writeFile(join(compilerTree, crateRel, "BUILD.bazel"), files.buildText, "utf8");
   for (const aux of source.aux ?? []) {
-    if (aux.path.startsWith("/") || aux.path.split("/").includes("..")) {
+    if (aux.path.startsWith("/") || aux.path.split("/").includes("..") || aux.path.split("\\").includes("..")) {
       throw new TypeError(`checkSources: aux path ${aux.path} must be crate-relative without ..`);
     }
-    const auxAbs = join(compilerTree, crateRel, aux.path);
+    const crateAbs = resolve(compilerTree, crateRel);
+    const auxAbs = resolve(crateAbs, aux.path);
+    const rel = relative(crateAbs, auxAbs);
+    if (rel.startsWith("..") || isAbsolute(rel)) {
+      throw new TypeError(`checkSources: aux path ${aux.path} escapes the generated crate`);
+    }
     await mkdir(join(auxAbs, ".."), { recursive: true });
     await writeFile(auxAbs, aux.content, "utf8");
   }
@@ -140,26 +149,45 @@ function columnOf(rev: string, ran: { exitCode: number; stdout: string; stderr: 
   };
 }
 
-/** Run the adapter's commander through the single sandbox call site. */
-async function bazelBuild(
-  opts: CheckOptions,
-  target: string,
-): Promise<{ exitCode: number; stdout: string; stderr: string }> {
-  const argv = [opts.bazelPath, `--output_user_root=${opts.outputUserRoot}`, "build", target];
-  const spec: RunSpec = {
+function specFor(opts: CheckOptions, target: string): RunSpec {
+  return {
     command: "check",
-    argv,
+    argv: [opts.bazelPath, `--output_user_root=${opts.outputUserRoot}`, "build", target],
     cwd: opts.compilerTree,
     projectRoot: opts.projectRoot,
     actor: opts.actor,
     ...(opts.unsafeNoSandbox !== undefined ? { unsafeNoSandbox: opts.unsafeNoSandbox } : {}),
+    ...(opts.remote !== undefined ? { remote: opts.remote } : {}),
     ...(opts.env !== undefined ? { env: opts.env } : {}),
   };
+}
+
+/**
+ * Authorize BEFORE generating the crate in the compiler tree: a
+ * refused check (non-cli actor, remote, no flag, declined) must not
+ * mutate the tree outside the project. No-op only when a custom
+ * runner seam replaces the sandbox (tests/scripts), which is itself
+ * the explicit, disclosed spawn seam.
+ */
+function preauthorize(opts: CheckOptions, target: string): void {
+  if (opts.runner !== undefined) return;
+  const spec = specFor(opts, target);
+  authorize(spec, opts.seams ?? defaultGateSeams());
+}
+
+/** Run the adapter's commander through the single sandbox call site. */
+async function bazelBuild(
+  opts: CheckOptions,
+  target: string,
+  alreadyAuthorized = false,
+): Promise<{ exitCode: number; stdout: string; stderr: string }> {
+  const spec = specFor(opts, target);
   const runner: SandboxRunner =
     opts.runner ??
     (async (s) => {
       const seams = opts.seams;
-      return seams !== undefined ? runSandboxed(s, seams) : runSandboxed(s);
+      const runOpts = alreadyAuthorized ? { alreadyAuthorized: true } : {};
+      return seams !== undefined ? runSandboxed(s, seams, runOpts) : runSandboxed(s, undefined, runOpts);
     });
   return runner(spec);
 }
@@ -182,14 +210,25 @@ export async function checkSources(
     if (typeof source.content !== "string") throw new TypeError(`checkSources: content for ${source.path} must be a string`);
     const crateName = sanitizedCrateName(source.path, taken);
     taken.add(crateName);
-    const crateRel = await generateCrate(opts.compilerTree, crateName, source, kind);
+    const crateRel = `tests/skott_e02s07/${crateName}`;
+    const firstTarget =
+      mode === "proved"
+        ? `//${crateRel}:${crateName}`
+        : `//${crateRel}:${crateName}_unproved`;
+    // Authorize before any write into the compiler tree; the first
+    // spawn below reuses that authorization (one audit per spawn).
+    preauthorize(opts, firstTarget);
+    await generateCrate(opts.compilerTree, crateName, source, kind);
     let unproved: ColumnResult | null = null;
     let proved: ColumnResult | null = null;
+    let firstSpawn = true;
     if (mode === "both" || mode === "unproved") {
-      unproved = columnOf(opts.rev, await bazelBuild(opts, `//${crateRel}:${crateName}_unproved`));
+      unproved = columnOf(opts.rev, await bazelBuild(opts, `//${crateRel}:${crateName}_unproved`, firstSpawn));
+      firstSpawn = false;
     }
     if (mode === "both" || mode === "proved") {
-      proved = columnOf(opts.rev, await bazelBuild(opts, `//${crateRel}:${crateName}`));
+      proved = columnOf(opts.rev, await bazelBuild(opts, `//${crateRel}:${crateName}`, firstSpawn));
+      firstSpawn = false;
     }
     const accepted =
       proved?.ok === true && (mode !== "both" || unproved?.ok === true);
@@ -202,9 +241,11 @@ export async function checkSources(
 export async function buildSource(source: SourceInput, opts: CheckOptions): Promise<BuildResult> {
   const kind = sourceKindOf(source.path);
   const crateName = sanitizedCrateName(source.path, new Set());
-  const crateRel = await generateCrate(opts.compilerTree, crateName, source, kind);
+  const crateRel = `tests/skott_e02s07/${crateName}`;
   const target = `//${crateRel}:${crateName}`;
-  const ran = await bazelBuild(opts, target);
+  preauthorize(opts, target);
+  await generateCrate(opts.compilerTree, crateName, source, kind);
+  const ran = await bazelBuild(opts, target, true);
   const col = columnOf(opts.rev, ran);
   return { ok: col.ok, exitCode: ran.exitCode, diagnostics: col.diagnostics, target };
 }

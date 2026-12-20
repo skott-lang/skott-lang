@@ -4,6 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import {
+  defaultGateSeams,
+  resetUnsafeConfirmationForTests,
+  type GateSeams,
+} from "../../policy-sandbox/src/index.ts";
+import {
   checkSources,
   compilerAdapterForRev,
   generateCrateFiles,
@@ -115,6 +120,42 @@ test("check: an .rs source is accepted only when the proved column passes (AC6)"
   const files = generateCrateFiles("demo", "rs", "body");
   assert.equal(files.sourceRelPath, "src/main.rs");
   await assert.rejects(checkSources([{ path: "main.txt", content: "" }], checkOpts(runner, tree)), /only \.rt and \.rs/);
+});
+
+test("check: a refused gate (actor mcp) authorizes BEFORE generating — compiler tree untouched (round-2 regression)", async () => {
+  resetUnsafeConfirmationForTests();
+  const tree = mkdtempSync(join(tmpdir(), "skott-check-refused-"));
+  const seams: GateSeams = {
+    ...defaultGateSeams(),
+    stdinIsTTY: true,
+    stdoutIsTTY: true,
+    openDevTty: () => true,
+    promptYes: () => "yes\n",
+    getEuid: () => 1001,
+    hostname: () => "testhost",
+    sandboxAvailable: () => false,
+    now: () => new Date().toISOString(),
+    writeStderr: () => {},
+  };
+  await assert.rejects(
+    checkSources([{ path: "main.rt", content: "x" }], {
+      rev: REV,
+      compilerTree: tree,
+      bazelPath: "/fake/bazel",
+      outputUserRoot: "/fake/bazel-root",
+      projectRoot: tree,
+      actor: "mcp",
+      unsafeNoSandbox: true,
+      seams,
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal((error as { exitCode?: number }).exitCode, 4);
+      return true;
+    },
+  );
+  assert.equal(existsSync(join(tree, "tests", "skott_e02s07")), false, "refused checks must not mutate the compiler tree");
+  assert.ok(existsSync(join(tree, ".skott", "audit.log")), "refusal audited");
 });
 
 function doctorSeams(over: Partial<DoctorSeams> = {}): DoctorSeams {

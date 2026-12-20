@@ -51,6 +51,10 @@ test("canonical manifest: byte-order lines, normalised modes, symlink as target,
 
 test("ensureCompiler: matching hash proceeds; second run reports cache hit (AC1 match, AC3)", async () => {
   const root = makeTree();
+  // An already-built tree: the seed binary the cache copies read-only.
+  // Written before hashing so the pin covers the tree as-is.
+  mkdirSync(join(root, "rattle", "build"), { recursive: true });
+  writeFileSync(join(root, "rattle", "build", "rattle"), "fake built compiler\n");
   const home = mkdtempSync(join(tmpdir(), "skott-home-"));
   const sha = await computeCanonicalManifestHash(root);
   const pin = { repo: "https://github.com/anthropics/rattle", rev: REV, sha256: sha };
@@ -130,8 +134,9 @@ test("ensureCompiler: --yes with a build seam builds once, then cache-hits (AC3 
     homeDir: home,
     yes: true,
     log: () => {},
-    buildCompiler: async () => {
+    buildCompiler: async (cacheDir: string) => {
       builds++;
+      writeFileSync(join(cacheDir, "rattle"), "fake built compiler\n");
     },
   };
   const first = await ensureCompiler(pin, opts);
@@ -139,4 +144,57 @@ test("ensureCompiler: --yes with a build seam builds once, then cache-hits (AC3 
   const second = await ensureCompiler(pin, { ...opts, yes: false });
   assert.equal(second.cacheHit, true);
   assert.equal(builds, 1);
+});
+
+test("ensureCompiler: --yes on a tree with no built binary writes NO marker and exits 3 (fail-open cache regression)", async () => {
+  const root = makeTree(); // clean checkout: no rattle/build/rattle
+  const home = mkdtempSync(join(tmpdir(), "skott-home-"));
+  const sha = await computeCanonicalManifestHash(root);
+  const pin = { repo: "https://github.com/anthropics/rattle", rev: REV, sha256: sha };
+  await assert.rejects(
+    ensureCompiler(pin, { treeDir: root, homeDir: home, yes: true, log: () => {} }),
+    (error: unknown) => {
+      assert.ok(error instanceof EnsureError);
+      assert.equal(error.exitCode, 3);
+      assert.match(error.message, /no compiler binary produced/);
+      return true;
+    },
+  );
+  const { existsSync } = await import("node:fs");
+  assert.equal(existsSync(join(home, ".cache", "skott", "compilers", sha, "marker.json")), false, "no marker may certify a missing binary");
+});
+
+test("ensureCompiler: a build seam that produces no binary writes NO marker and exits 3", async () => {
+  const home = mkdtempSync(join(tmpdir(), "skott-home-"));
+  const sha = "3".repeat(64);
+  const pin = { repo: "https://github.com/anthropics/rattle", rev: REV, sha256: sha };
+  await assert.rejects(
+    ensureCompiler(pin, { homeDir: home, yes: true, log: () => {}, buildCompiler: async () => {} }),
+    (error: unknown) => {
+      assert.ok(error instanceof EnsureError);
+      assert.equal(error.exitCode, 3);
+      return true;
+    },
+  );
+  const { existsSync } = await import("node:fs");
+  assert.equal(existsSync(join(home, ".cache", "skott", "compilers", sha, "marker.json")), false);
+});
+
+test("ensureCompiler: a marker whose binary vanished is a cache MISS, never a hit", async () => {
+  const home = mkdtempSync(join(tmpdir(), "skott-home-"));
+  const sha = "4".repeat(64);
+  const cacheDir = join(home, ".cache", "skott", "compilers", sha);
+  mkdirSync(cacheDir, { recursive: true });
+  writeFileSync(join(cacheDir, "marker.json"), `${JSON.stringify({ rev: REV, sha256: sha, binary: join(cacheDir, "rattle") })}\n`);
+  const pin = { repo: "https://github.com/anthropics/rattle", rev: REV, sha256: sha };
+  // No --yes: a true hit would return; a miss must demand confirmation exit 3.
+  await assert.rejects(
+    ensureCompiler(pin, { homeDir: home, log: () => {} }),
+    (error: unknown) => {
+      assert.ok(error instanceof EnsureError);
+      assert.equal(error.exitCode, 3);
+      assert.match(error.message, /first build/);
+      return true;
+    },
+  );
 });
