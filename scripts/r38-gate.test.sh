@@ -1,0 +1,48 @@
+#!/bin/bash
+# Regression tests for the fail-closed branches of scripts/r38-gate.sh and
+# scripts/fetch-originals.sh (E01-S05). No network or r38 access needed,
+# except the optional tamper leg when a populated originals cache exists.
+# Run: bash scripts/r38-gate.test.sh   (exit 0 = all pass)
+set -uo pipefail
+ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+fails=0
+check() { # name, expected_rc, actual_rc
+  if [ "$2" = "$3" ]; then echo "ok   $1"; else echo "FAIL $1 (want rc=$2 got $3)"; fails=$((fails+1)); fi
+}
+
+# 1. Fork-PR guard: CI + pull_request with no determinable head repo -> 2.
+CI=true GITHUB_EVENT_NAME=pull_request GITHUB_REPOSITORY=me/skott \
+  "$ROOT/scripts/r38-gate.sh" corpus-dev >/dev/null 2>&1
+check "fork-PR CI exits 2" 2 $?
+
+# 2. Usage error -> 2 (never touches the network).
+"$ROOT/scripts/r38-gate.sh" >/dev/null 2>&1
+check "no-arg usage exits 2" 2 $?
+
+# 3. fetch --verify-only on an empty cache -> nonzero (missing is a failure).
+TMP="$(mktemp -d)"
+SKOTT_ORIGINALS_CACHE="$TMP/cache" "$ROOT/scripts/fetch-originals.sh" --verify-only >/dev/null 2>&1
+rc=$?; [ "$rc" != 0 ]; check "verify-only empty cache exits nonzero" 0 $?
+
+# 4. Tamper leg (only when a populated cache can seed a local source tree):
+#    flip one byte -> both --verify-only and plain fetch exit nonzero and
+#    refuse to overwrite.
+REV="$(grep -E '^[[:space:]]*rev[[:space:]]*=' "$ROOT/skott.toml" | head -1 | sed -E 's/.*"([^"]+)".*/\1/')"
+SRC="$HOME/.cache/skott/originals/$REV"
+if [ -f "$SRC/rattle/tests/first_programs/bank/src/main.rt" ]; then
+  SKOTT_ORIGINALS_CACHE="$TMP/cache" SKOTT_ORIGINALS_SRC="$SRC" \
+    "$ROOT/scripts/fetch-originals.sh" >/dev/null 2>&1
+  check "fetch from local src populates cache" 0 $?
+  printf 'X' >> "$TMP/cache/rattle/tests/first_programs/bank/src/main.rt"
+  SKOTT_ORIGINALS_CACHE="$TMP/cache" "$ROOT/scripts/fetch-originals.sh" --verify-only >/dev/null 2>&1
+  rc=$?; [ "$rc" != 0 ]; check "tampered cache: verify-only exits nonzero" 0 $?
+  SKOTT_ORIGINALS_CACHE="$TMP/cache" SKOTT_ORIGINALS_SRC="$SRC" \
+    "$ROOT/scripts/fetch-originals.sh" >/dev/null 2>&1
+  rc=$?; [ "$rc" != 0 ]; check "tampered cache: fetch refuses overwrite" 0 $?
+else
+  echo "skip tamper leg (no populated cache at $SRC)"
+fi
+
+rm -rf "$TMP"
+[ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
+exit "$fails"
