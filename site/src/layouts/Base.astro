@@ -1,13 +1,29 @@
 ---
 import '../styles/global.css';
-import Nav from '../components/Nav.astro';
-import Footer from '../components/Footer.astro';
+import Stage from '../components/layout/Stage.astro';
+import SkipLink from '../components/ui/SkipLink.astro';
+import Nav from '../components/layout/Nav.astro';
+import MobileSheet from '../components/layout/MobileSheet.astro';
+import PageContainer from '../components/layout/PageContainer.astro';
+import Footer from '../components/layout/Footer.astro';
 
-interface Props { title: string; description?: string; pageStyle?: string }
-const { title, description = 'Skott — the AI layer for Rattle. Write less. Prove it.' } = Astro.props;
+interface Props {
+  title: string;
+  description?: string;
+  stage?: 'live' | 'calm';
+  current?: string;
+  containerClass?: string;
+}
+const {
+  title,
+  description = 'Skott — the AI layer for Rattle. Write less. Prove it.',
+  stage = 'calm',
+  current,
+  containerClass = '',
+} = Astro.props;
 ---
 <!doctype html>
-<html lang="en" data-theme="dark">
+<html lang="en">
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -17,11 +33,17 @@ const { title, description = 'Skott — the AI layer for Rattle. Write less. Pro
   <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
   <slot name="head" />
 </head>
-<body>
-  <a class="skip" href="#main">Skip to content</a>
-  <Nav />
-  <slot />
-  <div class="sr" aria-live="polite" id="live"></div>
-  <Footer />
+<body class="flex min-h-dvh flex-col bg-void-1 font-sans text-body text-ink-200 antialiased">
+  <Stage variant={stage} />
+  <SkipLink />
+  <Nav current={current} />
+  <MobileSheet current={current} />
+  <main id="main" class="relative z-docked flex flex-1 flex-col">
+    <PageContainer class={containerClass}>
+      <slot />
+      <div class="mb-8"><Footer /></div>
+    </PageContainer>
+  </main>
+  <div class="sr-only" aria-live="polite" id="live"></div>
 </body>
 </html>

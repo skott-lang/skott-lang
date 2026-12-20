@@ -2,7 +2,7 @@
 import { Eye, Shield, Pencil } from '@lucide/astro';
 import Disclosure from '../ui/Disclosure.astro';
 import CodeBlock from './CodeBlock.astro';
-/** MCP tools: table ≥641 (Name · What it does · Tier glyph+word · Schema disclosure), stacked cards ≤640. */
+/** MCP tools: table ≥1025 (Name · What it does · Tier glyph+word · Schema disclosure), stacked cards below lg. */
 interface Props { tools: { name: string; purpose: string; tier: 'Read-only' | 'Sandboxed run' | 'Project write'; schemaIn?: string; schemaOut?: string }[] }
 const { tools } = Astro.props;
 const tierIcon = { 'Read-only': Eye, 'Sandboxed run': Shield, 'Project write': Pencil } as const;
@@ -10,7 +10,7 @@ const tierCls = 'inline-flex items-center gap-1.5 whitespace-nowrap font-sans te
 ---
 <div>
   <p class="mb-3 font-sans text-caption text-ink-300">{tools.length} tools</p>
-  <div class="hidden overflow-hidden rounded-sm border border-line sm:block">
+  <div class="hidden overflow-hidden rounded-sm border border-line lg:block">
     <table class="w-full border-collapse font-sans text-small">
       <thead>
         <tr>
@@ -42,7 +42,7 @@ const tierCls = 'inline-flex items-center gap-1.5 whitespace-nowrap font-sans te
       </tbody>
     </table>
   </div>
-  <ul class="flex flex-col gap-2 sm:hidden">
+  <ul class="flex flex-col gap-2 lg:hidden">
     {tools.map((t) => {
       const Icon = tierIcon[t.tier];
       return (

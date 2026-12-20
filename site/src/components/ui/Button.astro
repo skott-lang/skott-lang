@@ -26,13 +26,13 @@ const classes = `${BTN} ${variantCls} ${stateClass} ${cls}`;
 ---
 {
   href ? (
-    <a href={href} class={classes}>
+    <a href={href} class={classes} data-btn>
       {icon === 'arrow-right' && <ArrowRight size={16} stroke-width={1.75} aria-hidden="true" />}
       {icon === 'copy' && <Copy size={16} stroke-width={1.75} aria-hidden="true" />}
       <slot />
     </a>
   ) : (
-    <button type={type} disabled={disabled || undefined} class={classes}>
+    <button type={type} disabled={disabled || undefined} class={classes} data-btn>
       {icon === 'arrow-right' && <ArrowRight size={16} stroke-width={1.75} aria-hidden="true" />}
       {icon === 'copy' && <Copy size={16} stroke-width={1.75} aria-hidden="true" />}
       <slot />

@@ -1,7 +1,7 @@
 ---
-/** Home chapter rail. static: gallery-only — forced visible (flex) inside a specimen. current: index of current chapter. hiddenState: data-hidden=true demo. */
+/** Home chapter rail. static: gallery-only — forced visible (flex) inside a specimen. current: index of current chapter. hiddenState: data-hidden=true demo. Items: labels or {label,href}; the live rail tracks sections + hides over the footer. */
 interface Props {
-  items?: string[];
+  items?: (string | { label: string; href: string })[];
   current?: number;
   static?: boolean;
   hiddenState?: boolean;
@@ -9,28 +9,64 @@ interface Props {
   focusIndex?: number;
 }
 const {
-  items = ['Intro', 'Syntax', 'MCP', 'Jeeves', 'Benchmark'],
+  items = ['Syntax', 'MCP', 'Jeeves', 'Benchmark', 'Proof', 'Install'],
   current = 1,
   static: isStatic = false,
   hiddenState = false,
   hoverIndex,
   focusIndex,
 } = Astro.props;
+const idByLabel: Record<string, string> = {
+  syntax: 'syntax', mcp: 'mcp', jeeves: 'jeeves-sec', benchmark: 'benchmark', proof: 'proof-field', install: 'install',
+};
+const norm = items.map((it) => typeof it === 'string'
+  ? { label: it, href: `#${idByLabel[it.toLowerCase()] ?? it.toLowerCase()}` }
+  : it);
 ---
 <nav
   aria-label="Chapters"
   data-hidden={hiddenState || undefined}
-  class={`glass-chip flex-col items-center gap-0.5 rounded-[29px] p-1.5 data-[hidden=true]:pointer-events-none data-[hidden=true]:opacity-0 ${isStatic ? 'inline-flex' : 'fixed right-2 top-1/2 z-sticky hidden -translate-y-1/2 lg:flex'}`}
+  data-chapter-rail={isStatic ? undefined : ''}
+  class={`glass-chip flex-col items-center gap-0.5 rounded-[29px] p-1.5 transition-opacity duration-200 data-[hidden=true]:pointer-events-none data-[hidden=true]:opacity-0 ${isStatic ? 'inline-flex' : 'fixed right-2 top-1/2 z-sticky hidden -translate-y-1/2 lg:flex'}`}
 >
-  {items.map((labelText, i) => (
+  {norm.map((item, i) => (
     <a
-      href={`#${labelText.toLowerCase()}`}
+      href={item.href}
       aria-current={i === current ? 'true' : undefined}
       class={`group relative grid size-11 place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-focus ${i === focusIndex ? 'outline-2 outline-focus' : ''}`}
     >
       <span class={`size-[7px] rounded-full bg-white/55 transition duration-200 group-hover:bg-focus group-aria-[current=true]:scale-150 group-aria-[current=true]:bg-focus ${i === hoverIndex ? 'bg-focus' : ''}`} aria-hidden="true" />
-      <span class={`glass-popover absolute right-[calc(100%+.625rem)] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-sm px-2.5 py-1 font-sans text-caption font-semibold uppercase tracking-[.12em] text-ink-100 transition-opacity duration-150 ${i === hoverIndex || i === focusIndex ? 'opacity-100' : 'opacity-0'} group-hover:opacity-100 group-focus-visible:opacity-100`}>{labelText}</span>
-      <span class="sr-only">{labelText}</span>
+      <span class={`glass-popover absolute right-[calc(100%+.625rem)] top-1/2 -translate-y-1/2 whitespace-nowrap rounded-sm px-2.5 py-1 font-sans text-caption font-semibold uppercase tracking-[.12em] text-ink-100 transition-opacity duration-150 ${i === hoverIndex || i === focusIndex ? 'opacity-100' : 'opacity-0'} group-hover:opacity-100 group-focus-visible:opacity-100`}>{item.label}</span>
+      <span class="sr-only">{item.label}</span>
     </a>
   ))}
 </nav>
+{
+  !isStatic && (
+    <script is:inline>
+      (() => {
+        const rail = document.querySelector('[data-chapter-rail]');
+        if (!rail) return;
+        const links = [...rail.querySelectorAll('a[href^="#"]')];
+        const setActive = (id) => links.forEach((a) => {
+          const on = a.getAttribute('href') === `#${id}`;
+          if (on) a.setAttribute('aria-current', 'true'); else a.removeAttribute('aria-current');
+        });
+        const io = new IntersectionObserver((es) => {
+          for (const e of es) if (e.isIntersecting) setActive(e.target.id);
+        }, { rootMargin: '-42% 0px -50% 0px' });
+        for (const a of links) {
+          const el = document.getElementById(a.getAttribute('href').slice(1));
+          if (el) io.observe(el);
+        }
+        const footer = document.querySelector('footer');
+        if (footer) {
+          const fio = new IntersectionObserver((es) => {
+            for (const e of es) rail.dataset.hidden = e.isIntersecting ? 'true' : '';
+          }, { threshold: 0.08 });
+          fio.observe(footer);
+        }
+      })();
+    </script>
+  )
+}

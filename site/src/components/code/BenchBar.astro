@@ -12,7 +12,7 @@ const fillCls = {
 <div class="grid grid-cols-1 gap-2 sm:grid-cols-[11rem_minmax(0,1fr)_9rem] sm:items-center sm:gap-4">
   <p class="font-sans text-small font-semibold text-ink-100">{label}{sub && <span class="block text-caption font-normal text-ink-300">{sub}</span>}</p>
   <div class="relative h-7 rounded-full border border-line bg-fill-ghost p-[3px]" aria-hidden="true">
-    <div class={`${fillCls[pattern]} h-full rounded-full border border-ink-200 transition-[width] duration-[600ms] ease-standard motion-reduce:transition-none`} style={`width:${Math.max(pct, pct > 0 ? 2 : 0)}%`}></div>
+    {pct > 0 && <div class={`${fillCls[pattern]} h-full rounded-full border border-ink-200 transition-[width] duration-[600ms] ease-standard motion-reduce:transition-none`} style={`width:${Math.max(pct, 2)}%`}></div>}
   </div>
-  <p class="whitespace-nowrap font-mono text-small tabular-nums text-ink-100">{value}</p>
+  <p class="whitespace-nowrap font-mono text-small tabular-nums text-ink-100">{value === '—' ? <span class="text-ink-300">—</span> : value}</p>
 </div>

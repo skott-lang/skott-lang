@@ -1,7 +1,12 @@
 ---
-import BaseLogo from '../Logo.astro';
-/** The single logo slot (size-7 in nav); delegates to components/Logo.astro so there is one mark definition. */
+/** The single logo slot (size-7 in nav): profile ant mark, currentColor. */
 interface Props { size?: number; maskId?: string }
 const { size = 28, maskId = 'ma-ui-logo' } = Astro.props;
 ---
-<span class="inline-flex text-ink-100"><BaseLogo size={size} maskId={maskId} /></span>
+<span class="inline-flex text-ink-100">
+  <svg width={size} height={size} viewBox="0 0 32 32" fill="none" color="currentColor" aria-hidden="true">
+    <mask id={maskId}><rect width="32" height="32" fill="#fff" /><circle cx="26.9" cy="14" r="1.05" fill="#000" /></mask>
+    <g mask={`url(#${maskId})`} fill="currentColor"><circle cx="8.5" cy="19" r="6" /><circle cx="17" cy="17.5" r="4.2" /><circle cx="25" cy="15" r="5" /></g>
+    <g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M14.8 21L13.6 27" /><path d="M17.5 21.5L17.8 27.5" /><path d="M20.5 20.5L22.5 26.5" /><path d="M23.5 10.3C23 8.5 23.8 6.8 25.5 6" /><path d="M26.5 10.8C26.5 7.5 27.8 5.5 30 5.5" /></g>
+  </svg>
+</span>

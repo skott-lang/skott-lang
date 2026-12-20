@@ -1,0 +1,33 @@
+---
+/** Docs sidebar nav (D-7: gallery recipe lifted into a component). variant=panel: glass panel for the sticky sidebar; variant=mobile: bare column for the DocsShell mobileMenu slot. */
+export interface DocsNavGroup { heading: string; links: { label: string; href: string; current?: boolean }[] }
+interface Props { groups: DocsNavGroup[]; variant?: 'panel' | 'mobile' }
+const { groups, variant = 'panel' } = Astro.props;
+const rowCls = (current?: boolean) =>
+  `flex min-h-11 items-center rounded-sm px-3 font-sans text-small text-ink-200 transition-colors duration-150 hover:bg-fill-ghost hover:text-ink-100 active:bg-fill-active aria-[current=page]:bg-fill-current aria-[current=page]:font-semibold aria-[current=page]:text-ink-100 focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus`;
+---
+{
+  variant === 'panel' ? (
+    <nav aria-label="Docs sections" class="glass-panel rounded-md p-2">
+      {groups.map((g) => (
+        <>
+          <p class="px-3 pb-1 pt-3 text-caption font-medium uppercase tracking-[.12em] text-ink-300">{g.heading}</p>
+          {g.links.map((l) => (
+            <a href={l.href} aria-current={l.current ? 'page' : undefined} class={rowCls(l.current)}>{l.label}</a>
+          ))}
+        </>
+      ))}
+    </nav>
+  ) : (
+    <nav aria-label="Docs sections mobile" class="flex flex-col">
+      {groups.map((g) => (
+        <>
+          <p class="px-3 pb-1 pt-3 text-caption font-medium uppercase tracking-[.12em] text-ink-300">{g.heading}</p>
+          {g.links.map((l) => (
+            <a href={l.href} aria-current={l.current ? 'page' : undefined} class={rowCls(l.current)}>{l.label}</a>
+          ))}
+        </>
+      ))}
+    </nav>
+  )
+}

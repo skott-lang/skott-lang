@@ -1,16 +1,10 @@
 ---
 import Button from '../ui/Button.astro';
-/** Mobile sheet (id=mobile-sheet). static: gallery-only relative positioning. open: forced open (gallery). current: current row label. */
+import { getNavItems, withBase } from '../../data';
+/** Mobile sheet (id=mobile-sheet). static: gallery-only relative positioning. open: forced open (gallery). current: nav key (or label, gallery). Links from the data seam (D-4). */
 interface Props { static?: boolean; open?: boolean; current?: string }
 const { static: isStatic = false, open = false, current } = Astro.props;
-const links = [
-  { label: 'Home', href: '/' },
-  { label: 'Docs', href: '/docs/' },
-  { label: 'Benchmark', href: '/benchmark/' },
-  { label: 'Jeeves & MCP', href: '/#mcp' },
-  { label: 'Blog', href: 'https://github.com/skott-lang/skott/releases' },
-  { label: 'GitHub', href: 'https://github.com/skott-lang/skott' },
-] as const;
+const links = getNavItems();
 ---
 <div
   id="mobile-sheet"
@@ -22,11 +16,12 @@ const links = [
     {links.map((l) => (
       <a
         href={l.href}
-        aria-current={current === l.label ? 'page' : undefined}
+        {...(l.external ? { target: '_blank', rel: 'noopener noreferrer' } : {})}
+        aria-current={current === l.key || current === l.label ? 'page' : undefined}
         class="flex h-11 items-center rounded-sm px-4 font-sans text-body font-semibold text-ink-100 transition-colors duration-150 hover:bg-fill-ghost active:bg-fill-active aria-[current=page]:bg-fill-current focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus"
       >{l.label}</a>
     ))}
-    <div class="mt-2"><Button variant="primary" href="/#install" class="w-full">Install</Button></div>
+    <div class="mt-2"><Button variant="primary" href={`${withBase('/')}#install`} class="w-full">Install</Button></div>
   </nav>
 </div>
 {

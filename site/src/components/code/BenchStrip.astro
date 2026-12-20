@@ -4,9 +4,11 @@ import StatusLabel from '../ui/StatusLabel.astro';
 interface Props {
   mode?: 'pending' | 'sample';
   caption?: string;
+  /** labelledby: id of a heading supplied via the `heading` slot (P1 chapter). */
+  labelledby?: string;
   class?: string;
 }
-const { mode = 'pending', caption, class: cls = '' } = Astro.props;
+const { mode = 'pending', caption, labelledby, class: cls = '' } = Astro.props;
 const arms = [
   { label: 'Skott syntax', fill: 'bg-arm-1', value: '41k (±6k)', pct: 33, spread: [28, 38] },
   { label: 'plain .rt', fill: 'bg-arm-2', value: '58k (±9k)', pct: 47, spread: [40, 54] },
@@ -17,10 +19,11 @@ const arms = [
 <section
   class={`glass-panel rounded-md p-5 sm:p-6 lg:p-8 ${cls}`}
   data-sample={mode === 'sample' ? 'layout-sample' : undefined}
-  aria-label={mode === 'sample' ? 'Benchmark layout sample, not a result' : 'Benchmark, first run pending'}
+  aria-label={labelledby ? undefined : mode === 'sample' ? 'Benchmark layout sample, not a result' : 'Benchmark, first run pending'}
+  aria-labelledby={labelledby}
 >
   <div class="flex flex-wrap items-center gap-3">
-    <h3 class="font-sans text-h4 font-semibold text-ink-100">Tokens to first verified build</h3>
+    <slot name="heading"><h3 class="font-sans text-h4 font-semibold text-ink-100">Tokens to first verified build</h3></slot>
     {mode === 'pending' ? <StatusLabel variant="pending" label="First run pending" /> : <span class="font-sans text-caption text-ink-300">{caption ?? 'Layout sample, not a result'}</span>}
   </div>
   <div class="mt-5 flex flex-col gap-4">
@@ -44,5 +47,6 @@ const arms = [
       </div>
     ))}
   </div>
+  <slot name="foot" />
   {mode === 'sample' && <p class="mt-4 font-sans text-caption text-ink-300">Layout sample, not a result. Bars are decorative; see the accessible table.</p>}
 </section>

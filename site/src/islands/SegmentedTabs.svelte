@@ -13,7 +13,16 @@
   function pick(i: number) {
     if (items[i]?.disabled) return;
     sel = i; focusIdx = i; onChange?.(i);
+    // F-5 event contract: notify the page + toggle this control's tabpanels.
+    window.dispatchEvent(new CustomEvent('seg-change', { detail: { label: label ?? '', index: i } }));
+    if (mode === 'tabs') syncPanels(i);
   }
+  function syncPanels(active: number) {
+    document.querySelectorAll<HTMLElement>(`[role="tabpanel"][data-seg="${label ?? ''}"]`).forEach((p, pi) => { p.hidden = pi !== active; });
+    // JS-off headings (stacked fallback) are redundant once tabs are live.
+    document.querySelectorAll<HTMLElement>('[data-seg-heading]').forEach((h) => { h.hidden = true; });
+  }
+  $effect(() => { if (mode === 'tabs') syncPanels(sel); });
   function onKey(e: KeyboardEvent, i: number) {
     if (mode !== 'tabs') return;
     let next: number | null = null;
@@ -36,7 +45,7 @@
 <div class="inline-flex h-13 w-full items-center gap-1 rounded-sm border border-line bg-fill-rest p-1 sm:w-auto" role={mode === 'tabs' ? 'tablist' : 'group'} aria-label={label}>
   {#each items as item, i (item.label)}
     {#if mode === 'tabs'}
-      <button type="button" id={`seg-${label ?? 'x'}-${i}`} role="tab" aria-selected={sel === i} tabindex={sel === i ? 0 : -1} disabled={item.disabled} data-selected={sel === i || undefined} class={`${itemCore} ${sel === i ? selCls : restCls}`} onclick={() => pick(i)} onkeydown={(e) => onKey(e, i)}>{item.label}</button>
+      <button type="button" id={`seg-${label ?? 'x'}-${i}`} role="tab" aria-selected={sel === i} aria-controls={`seg-panel-${label ?? 'x'}-${i}`} tabindex={sel === i ? 0 : -1} disabled={item.disabled} data-selected={sel === i || undefined} class={`${itemCore} ${sel === i ? selCls : restCls}`} onclick={() => pick(i)} onkeydown={(e) => onKey(e, i)}>{item.label}</button>
     {:else}
       <button type="button" aria-pressed={sel === i} disabled={item.disabled} data-selected={sel === i || undefined} class={`${itemCore} ${sel === i ? selCls : restCls}`} onclick={() => pick(i)}>{item.label}</button>
     {/if}

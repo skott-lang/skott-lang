@@ -1,17 +1,18 @@
 ---
 import StatusLabel from '../ui/StatusLabel.astro';
-/** Accessible data table in a labelled scroll frame. rows cells: {text} or {status: variant}. numericCol: index rendered right-aligned tabular. */
+/** Accessible data table in a labelled scroll frame. rows cells: {text} or {status: variant}. numericCol: index rendered right-aligned tabular. compact: min-w 24rem (fits narrower panels without sideways scroll at desktop). */
 interface Props {
   heads: string[];
   rows: { cells: ({ text: string } | { status: 'proved' | 'lowered' | 'stable' | 'pending' | 'experimental' | 'passthrough' | 'failed' | 'rejected' | 'capped' })[] }[];
   label: string;
   numericCol?: number;
+  compact?: boolean;
   class?: string;
 }
-const { heads, rows, label, numericCol, class: cls = '' } = Astro.props;
+const { heads, rows, label, numericCol, compact = false, class: cls = '' } = Astro.props;
 ---
 <div class={`overflow-x-auto rounded-sm border border-line focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${cls}`} tabindex="0" role="region" aria-label={label}>
-  <table class="w-full min-w-[32rem] border-collapse font-sans text-small">
+  <table class={`w-full ${compact ? 'min-w-[24rem]' : 'min-w-[32rem]'} border-collapse font-sans text-small`}>
     <thead>
       <tr>
         {heads.map((h, i) => (

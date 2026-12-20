@@ -10,9 +10,11 @@ interface Props {
   ticks?: Record<number, string>;
   failedLines?: number[];
   label?: string;
+  /** nested=true: flat surface inside an ArticleSurface (no glass blur/shadow). */
+  nested?: boolean;
   class?: string;
 }
-const { code, ticks = {}, failedLines = [], label = 'Skott example with proved contracts', class: cls = '' } = Astro.props;
+const { code, ticks = {}, failedLines = [], label = 'Skott example with proved contracts', nested = false, class: cls = '' } = Astro.props;
 const lines = code.trimEnd().split('\n');
 const highlighter = await createHighlighter({ themes: [synTheme], langs: ['plaintext'] });
 try { await highlighter.loadLanguage(skottGrammar as never); } catch { /* plaintext fallback */ }
@@ -23,7 +25,7 @@ const lineHtml = lines.map((line) => {
   return m ? m[1] : line;
 });
 ---
-<figure class={`glass-code overflow-hidden rounded-md ${cls}`}>
+<figure class={`${nested ? 'rounded-sm border border-line bg-code-nested shadow-none-edge' : 'glass-code rounded-md'} overflow-hidden ${cls}`}>
   <div class="flex h-13 items-center justify-between gap-3 border-b border-line pl-8 pr-3">
     <span class="min-w-0 truncate font-mono text-caption text-ink-300" title={label}>{label}</span>
     <CopyButton text={code.trim()} size="header" />
