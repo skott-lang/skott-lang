@@ -1,0 +1,7 @@
+error: expected `i64`, found `bool`
+  --> tests/skott_e03s09/rpn-type-plus/src/main.rt:30:35
+   |
+30 |             Token::Plus => left + true,
+   |                                   ^^^^
+
+found 1 error

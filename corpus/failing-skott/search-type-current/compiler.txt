@@ -1,0 +1,25 @@
+error: expected `bool`, found `&Option<Box<Node<T>, Global>>`
+  --> tests/skott_e03s09/search-type-current/src/main.rt:45:33
+   |
+45 |         let mut current: bool = &self.root;
+   |                                 ^^^^^^^^^^
+
+error: expected `bool`, found `Option<_>`
+  --> tests/skott_e03s09/search-type-current/src/main.rt:46:19
+   |
+46 |         while let Some(node) = current {
+   |                   ^^^^
+
+error: expected `bool`, found `&_`
+  --> tests/skott_e03s09/search-type-current/src/main.rt:48:35
+   |
+48 |                 Ordering::Less => &node.left,
+   |                                   ^^^^^^^^^^
+
+error: expected `bool`, found `&_`
+  --> tests/skott_e03s09/search-type-current/src/main.rt:49:38
+   |
+49 |                 Ordering::Greater => &node.right,
+   |                                      ^^^^^^^^^^^
+
+found 4 errors

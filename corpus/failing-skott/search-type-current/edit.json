@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/search_tree.skott",
+  "file": "search_tree.skott",
+  "edits": [
+    {
+      "line": 54,
+      "old": "let mut current = in this.Root;",
+      "new": "let mut current: bool = in this.Root;"
+    }
+  ]
+}

@@ -1,0 +1,53 @@
+error: `ready` has goals that its tactic doesn't prove
+ --> tests/skott_e03s09/c03-proof-ready/src/main.rt:2:1
+  |
+2 | pub fn ready(x: u32) -> bool
+  | ^
+      this-call : ThisCall
+      args : { x : ℕ; }
+      requires : ⟦1 ≤ x⟧ where x = args.x
+      ranges : { x : args.x < (2 ^ 32); }
+    goal returns, line 5 : ⟦result ≡ false⟧ where result = not (eqb args.x 0)
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.c03_proof_ready.contracts.ready-ensures-as-written {𝓁} record {} known.this-call known.args.x (std.Bool.not (native.Bool.eqb known.args.x 0))`
+      -- at `std.Bool.not (native.Bool.eqb known.args.x 0)` = `std.Bool.true`, `known.args.x` = `1`, `native.Bool.eqb known.args.x 0` = `std.Bool.false`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.c03_proof_ready.crate.needs use ready-returns-goal
+      pub ready-returns {𝓁} : ready-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      ready-returns known = grind_qf
+
+error: `main` has goals that its tactic doesn't prove
+ --> tests/skott_e03s09/c03-proof-ready/src/main.rt:8:1
+  |
+8 | fn main() -> u8
+  | ^
+      this-call : ThisCall
+      lock_limit : main-lock_limit ≤ this-call.lock_limit
+      ready : { result : Bool; ensures : { value : ⟦result ≡ false⟧ where result = ready.result; }; }
+      if-ready : { value : ℕ; branch :
+      | inl way
+        if-ready : { is : ready.result ≡ true; }
+        value-is : if-ready.value ≡ 7
+      | inr way
+        if-ready : { is : ready.result ≡ false; }
+        value-is : if-ready.value ≡ 0
+      }
+      ranges-if-ready : { value : if-ready.value < (2 ^ 8); }
+    goal returns, line 14 : ⟦result ≡ 7⟧ where result = if-ready.value
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.c03_proof_ready.contracts.main-ensures-as-written {𝓁} record {} known.this-call known.if-ready.value`, at `known.if-ready.value`
+      -- = `0`, `known.this-call.lock_limit` = `4294967296`, `known.ready.result` = `std.Bool.false`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.c03_proof_ready.crate.needs use main-returns-goal
+      pub main-returns {𝓁} : main-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      main-returns known = grind_qf
+
+found 2 errors

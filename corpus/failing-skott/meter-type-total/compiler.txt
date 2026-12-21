@@ -1,0 +1,7 @@
+error: `bool` doesn't implement `Sum<u32>`
+  --> tests/skott_e03s09/meter-type-total/src/main.rt:33:71
+   |
+33 |         let total: bool = self.items.iter().map(|item| item.amount()).sum();
+   |                                                                       ^^^
+
+found 1 error

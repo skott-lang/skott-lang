@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/grades.skott",
+  "file": "grades.skott",
+  "edits": [
+    {
+      "line": 55,
+      "old": "let best = student.Scores.Iter().Max().Unwrap();",
+      "new": "let best: bool = student.Scores.Iter().Max().Unwrap();"
+    }
+  ]
+}

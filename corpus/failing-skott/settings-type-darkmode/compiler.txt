@@ -1,0 +1,7 @@
+error: expected `bool`, found `&str`
+  --> tests/skott_e03s09/settings-type-darkmode/src/main.rt:45:49
+   |
+45 |             "dark_mode" => settings.dark_mode = value,
+   |                                                 ^^^^^
+
+found 1 error

@@ -1,0 +1,11 @@
+{
+  "source": "corpus/contracts/c05_specs_inc/main.skott",
+  "file": "main.skott",
+  "edits": [
+    {
+      "line": 3,
+      "old": "ensures result == specs.Inc(x);",
+      "new": "ensures result == specs.Inc(x) + 1;"
+    }
+  ]
+}

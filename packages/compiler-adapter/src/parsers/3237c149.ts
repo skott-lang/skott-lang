@@ -1,4 +1,7 @@
 import { SCHEMA_VERSION, toUtf16Col, type ColumnUnit, type Diagnostic } from "@skott-lang/protocol";
+import { hintForCode } from "./hints.ts";
+
+export { CLASS_HINTS, hintForCode, type ClassHintCode } from "./hints.ts";
 
 /**
  * Text diagnostic parser for anthropics/rattle rev 3237c149… (the pinned rev
@@ -46,7 +49,10 @@ interface Classified {
 
 /** Classify one error block's message per docs/diagnostic-classes.md. */
 function classify(message: string): Classified | null {
-  if (message.includes("has goals that proofs/ doesn't answer")) {
+  // Both proof-obligation phrasings: "has goals that proofs/ doesn't answer"
+  // (theorem step) and "has goals that its tactic doesn't prove" (proved
+  // builds where the tactic leaves goals). Same class, same phase.
+  if (message.includes("has goals that")) {
     return { code: CODE_PROOF_OBLIGATION, phase: "proof" };
   }
   if (
@@ -71,11 +77,22 @@ function classify(message: string): Classified | null {
   }
   if (
     message.includes("doesn't implement") ||
+    message.includes("does not implement") ||
     message.includes("has no method") ||
+    message.includes("no method") ||
+    message.includes("no field") ||
+    message.includes("visible field") ||
+    message.includes("doesn't have a method") ||
     message.includes("can't be indexed") ||
     message.includes("is not in scope") ||
     message.includes("nothing named") ||
-    message.includes("not in scope")
+    message.includes("not in scope") ||
+    message.includes("unresolved") ||
+    message.includes("cannot find") ||
+    /^this (function|call) takes \d+ arguments/.test(message) ||
+    message.includes("mismatched types") ||
+    message.includes("cannot assign twice to immutable") ||
+    message.includes("immutable variable")
   ) {
     return { code: CODE_TYPE_BORROW, phase: "type" };
   }
@@ -242,7 +259,11 @@ function blockToDiagnostic(
       snippet,
     };
   }
-  if (columnNote !== undefined) diag.hint = columnNote;
+  // Hints come only from the per-class table (hints.ts, E03-S09 AC3),
+  // plus the factual column note when conversion failed.
+  const classHint = hintForCode(code);
+  const hint = [columnNote, classHint].filter((h) => h !== undefined).join(" ");
+  if (hint !== "") diag.hint = hint;
   if (code === CODE_PROOF_OBLIGATION) {
     const goalText = extractGoal(block);
     if (goalText !== undefined) diag.goal = { text: goalText };

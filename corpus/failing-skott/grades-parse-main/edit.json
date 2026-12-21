@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/grades.skott",
+  "file": "grades.skott",
+  "edits": [
+    {
+      "line": 48,
+      "old": "fn main() {",
+      "new": "rt { fn broken_s09( ; }\nfn main() {"
+    }
+  ]
+}

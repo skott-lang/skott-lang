@@ -1,0 +1,43 @@
+error: `twice` has goals that its tactic doesn't prove
+ --> tests/skott_e03s09/c01-proof-twice/src/main.rt:2:1
+  |
+2 | pub fn twice(x: &u32) -> u32
+  | ^
+      this-call : ThisCall
+      args : { x : RefValue ℕ; }
+      requires : ⟦x.now < 128⟧ where x = args.x
+      ranges : { x : args.x.now < (2 ^ 32); }
+    goal returns, line 5 : ⟦result ≡ x.now + x.now + 1⟧ where x = args.x, result = args.x.now * 2
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.c01_proof_twice.contracts.twice-ensures-as-written {𝓁} record {} known.this-call known.args.x (Prim.Native.Nat.◌*◌ known.args.x.now 2)`
+      -- at `known.args.x.now` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.c01_proof_twice.crate.needs use twice-returns-goal
+      pub twice-returns {𝓁} : twice-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      twice-returns known = grind_qf
+
+error: `main` has goals that its tactic doesn't prove
+ --> tests/skott_e03s09/c01-proof-twice/src/main.rt:8:1
+  |
+8 | fn main() -> u8
+  | ^
+      this-call : ThisCall
+      lock_limit : main-lock_limit ≤ this-call.lock_limit
+      target : Target
+      target-width : address_space target ≡ 2 ^ usize_bits
+      twice : { result : ℕ; ensures : { value : ⟦result ≡ x.now + x.now + 1⟧ where x = { now = 3; }, result = twice.result; }; range : twice.result < (2 ^ 32); }
+    goal returns, line 10 : ⟦result ≡ 6⟧ where result = twice.result
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.c01_proof_twice.crate.needs use main-returns-goal
+      pub main-returns {𝓁} : main-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      main-returns known = grind_qf
+
+found 2 errors

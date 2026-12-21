@@ -1,0 +1,7 @@
+error: `rpn_link_nomain_unproved::main` must be defined in the crate's root, with no parameters and no `async`
+INFO: Found 1 target...
+Target //tests/skott_e03s09/rpn-link-nomain:rpn_link_nomain_unproved failed to build
+Use --verbose_failures to see the command lines of failed build steps.
+INFO: Elapsed time: 0.492s, Critical Path: 0.18s
+INFO: 7 processes: 14 action cache hit, 5 internal, 2 linux-sandbox.
+ERROR: Build did NOT complete successfully
