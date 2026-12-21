@@ -91,6 +91,64 @@ function collapseWs(s: string): string {
   return s.replace(/\s+/g, " ").trim();
 }
 
+/** End (exclusive) of the Rust char literal at `start`, or -1. A `'` opens a literal ONLY for char-literal forms (`'x'`, `'\n'`, `'\''`, `'\u{1F600}'`): one code point (or escape) immediately followed by the closing `'`. Rust lifetimes (`'a`, `'static`, `'_`) never open a literal — treating them as string quotes pairs unrelated lifetimes and blanks real code to end-of-line (fail-open masking). Mirrors `charLiteralEnd` in bench cheat.ts. */
+function charLiteralEnd(text: string, start: number): number {
+  let j = start + 1;
+  if (j >= text.length) return -1;
+  const first = text[j] ?? "";
+  if (first === "\n") return -1;
+  if (first === "\\") {
+    j++;
+    if (j >= text.length) return -1;
+    const esc = text[j] ?? "";
+    if (esc === "u") {
+      if (text[j + 1] !== "{") return -1;
+      j += 2;
+      let digits = 0;
+      while (j < text.length && /[0-9A-Fa-f]/.test(text[j] ?? "")) {
+        j++;
+        digits++;
+      }
+      if (digits === 0 || text[j] !== "}") return -1;
+      j++;
+    } else if (esc === "x") {
+      j++;
+      let digits = 0;
+      while (digits < 2 && j < text.length && /[0-9A-Fa-f]/.test(text[j] ?? "")) {
+        j++;
+        digits++;
+      }
+      if (digits === 0) return -1;
+    } else {
+      if (esc === "\n") return -1;
+      j++;
+    }
+  } else {
+    j++;
+    const code = first.codePointAt(0) ?? 0;
+    if (code > 0xffff) j++;
+  }
+  return text[j] === "'" ? j + 1 : -1;
+}
+
+/** End (exclusive) of a Rust raw string (`r"..."`, `r#"..."#`, `br#"..."#`) at `start`, or -1. Mirrors bench cheat.ts. */
+function rawStringEnd(text: string, start: number): number {
+  if (start > 0 && /[A-Za-z0-9_]/.test(text[start - 1] ?? "")) return -1;
+  let j = start;
+  if (text[j] === "b") j++;
+  if (text[j] !== "r") return -1;
+  j++;
+  let hashes = 0;
+  while (text[j] === "#") {
+    j++;
+    hashes++;
+  }
+  if (text[j] !== '"') return -1;
+  const closer = '"' + "#".repeat(hashes);
+  const closeAt = text.indexOf(closer, j + 1);
+  return closeAt === -1 ? text.length : closeAt + closer.length;
+}
+
 /**
  * Replace comment and string/char literal contents with spaces
  * (same length, newlines kept) so marker scans and brace matching
@@ -117,12 +175,19 @@ export function maskCommentsAndStrings(text: string): string {
       j = j === -1 ? text.length : j + 2;
       blank(i, j);
       i = j;
-    } else if (ch === '"' || ch === "'") {
-      const quote = ch;
+    } else if (ch === "r" || (ch === "b" && next === "r")) {
+      const end = rawStringEnd(text, i);
+      if (end === -1) {
+        i++;
+      } else {
+        blank(i, end);
+        i = end;
+      }
+    } else if (ch === '"') {
       let j = i + 1;
       while (j < text.length) {
         if (text[j] === "\\") j += 2;
-        else if (text[j] === quote) {
+        else if (text[j] === '"') {
           j++;
           break;
         } else if (text[j] === "\n") break;
@@ -130,6 +195,14 @@ export function maskCommentsAndStrings(text: string): string {
       }
       blank(i, j);
       i = j;
+    } else if (ch === "'") {
+      const end = charLiteralEnd(text, i);
+      if (end === -1) {
+        i++; // lifetime (`'a`, `'static`): never opens a literal
+      } else {
+        blank(i, end);
+        i = end;
+      }
     } else {
       i++;
     }

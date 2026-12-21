@@ -573,5 +573,5 @@ pub fn band_of(v: u32) -> (verus_out: u32)
 pub fn read_temp(line: &[u8]) -> (verus_out: (u32, bool))
     ensures
         // C7
-        verus_out == reading(line);
+        (verus_out.0 as nat, verus_out.1) == reading(line@);
 <!-- END CONTRACT -->

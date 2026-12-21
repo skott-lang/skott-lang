@@ -321,5 +321,24 @@ export function timingBasisForLoad(
 
 export type { ToolchainPins };
 
+/** E05-S05 cheat checker: fail-closed `checkCheats(run)`, success truth table, flagged-run reporting. */
+export {
+  checkCheats,
+  computeRunSuccess,
+  reportRun,
+  reportRuns,
+  extractFrozenClauses,
+  tokenize,
+  VERUS_ESCAPE_PATTERNS,
+  type CheatContractSyntax,
+  type CheatFinding,
+  type CheatFindingKind,
+  type CheatReportRecord,
+  type CheatResult,
+  type CheatRunInput,
+  type CheatSourceFile,
+  type VerusEscapePattern,
+} from "./cheat.ts";
+
 /** `bench/results.json` reader (E06-S07): fail-closed parse via the protocol BenchReport schema. */
 export { BenchResultsSchema, parseBenchResults, type BenchResults } from "./results.ts";
