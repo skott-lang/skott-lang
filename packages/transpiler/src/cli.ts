@@ -2,7 +2,7 @@
 // Writes the .rt file and, beside it, `<name>.rt.map.json` (SourceMap v1).
 // A transpile failure (incl. SKOTT-T900) throws before any file is written.
 // The only file in this package allowed to import Node APIs.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
@@ -38,7 +38,10 @@ export function stageRtImports(
   toDir: string,
   skipDestAbs?: string,
 ): void {
-  const resolved = resolveRtImports(refs, "");
+  const resolved = resolveRtImports(refs, "", {
+    rootAbs: resolve(fromDir),
+    realpathSync: (p) => realpathSync(p),
+  });
   const pending = resolved.map((r) => {
     let bytes: Buffer;
     try {

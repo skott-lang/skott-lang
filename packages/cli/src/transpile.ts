@@ -1,4 +1,4 @@
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { SourceInput } from "@skott-lang/compiler-adapter";
 import {
@@ -134,8 +134,14 @@ function stageRtImportFiles(
   sourcePath: string,
   root: string,
 ): { content: string; outAbs: string; cratePath: string }[] {
-  const resolved = resolveRtImports(refs, posixDirnameRel(sourcePath));
   const rootAbs = resolve(root);
+  // Realpath confinement lives in the shared resolver: a symlinked
+  // dir inside the project pointing outside must not stage the
+  // outside file (logical `..` confinement alone is defeatable).
+  const resolved = resolveRtImports(refs, posixDirnameRel(sourcePath), {
+    rootAbs,
+    realpathSync: (p) => realpathSync(p),
+  });
   const sourceDirRel = posixDirnameRel(sourcePath);
   return resolved.map((r, i) => {
     const abs = resolve(rootAbs, r.projectRelPath);

@@ -98,16 +98,35 @@ function splitPathSegments(p: string): string[] {
 }
 
 /**
+ * Optional on-disk confinement for {@link resolveRtImports}. When
+ * `rootAbs` is given, every resolved import's real path must stay
+ * under the root's real path — a symlinked directory inside the
+ * project cannot smuggle an outside `.rt` past the logical `..`
+ * check. `realpathSync` is injected by the (Node-aware) drivers so
+ * this module stays I/O-free; a file whose realpath cannot be
+ * resolved is left to the caller's read, which reports it as
+ * `"missing"` exactly as before.
+ */
+export interface ResolveRtImportsOnDiskOptions {
+  rootAbs: string;
+  realpathSync: (path: string) => string;
+}
+
+/**
  * Resolve each import against the importing file's project-relative
  * directory (`""` for the project root), normalizing `.`/`..`
- * segments. Pure string logic — no I/O. An absolute import path or
- * one escaping the root throws {@link RtImportError} at the `using`
- * line; callers check existence/readability and rethrow as
- * `RtImportError` (`"missing"`) so every failure carries the line.
+ * segments. An absolute import path or one escaping the root
+ * throws {@link RtImportError} at the `using` line; callers check
+ * existence/readability and rethrow as `RtImportError` (`"missing"`)
+ * so every failure carries the line. With `onDisk`, a resolved
+ * import whose real path leaves the real root throws `"escape"`
+ * (SKOTT-T901 in the drivers) — logical confinement alone is not
+ * enough once symlinks are on disk.
  */
 export function resolveRtImports(
   refs: readonly RtImportRef[],
   sourceDirRel: string,
+  onDisk?: ResolveRtImportsOnDiskOptions,
 ): ResolvedRtImport[] {
   const dirSegs = splitPathSegments(sourceDirRel);
   const resolved = refs.map((ref) => {
@@ -152,6 +171,38 @@ export function resolveRtImports(
       );
     }
     stems.set(stem, ref);
+  }
+  if (onDisk !== undefined) {
+    const rootTrimmed = onDisk.rootAbs.replace(/[/\\]+$/, "");
+    let realRoot: string;
+    try {
+      realRoot = onDisk.realpathSync(onDisk.rootAbs);
+    } catch {
+      // Root itself unresolvable: no import can be read either;
+      // the caller's read reports each one as missing.
+      return resolved;
+    }
+    const realRootTrimmed = realRoot.replace(/[/\\]+$/, "");
+    for (const r of resolved) {
+      let realPath: string;
+      try {
+        realPath = onDisk.realpathSync(`${rootTrimmed}/${r.projectRelPath}`);
+      } catch {
+        continue; // missing/unreadable: caller reports it as missing
+      }
+      const inside =
+        realPath === realRootTrimmed ||
+        realPath.startsWith(`${realRootTrimmed}/`) ||
+        realPath.startsWith(`${realRootTrimmed}\\`);
+      if (!inside) {
+        throw new RtImportError(
+          "escape",
+          r.path,
+          r.line,
+          `rt import ${JSON.stringify(r.path)} escapes the project root`,
+        );
+      }
+    }
   }
   return resolved;
 }

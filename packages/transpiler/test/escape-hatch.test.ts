@@ -9,7 +9,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRODUCTIONS, ParseError, parseSource } from "../src/parser.ts";
@@ -293,6 +300,28 @@ test("rt-import resolver: refs carry using lines; resolution normalizes .. withi
       ),
     (err: unknown) => err instanceof RtImportError && err.kind === "duplicate" && err.line === 2,
   );
+});
+
+test("rt-import symlink: a symlinked dir escaping the root is refused (SKOTT-T901 path, nothing staged)", (t) => {
+  const dir = mkdtempSync(join(tmpdir(), "skott-link-escape-"));
+  const outside = mkdtempSync(join(tmpdir(), "skott-link-outside-"));
+  writeFileSync(join(outside, "evil.rt"), "pub fn evil() -> i64 { 13 }\n");
+  try {
+    symlinkSync(outside, join(dir, "link"), "dir");
+  } catch {
+    t.skip("symlink creation not permitted on this platform");
+    return;
+  }
+  const outDir = join(dir, "out");
+  assert.throws(
+    () =>
+      transpileToFiles('using "link/evil.rt";\nfn main(): i64 { 42 }', join(dir, "main.skott"), {
+        rtImportsToDir: outDir,
+      }),
+    (err: unknown) => err instanceof RtImportError && err.kind === "escape" && err.line === 1,
+    "realpath outside the root must throw escape at the using line",
+  );
+  assert.equal(existsSync(join(outDir, "evil.rt")), false, "outside file never staged");
 });
 
 test("AC3: file-scoped namespace wraps the rest of the file in `mod x { ... }`", () => {
