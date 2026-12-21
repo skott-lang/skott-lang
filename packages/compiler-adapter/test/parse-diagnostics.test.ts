@@ -103,9 +103,13 @@ test("dev corpus: >=90% classified with right .rt file and line (AC2)", () => {
   );
 });
 
-test("held-out corpus: rate reported separately, never merged (AC9)", () => {
+test("held-out corpus: rate reported separately, never merged (AC9, E03-S09 AC2 bar)", () => {
   const held = report("failing-heldout", "held-out");
   assert.ok(held.total >= 10, `held-out corpus has ${held.total} cases, want >=10`);
+  assert.ok(
+    held.n / held.total >= 0.8,
+    `held-out rate ${held.n}/${held.total} below the E03-S09 80% overfit-guard bar`,
+  );
 });
 
 test("proof-failure goals extracted and counted (AC5)", () => {
@@ -113,7 +117,7 @@ test("proof-failure goals extracted and counted (AC5)", () => {
   const held = report("failing-heldout", "held-out");
   const goalN = dev.goalN + held.goalN;
   const goalTotal = dev.goalTotal + held.goalTotal;
-  console.log(`goal extracted: ${goalN}/${goalTotal}`);
+  console.log(`goal extracted ${goalN}/${goalTotal}`);
   assert.ok(goalTotal >= 5, `want >=5 proof cases, got ${goalTotal}`);
   assert.equal(goalN, goalTotal, "every proof-failure case should yield goal.text");
 });

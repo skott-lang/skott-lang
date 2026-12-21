@@ -1,0 +1,11 @@
+{
+  "source": "corpus/contracts/c02_volume_up/main.skott",
+  "file": "main.skott",
+  "edits": [
+    {
+      "line": 11,
+      "old": "ensures result == 42;",
+      "new": "ensures result == 43;"
+    }
+  ]
+}

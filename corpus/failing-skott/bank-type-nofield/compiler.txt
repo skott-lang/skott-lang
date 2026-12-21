@@ -1,0 +1,7 @@
+error: `&mut Bank` has no visible field `nope_accounts`
+  --> tests/skott_e03s09/bank-type-nofield/src/main.rt:34:23
+   |
+34 |         let id = self.nope_accounts.len() as u32 + 1;
+   |                       ^^^^^^^^^^^^^
+
+found 1 error

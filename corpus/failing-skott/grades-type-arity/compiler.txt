@@ -1,0 +1,7 @@
+error: this call takes 0 arguments, but has 1
+  --> tests/skott_e03s09/grades-type-arity/src/main.rt:47:20
+   |
+47 |         let best = student.scores.iter(1).max().unwrap();
+   |                    ^^^^^^^^^^^^^^^^^^^^^^
+
+found 1 error

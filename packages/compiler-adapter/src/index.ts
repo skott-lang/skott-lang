@@ -57,6 +57,8 @@ export {
   CODE_PROOF_OBLIGATION,
   CODE_BUILD_LINK,
   CODE_UNCLASSIFIED,
+  CLASS_HINTS,
+  hintForCode,
   parseRattle3237c149,
 } from "./parsers/3237c149.ts";
 

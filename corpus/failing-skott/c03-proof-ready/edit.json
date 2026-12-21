@@ -1,0 +1,11 @@
+{
+  "source": "corpus/contracts/c03_bool_true/main.skott",
+  "file": "main.skott",
+  "edits": [
+    {
+      "line": 3,
+      "old": "ensures result == true;",
+      "new": "ensures result == false;"
+    }
+  ]
+}

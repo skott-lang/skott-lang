@@ -1,0 +1,13 @@
+error: `bool` doesn't implement `Sum<f64>`
+  --> tests/skott_e03s09/shapes-type-total/src/main.rt:64:55
+   |
+64 |     let total: bool = shapes.iter().map(|s| s.area()).sum();
+   |                                                       ^^^
+
+error: expected `f64`, found `bool`
+  --> tests/skott_e03s09/shapes-type-total/src/main.rt:67:81
+   |
+67 |         println!("The {} covers {:.1}% of it", largest.name(), largest.area() / total * 100.0);
+   |                                                                                 ^^^^^
+
+found 2 errors

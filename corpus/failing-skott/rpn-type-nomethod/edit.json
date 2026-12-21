@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/rpn.skott",
+  "file": "rpn.skott",
+  "edits": [
+    {
+      "line": 32,
+      "old": "stack.Push(n);",
+      "new": "stack.PushMissing(n);"
+    }
+  ]
+}

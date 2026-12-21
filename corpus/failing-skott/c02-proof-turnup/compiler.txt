@@ -1,0 +1,24 @@
+error: `main` has goals that its tactic doesn't prove
+  --> tests/skott_e03s09/c02-proof-turnup/src/main.rt:10:1
+   |
+10 | fn main() -> u8
+   | ^
+      this-call : ThisCall
+      lock_limit : main-lock_limit ≤ this-call.lock_limit
+      borrow-turn_up : { new : ℕ; }
+      turn_up : { result : ℕ; ensures : ⟦value : result ≡ vol.old + step; vol.new ≡ result⟧ where vol = { old = 30; new = borrow-turn_up.new; }, step = 12, result = turn_up.result; range : turn_up.result < (2 ^ 32); }
+      ranges-returned-vol : { vol : borrow-turn_up.new < (2 ^ 32); }
+    goal returns, line 13 : ⟦result ≡ 43⟧ where result = turn_up.result
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.c02_proof_turnup.contracts.main-ensures-as-written {𝓁} record {} known.this-call known.turn_up.result`
+      -- at `known.turn_up.result` = `42`, `known.borrow-turn_up.new` = `42`, `known.this-call.lock_limit` = `4294967296`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.c02_proof_turnup.crate.needs use main-returns-goal
+      pub main-returns {𝓁} : main-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      main-returns known = grind_qf
+
+found 1 error

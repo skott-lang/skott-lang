@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/meter_ring_buffer.skott",
+  "file": "meter_ring_buffer.skott",
+  "edits": [
+    {
+      "line": 44,
+      "old": "let total: u32 = this.Items.Iter().Map((item) => item.Amount()).Sum();",
+      "new": "let total: bool = this.Items.Iter().Map((item) => item.Amount()).Sum();"
+    }
+  ]
+}

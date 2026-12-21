@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/settings_parser.skott",
+  "file": "settings_parser.skott",
+  "edits": [
+    {
+      "line": 54,
+      "old": "settings.DarkMode = value == \"yes\" || value == \"true\"",
+      "new": "settings.DarkMode = value"
+    }
+  ]
+}

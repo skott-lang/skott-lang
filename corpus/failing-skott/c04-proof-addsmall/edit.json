@@ -1,0 +1,11 @@
+{
+  "source": "corpus/contracts/c04_and_times/main.skott",
+  "file": "main.skott",
+  "edits": [
+    {
+      "line": 3,
+      "old": "ensures result == x + y;",
+      "new": "ensures result == x + y + 1;"
+    }
+  ]
+}

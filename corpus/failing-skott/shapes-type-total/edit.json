@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/shapes.skott",
+  "file": "shapes.skott",
+  "edits": [
+    {
+      "line": 81,
+      "old": "let total: f64 = shapes.Iter().Map((s) => s.Area()).Sum();",
+      "new": "let total: bool = shapes.Iter().Map((s) => s.Area()).Sum();"
+    }
+  ]
+}

@@ -1,0 +1,7 @@
+error: expected `bool`, found `&u32`
+  --> tests/skott_e03s09/grades-type-best/src/main.rt:47:26
+   |
+47 |         let best: bool = student.scores.iter().max().unwrap();
+   |                          ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+
+found 1 error
