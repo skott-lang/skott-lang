@@ -2,6 +2,7 @@
 // (.rt line -> .skott line) the brief asks for.
 import type { Expr, FileAst, FnDecl, Item, Param, Pattern, Stmt, TypeNode } from "./ast.ts";
 import { joinRaw } from "./parser.ts";
+import { lex } from "./lexer.ts";
 
 export function snake(name: string): string {
   let out = "";
@@ -43,9 +44,175 @@ const STD_ENUMS: Record<string, string[]> = {
   Ordering: ["Less", "Greater", "Equal"],
 };
 
+/** Split a raw generics list on top-level commas (respecting <>()[]). */
+function splitTopLevel(s: string): string[] {
+  const out: string[] = [];
+  let depth = 0;
+  let cur = "";
+  for (const ch of s) {
+    if (ch === "<" || ch === "(" || ch === "[") depth++;
+    else if (ch === ">" || ch === ")" || ch === "]") depth--;
+    if (ch === "," && depth === 0) {
+      out.push(cur.trim());
+      cur = "";
+    } else cur += ch;
+  }
+  if (cur.trim() !== "") out.push(cur.trim());
+  return out;
+}
+
+/** Generic AST walk over plain node objects/arrays. */
+function walkNode(node: unknown, visit: (o: Record<string, unknown>) => void): void {
+  if (Array.isArray(node)) {
+    for (const x of node) walkNode(x, visit);
+    return;
+  }
+  if (node !== null && typeof node === "object") {
+    const o = node as Record<string, unknown>;
+    visit(o);
+    for (const v of Object.values(o)) walkNode(v, visit);
+  }
+}
+
+function rootedAtThis(e: Expr): boolean {
+  let cur: Expr = e;
+  while (cur.k === "field" || cur.k === "index") cur = cur.obj;
+  return cur.k === "ident" && cur.name === "this";
+}
+
+const ASSIGN_OPS_EMIT = new Set(["=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>="]);
+
+type AstNode = Record<string, unknown>;
+
+/** If `node` is a `*`-chain over an identifier, return [name, depth]. */
+function derefChainBase(node: AstNode): { name: string; depth: number } | null {
+  let depth = 0;
+  let cur: unknown = node;
+  while (
+    cur !== null &&
+    typeof cur === "object" &&
+    (cur as AstNode).k === "unary" &&
+    (cur as AstNode).op === "*"
+  ) {
+    depth++;
+    cur = (cur as AstNode).expr;
+  }
+  if (depth === 0) return null;
+  if (cur !== null && typeof cur === "object" && (cur as AstNode).k === "ident") {
+    return { name: (cur as AstNode).name as string, depth };
+  }
+  return null;
+}
+
+/**
+ * Max deref depth per closure parameter in a body. A nested closure that
+ * rebinds a name shadows it; other names keep counting through nesting.
+ * A parameter dereferenced only as a `match` scrutinee strips in the body
+ * but keeps a plain pattern (match ergonomics dereferences it there) —
+ * those names land in `stripOnly`.
+ */
+function closureDerefDepths(
+  body: Expr | Stmt[],
+  params: readonly string[],
+): { pattern: Map<string, number>; stripOnly: Set<string> } {
+  const depths = new Map<string, number>();
+  const stripOnly = new Set<string>();
+  const active = new Set(params);
+  const walk = (node: unknown, act: Set<string>): void => {
+    if (Array.isArray(node)) {
+      for (const x of node) walk(x, act);
+      return;
+    }
+    if (node === null || typeof node !== "object") return;
+    const o = node as AstNode;
+    if (o.k === "closure") {
+      const inner = new Set(act);
+      for (const p of o.params as { name: string }[]) inner.delete(p.name);
+      walk(o.body, inner);
+      return;
+    }
+    if (o.k === "match") {
+      let scrut: unknown = o.scrut;
+      while (scrut !== null && typeof scrut === "object" && (scrut as AstNode).k === "paren")
+        scrut = (scrut as AstNode).expr;
+      const chain =
+        scrut !== null && typeof scrut === "object" ? derefChainBase(scrut as AstNode) : null;
+      if (chain && act.has(chain.name)) stripOnly.add(chain.name);
+      else walk(o.scrut, act);
+      walk(o.arms, act);
+      return;
+    }
+    const chain = derefChainBase(o);
+    if (chain && act.has(chain.name)) {
+      depths.set(chain.name, Math.max(depths.get(chain.name) ?? 0, chain.depth));
+      return;
+    }
+    for (const v of Object.values(o)) walk(v, act);
+  };
+  walk(body, active);
+  return { pattern: depths, stripOnly };
+}
+
+/** Strip `*` chains over the given parameters (they hoist to the pattern). */
+function stripParamDerefs<T>(node: T, act: Set<string>): T {
+  const tx = (n: unknown, a: Set<string>): unknown => {
+    if (Array.isArray(n)) return n.map((x) => tx(x, a));
+    if (n === null || typeof n !== "object") return n;
+    const o = n as AstNode;
+    const chain = derefChainBase(o);
+    if (chain && a.has(chain.name)) {
+      let cur: unknown = o;
+      while ((cur as AstNode).k === "unary" && (cur as AstNode).op === "*")
+        cur = (cur as AstNode).expr;
+      return tx(cur, a);
+    }
+    if (o.k === "closure") {
+      const inner = new Set(a);
+      for (const p of o.params as { name: string }[]) inner.delete(p.name);
+      const out: AstNode = {};
+      for (const [k, v] of Object.entries(o)) out[k] = k === "body" ? tx(v, inner) : tx(v, a);
+      return out;
+    }
+    const out: AstNode = {};
+    for (const [k, v] of Object.entries(o)) out[k] = tx(v, a);
+    return out;
+  };
+  return tx(node, act) as T;
+}
+
+/** Does the body assign through `this`, or call a method on a `this` field? */
+function bodyMutatesThis(body: Stmt[]): boolean {
+  let found = false;
+  walkNode(body, (o) => {
+    if (found) return;
+    if (o.k === "binary" && ASSIGN_OPS_EMIT.has(o.op as string)) {
+      const left = o.left as Expr | undefined;
+      if (left && rootedAtThis(left)) found = true;
+    }
+    if (o.k === "methodCall") {
+      const obj = o.obj as Expr | undefined;
+      if (obj && (obj.k === "field" || obj.k === "index") && rootedAtThis(obj)) found = true;
+    }
+  });
+  return found;
+}
+
 class Emitter {
   enumVariants = new Map<string, Set<string>>();
   typeNames = new Set<string>();
+  /** Numeric consts inlined at array-length uses (declaration dropped). */
+  inlinedConsts = new Map<string, string>();
+  droppedConsts = new Set<unknown>();
+  /** Enclosing impl's self type name (for struct-update elision). */
+  selfType: string | null = null;
+  /** Synthesised type aliases: structural type key -> alias name. */
+  typeAliases = new Map<string, string>();
+  /** Alias declarations to insert before a top-level item. */
+  aliasInserts = new Map<unknown, { text: string; src: number }[]>();
+  /** Iterator-factory fns renamed at emit time: original name -> lowering. */
+  factoryRenames = new Map<string, { to: string; retText: string }>();
+  /** Closures destructured by their enclosing let: node -> binding. */
+  closureBindings = new Map<unknown, { index: number; arity: number; name: string }>();
 
   collect(items: Item[]): void {
     for (const it of items) {
@@ -68,7 +235,253 @@ class Emitter {
 
   emitFile(ast: FileAst): Chunk[] {
     this.collect(ast.items);
-    return this.items(ast.items, 0);
+    this.computeInlinedConsts(ast.items);
+    this.computeFactoryRenames(ast.items);
+    this.computeTypeAliases(ast.items);
+    this.computeClosureBindings(ast.items);
+    const out: Chunk[] = [];
+    for (const it of ast.items) {
+      out.push(...(this.aliasInserts.get(it) ?? []));
+      out.push(...this.item(it, 0));
+    }
+    return out;
+  }
+
+  /** Structural key for a type (length consts already inlined). */
+  typeKeyOf(t: TypeNode): string {
+    switch (t.k) {
+      case "named":
+        return `n:${t.path.join("::")}<${t.args.map((a) => this.typeKeyOf(a)).join(",")}>`;
+      case "borrow":
+        return `b:${t.mut ? "mut " : ""}${t.lifetime ?? ""}:${this.typeKeyOf(t.inner)}`;
+      case "tuple":
+        return `t:(${t.elems.map((e) => this.typeKeyOf(e)).join(",")})`;
+      case "array": {
+        const len = t.len !== null ? (this.inlinedConsts.get(t.len) ?? t.len) : "";
+        return `a:[${this.typeKeyOf(t.inner)};${len}]`;
+      }
+      case "dyn":
+        return `d:${this.typeKeyOf(t.inner)}`;
+      case "lifetime":
+        return `l:${t.v}`;
+      case "num":
+        return `z:${t.v}`;
+    }
+  }
+
+  /**
+   * Iterator factory lowering: a free fn named `<Type><Suffix>` returning
+   * `<Type>` (built by a struct literal), where `<Type>` implements
+   * `Iterator`, emits as `fn <type>() -> impl Iterator<Item = ...>` and its
+   * call sites follow the rename (E02-S03 AC5, sequences `CollatzChain`).
+   */
+  computeFactoryRenames(items: Item[]): void {
+    const itemTypes = new Map<string, TypeNode>();
+    const scanImpls = (list: Item[]): void => {
+      for (const it of list) {
+        if (it.k === "impl" && it.traitPath?.k === "named" && it.head.k === "named") {
+          const trait = it.traitPath.path[it.traitPath.path.length - 1];
+          const selfName = it.head.path[it.head.path.length - 1];
+          if (trait === "Iterator" && selfName) {
+            const assoc = it.items.find((x) => x.k === "assocType" && x.name === "Item");
+            if (assoc?.k === "assocType") itemTypes.set(selfName, assoc.ty);
+          }
+        }
+        if (it.k === "mod" && it.items) scanImpls(it.items);
+        else if (it.k === "impl" || it.k === "trait") scanImpls(it.items);
+      }
+    };
+    scanImpls(items);
+    if (itemTypes.size === 0) return;
+    for (const it of items) {
+      if (it.k !== "fn") continue;
+      const ret = it.ret;
+      if (!ret || ret.k !== "named" || ret.path.length !== 1) continue;
+      const typeName = ret.path[0]!;
+      const itemTy = itemTypes.get(typeName);
+      if (!itemTy) continue;
+      if (!it.name.startsWith(typeName) || it.name.length <= typeName.length) continue;
+      const body = it.body ?? [];
+      const last = body[body.length - 1];
+      const builds =
+        last?.k === "expr" && last.expr.k === "structLit" && last.expr.path[0] === typeName;
+      if (!builds) continue;
+      this.factoryRenames.set(it.name, {
+        to: snake(typeName),
+        retText: `impl Iterator<Item = ${this.typeStr(itemTy)}>`,
+      });
+    }
+  }
+
+  /**
+   * Tuple-closure destructure: a single-parameter closure whose whole body
+   * is `param.<n>`, let-bound through a tuple pattern, emits as
+   * `|&(_, name, ...)| name` with the pattern's binding at index n
+   * (E02-S03 AC5, sequences `MaxByKey((pair) => pair.1)`).
+   */
+  computeClosureBindings(items: Item[]): void {
+    walkNode(items, (o) => {
+      if (o.k !== "let" || !o.value) return;
+      const pattern = o.pattern as Pattern | undefined;
+      if (!pattern || pattern.k !== "tuple") return;
+      const elems = pattern.elems;
+      walkNode(o.value, (v) => {
+        if (v.k !== "closure") return;
+        const params = v.params as { name: string }[];
+        if (params.length !== 1) return;
+        const body = v.body as Expr | Stmt[];
+        if (Array.isArray(body) || body.k !== "field") return;
+        const obj = body.obj as Expr;
+        if (obj.k !== "ident" || obj.name !== params[0]!.name) return;
+        if (!/^[0-9]+$/.test(body.name as string)) return;
+        const index = Number(body.name);
+        const elem = elems[index];
+        if (!elem || elem.k !== "ident") return;
+        this.closureBindings.set(v, { index, arity: elems.length, name: elem.name });
+      });
+    });
+  }
+
+  /**
+   * Repeated-type alias synthesis: a complex type used as the whole type of
+   * >=3 parameters/lets, always under the same binding name, factors into
+   * `type <Name> = <type>;` before the first such item (E02-S03 AC5, maze
+   * `Vec<Vec<char>>` bound as `grid` -> `type Grid`). Types also used as
+   * fields, returns, or const types are never factored.
+   */
+  computeTypeAliases(items: Item[]): void {
+    interface Occ {
+      key: string;
+      name: string;
+      top: Item;
+      ty: TypeNode;
+      line: number;
+    }
+    const occs: Occ[] = [];
+    const banned = new Set<string>();
+    const banType = (t: TypeNode): void => {
+      banned.add(this.typeKeyOf(t));
+      walkNode(t, (o) => {
+        const kinds = new Set(["named", "borrow", "tuple", "array", "dyn", "lifetime", "num"]);
+        if (
+          typeof o.k === "string" &&
+          kinds.has(o.k) &&
+          ("path" in o || "inner" in o || "elems" in o || "v" in o)
+        ) {
+          banned.add(this.typeKeyOf(o as unknown as TypeNode));
+        }
+      });
+    };
+    const scanLets = (body: Stmt[], top: Item): void => {
+      walkNode(body, (o) => {
+        if (o.k === "let" && (o.pattern as Pattern | undefined)?.k === "ident" && o.ty) {
+          const rawTy = o.ty as TypeNode;
+          const ty = rawTy.k === "borrow" ? rawTy.inner : rawTy;
+          occs.push({
+            key: this.typeKeyOf(ty),
+            name: (o.pattern as { name: string }).name,
+            top,
+            ty,
+            line: o.line as number,
+          });
+        }
+      });
+    };
+    const scan = (list: Item[], top: Item | null): void => {
+      for (const it of list) {
+        const curTop = top ?? it;
+        if (it.k === "fn") {
+          for (const p of it.params) {
+            if (p.isReceiver || !p.ty) continue;
+            const effTy = p.ty.k === "borrow" ? p.ty.inner : p.ty;
+            occs.push({
+              key: this.typeKeyOf(effTy),
+              name: p.name,
+              top: curTop,
+              ty: effTy,
+              line: p.line,
+            });
+          }
+          if (it.ret) banType(it.ret);
+          if (it.body) scanLets(it.body, curTop);
+        } else if (it.k === "record") {
+          for (const f of it.fields ?? []) banType(f.ty);
+          for (const f of it.tupleFields ?? []) banType(f);
+        } else if (it.k === "enum") {
+          for (const v of it.variants) {
+            for (const f of v.fields) banType(f);
+            for (const f of v.structFields) banType(f.ty);
+          }
+        } else if (it.k === "const") {
+          if (it.ty) banType(it.ty);
+        } else if (it.k === "mod" && it.items) scan(it.items, curTop);
+        else if (it.k === "impl" || it.k === "trait") scan(it.items, curTop);
+      }
+    };
+    scan(items, null);
+    const byKey = new Map<string, Occ[]>();
+    for (const o of occs) {
+      const arr = byKey.get(o.key) ?? [];
+      arr.push(o);
+      byKey.set(o.key, arr);
+    }
+    for (const [key, arr] of byKey) {
+      if (arr.length < 3 || banned.has(key)) continue;
+      const first = arr[0]!;
+      if (first.ty.k !== "named" || first.ty.args.length === 0) continue;
+      if (!arr.every((o) => o.name === first.name)) continue;
+      if (first.name.length < 2 || !/^[a-z]/.test(first.name)) continue;
+      const aliasName = first.name
+        .split("_")
+        .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
+        .join("");
+      const tyText = this.typeStr(first.ty);
+      this.typeAliases.set(key, aliasName);
+      const inserts = this.aliasInserts.get(first.top) ?? [];
+      inserts.push({ text: `type ${aliasName} = ${tyText};`, src: first.line });
+      this.aliasInserts.set(first.top, inserts);
+    }
+  }
+
+  /**
+   * A numeric const used ONLY as an array-type length inlines its literal
+   * at those lengths and its declaration is dropped (E02-S03 AC5, maze).
+   * A const used anywhere else (expressions, repeat lengths) stays named.
+   */
+  computeInlinedConsts(items: Item[]): void {
+    const consts: Extract<Item, { k: "const" }>[] = [];
+    const gather = (list: Item[]): void => {
+      for (const it of list) {
+        if (it.k === "const") consts.push(it);
+        else if (it.k === "mod" && it.items) gather(it.items);
+        else if (it.k === "impl" || it.k === "trait") gather(it.items);
+      }
+    };
+    gather(items);
+    for (const c of consts) {
+      if (c.value.k !== "lit" || c.value.tokKind !== "num") continue;
+      let lenUses = 0;
+      let otherUses = 0;
+      walkNode(items, (o) => {
+        if (o.k === "array" && typeof o.len === "string") {
+          if (o.len === c.name) lenUses++;
+        } else if (o.k === "ident" && o.name === c.name) {
+          otherUses++;
+        } else if (
+          o.k === "path" &&
+          Array.isArray(o.segs) &&
+          (o.segs as string[]).includes(c.name)
+        ) {
+          otherUses++;
+        } else if (o.k === "macro" && Array.isArray(o.tokens)) {
+          for (const t of o.tokens as { v: string }[]) if (t.v === c.name) otherUses++;
+        }
+      });
+      if (lenUses > 0 && otherUses === 0) {
+        this.inlinedConsts.set(c.name, c.value.v);
+        this.droppedConsts.add(c);
+      }
+    }
   }
 
   ind(n: number): string {
@@ -125,6 +538,11 @@ class Emitter {
           });
           return out;
         }
+        if (it.fields !== null && it.fields.length === 0) {
+          // Unit struct: `record Asleep {}` emits `struct Asleep;`.
+          out.push({ text: `${pad}${pub}struct ${it.name}${gen};`, src: it.line });
+          return out;
+        }
         out.push({ text: `${pad}${pub}struct ${it.name}${gen} {`, src: it.line });
         for (const f of it.fields ?? []) {
           out.push({ text: `${pad}    ${fieldName(f.name)}: ${this.typeStr(f.ty)},`, src: f.line });
@@ -161,20 +579,58 @@ class Emitter {
         out.push({ text: pad + "}", src: it.line });
         return out;
       }
+      case "alias": {
+        const out = this.attrs(it.attrs, ind, it.line);
+        const pub = it.isPub ? "pub " : "";
+        const gen = it.generics ? `<${it.generics}>` : "";
+        out.push({
+          text: `${pad}${pub}type ${it.name}${gen} = ${this.typeStr(it.ty)};`,
+          src: it.line,
+        });
+        return out;
+      }
       case "impl": {
         const out: Chunk[] = [];
-        const gen = it.generics ? `<${it.generics}>` : "";
         const head = it.traitPath
           ? `${this.typeStr(it.traitPath)} for ${this.typeStr(it.head)}`
           : this.typeStr(it.head);
-        out.push({ text: `${pad}impl${gen} ${head} {`, src: it.line });
+        // Inline impl bounds lower to a where clause: impl<T: B> X<T> emits
+        // `impl<T> X<T> where T: B,`. A written where clause passes through.
+        let gen = it.generics ? `<${it.generics}>` : "";
+        let whereText = it.whereClause ? ` where ${it.whereClause}` : "";
+        if (!it.whereClause && it.generics) {
+          const params = splitTopLevel(it.generics);
+          const names: string[] = [];
+          const bounds: string[] = [];
+          for (const p of params) {
+            const colon = p.indexOf(":");
+            if (colon >= 0) {
+              names.push(p.slice(0, colon).trim());
+              bounds.push(p.trim());
+            } else names.push(p);
+          }
+          // Canonical form: bounds stay inline unless one carries an
+          // associated-type binding (`Mul<Output = T>`), which lowers to a
+          // where clause. Short plain bounds (impl<T: Ord>) stay inline.
+          const complex = bounds.some((b) => b.includes("<") && b.includes("="));
+          if (bounds.length > 0 && complex) {
+            gen = names.length ? `<${names.join(", ")}>` : "";
+            whereText = ` where ${bounds.join(", ")},`;
+          }
+        }
+        out.push({ text: `${pad}impl${gen} ${head}${whereText} {`, src: it.line });
+        const prevSelf = this.selfType;
+        const headSegs = it.head.k === "named" ? it.head.path : [];
+        this.selfType = headSegs[headSegs.length - 1] ?? null;
         out.push(...this.items(it.items, ind + 1));
+        this.selfType = prevSelf;
         out.push({ text: pad + "}", src: it.line });
         return out;
       }
       case "assocType":
         return [{ text: `${pad}type ${it.name} = ${this.typeStr(it.ty)};`, src: it.line }];
       case "const": {
+        if (this.droppedConsts.has(it)) return [];
         const out = this.attrs(it.attrs, ind, it.line);
         const pub = it.isPub ? "pub " : "";
         const ty = it.ty ? `: ${this.typeStr(it.ty)}` : "";
@@ -194,6 +650,8 @@ class Emitter {
     const life = fn.receiverLifetime ? fn.receiverLifetime + " " : "";
     if (fn.receiver === "shared") return `&${life}self`;
     if (fn.receiver === "mut") return `&${life}mut self`;
+    // Owned self: `mut self` when the body mutates through `this`.
+    if (fn.body !== null && bodyMutatesThis(fn.body)) return "mut self";
     return "self";
   }
 
@@ -212,9 +670,11 @@ class Emitter {
     const recv = this.receiverStr(fn);
     if (recv) params.push(recv);
     for (const p of fn.params) params.push(this.paramStr(p));
-    const ret = fn.ret ? ` -> ${this.typeStr(fn.ret)}` : "";
+    const factory = this.factoryRenames.get(fn.name);
+    const ret = factory ? ` -> ${factory.retText}` : fn.ret ? ` -> ${this.typeStr(fn.ret)}` : "";
+    const whereText = fn.whereClause ? ` where ${fn.whereClause}` : "";
     out.push({
-      text: `${pad}${pub}fn ${snake(fn.name)}${gen}(${params.join(", ")})${ret}`,
+      text: `${pad}${pub}fn ${factory ? factory.to : snake(fn.name)}${gen}(${params.join(", ")})${ret}${whereText}`,
       src: fn.line,
     });
     for (const c of fn.contracts) {
@@ -236,7 +696,60 @@ class Emitter {
 
   stmts(list: Stmt[], ind: number): Chunk[] {
     const out: Chunk[] = [];
-    for (const s of list) out.push(...this.stmt(s, ind));
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i]!;
+      // Single-use let feeding a println! argument inlines into the macro:
+      // `let line: String = row.Iter().Collect<String>(); println!("{}", line);`
+      // emits the value inline. Closure-bearing values and self-references
+      // keep their let (the Display-impl shape).
+      const next = list[i + 1];
+      if (
+        s.k === "let" &&
+        s.ty !== null &&
+        s.pattern.k === "ident" &&
+        s.value !== null &&
+        s.elseBody === null &&
+        next?.k === "expr" &&
+        next.expr.k === "macro" &&
+        next.expr.name === "println"
+      ) {
+        const varName = s.pattern.name;
+        let mentions = 0;
+        let hasClosure = false;
+        walkNode(s.value, (o) => {
+          if (o.k === "ident" && o.name === varName) mentions++;
+          if (o.k === "closure") hasClosure = true;
+        });
+        const macro = next.expr;
+        // Only the sole-argument shape inlines: println!("{}", x).
+        const soleArg =
+          macro.tokens.length === 3 &&
+          macro.tokens[0]!.t === "str" &&
+          macro.tokens[1]!.v === "," &&
+          macro.tokens[2]!.t === "id" &&
+          macro.tokens[2]!.v === varName;
+        if (mentions === 0 && !hasClosure && soleArg) {
+          try {
+            const valueToks = lex(this.exprStr(s.value, ind)).filter((t) => t.t !== "eof");
+            const newToks = macro.tokens.flatMap((t) =>
+              t.t === "id" && t.v === varName ? valueToks : [t],
+            );
+            out.push({
+              text:
+                this.ind(ind) +
+                this.macroStr({ ...macro, tokens: newToks }) +
+                (next.semi ? ";" : ""),
+              src: next.line,
+            });
+            i++; // consume the println statement too
+            continue;
+          } catch {
+            // Fall through to ordinary emission below.
+          }
+        }
+      }
+      out.push(...this.stmt(s, ind));
+    }
     return out;
   }
 
@@ -278,6 +791,8 @@ class Emitter {
   }
 
   typeStr(t: TypeNode): string {
+    const alias = this.typeAliases.get(this.typeKeyOf(t));
+    if (alias !== undefined) return alias;
     switch (t.k) {
       case "named": {
         const args = t.args.length ? `<${t.args.map((a) => this.typeStr(a)).join(", ")}>` : "";
@@ -289,8 +804,10 @@ class Emitter {
       }
       case "tuple":
         return `(${t.elems.map((e) => this.typeStr(e)).join(", ")})`;
-      case "array":
-        return `[${this.typeStr(t.inner)}${t.len !== null ? "; " + t.len : ""}]`;
+      case "array": {
+        const lenStr = t.len !== null ? (this.inlinedConsts.get(t.len) ?? t.len) : null;
+        return `[${this.typeStr(t.inner)}${lenStr !== null ? "; " + lenStr : ""}]`;
+      }
       case "dyn":
         return `dyn ${this.typeStr(t.inner)}`;
       case "lifetime":
@@ -352,7 +869,7 @@ class Emitter {
       .map((seg, i) => {
         if (i === 0) return seg === "this" ? "self" : seg;
         const parent = segs[i - 1]!;
-        if (parent === "Self") return seg;
+        if (parent === "Self") return capitalised(seg) && !isAllCaps(seg) ? snake(seg) : seg;
         if (this.isEnumType(parent)) return seg;
         if (!capitalised(seg) || isAllCaps(seg)) return seg;
         // `Type::Method` (second segment) is a function: snake_case it.
@@ -368,6 +885,8 @@ class Emitter {
   calleeStr(e: Expr, ind: number): string {
     if (e.k === "ident") {
       if (e.name === "this") return "self";
+      const factory = this.factoryRenames.get(e.name);
+      if (factory) return factory.to;
       const stdVariants = Object.values(STD_ENUMS).flat();
       if (
         capitalised(e.name) &&
@@ -419,9 +938,28 @@ class Emitter {
       }
       return tok.v;
     });
-    const joined = joinRaw(
-      toks.map((v, i) => ({ t: e.tokens[i]!.t as never, v, line: e.tokens[i]!.line })),
-    );
+    // Unit-struct values inside macros drop their empty braces:
+    // `Box::New(Asleep {})` emits `Box::new(Asleep)`.
+    const pairs = toks.map((v, i) => ({
+      t: e.tokens[i]!.t,
+      v,
+      line: e.tokens[i]!.line,
+      col: e.tokens[i]!.col,
+    }));
+    const filtered: typeof pairs = [];
+    for (let i = 0; i < pairs.length; i++) {
+      if (
+        pairs[i]!.v === "{" &&
+        pairs[i + 1]?.v === "}" &&
+        filtered.length > 0 &&
+        capitalised(filtered[filtered.length - 1]!.v)
+      ) {
+        i++; // skip the matching '}' too
+        continue;
+      }
+      filtered.push(pairs[i]!);
+    }
+    const joined = joinRaw(filtered as never);
     const name = e.name;
     return `${name}!${e.delims[0]}${joined}${e.delims[1]}`;
   }
@@ -433,6 +971,8 @@ class Emitter {
         return e.v;
       case "ident": {
         if (e.name === "this") return "self";
+        const factory = this.factoryRenames.get(e.name);
+        if (factory) return factory.to;
         // A bare capitalised identifier in expression position is a free
         // function reference (e.g. `.Map(Normalize)`): snake_case it, unless
         // it names a type or a std enum variant.
@@ -481,17 +1021,53 @@ class Emitter {
       }
       case "field":
         return `${this.exprStr(e.obj, ind, spec)}.${fieldName(e.name)}`;
-      case "index":
-        return `${this.exprStr(e.obj, ind, spec)}[${this.exprStr(e.idx, ind, spec)}]`;
+      case "index": {
+        // Index ranges from literal 0 elide the start: s[0..n] -> s[..n].
+        const idx =
+          e.idx.k === "range" && e.idx.lo?.k === "lit" && e.idx.lo.v === "0" && !e.idx.inclusive
+            ? { ...e.idx, lo: null }
+            : e.idx;
+        return `${this.exprStr(e.obj, ind, spec)}[${this.exprStr(idx, ind, spec)}]`;
+      }
       case "try":
         return `${this.exprStr(e.expr, ind, spec)}?`;
       case "tuple":
         return `(${e.elems.map((x) => this.exprStr(x, ind, spec)).join(", ")})`;
       case "array":
-        return `[${e.elems.map((x) => this.exprStr(x, ind, spec)).join(", ")}]`;
+        return e.repeatLen
+          ? `[${this.exprStr(e.elems[0]!, ind, spec)}; ${this.exprStr(e.repeatLen, ind, spec)}]`
+          : `[${e.elems.map((x) => this.exprStr(x, ind, spec)).join(", ")}]`;
       case "range":
         return `${e.lo ? this.exprStr(e.lo, ind, spec) : ""}..${e.inclusive ? "=" : ""}${e.hi ? this.exprStr(e.hi, ind, spec) : ""}`;
       case "structLit": {
+        if (e.fields.length === 0) return e.path.join("::");
+        const pathStr = e.path.join("::");
+        const isIdentity = (f: (typeof e.fields)[number]): boolean => {
+          if (f.value === null) return false;
+          const v = f.value;
+          return (
+            v.k === "field" && v.obj.k === "ident" && v.obj.name === "this" && v.name === f.name
+          );
+        };
+        // Struct-update elision: identity fields of the enclosing self type
+        // collapse to `..self` (Pos { row: self.row - 1, ..self }).
+        const litType = e.path[e.path.length - 1];
+        const kept = e.fields.filter((f) => !isIdentity(f));
+        if (
+          this.selfType !== null &&
+          litType === this.selfType &&
+          kept.length > 0 &&
+          kept.length < e.fields.length
+        ) {
+          const keptStr = kept
+            .map((f) =>
+              f.value
+                ? `${fieldName(f.name)}: ${this.exprStr(f.value, ind, spec)}`
+                : fieldName(f.name),
+            )
+            .join(", ");
+          return `${pathStr} { ${keptStr}, ..self }`;
+        }
         const fields = e.fields
           .map((f) =>
             f.value
@@ -499,7 +1075,7 @@ class Emitter {
               : fieldName(f.name),
           )
           .join(", ");
-        return `${e.path.join("::")} { ${fields} }`;
+        return `${pathStr} { ${fields} }`;
       }
       case "macro":
         return this.macroStr(e);
@@ -547,10 +1123,25 @@ class Emitter {
         return `match ${this.exprStr(e.scrut, ind, spec)} {\n${lines.join("\n")}\n${pad}}`;
       }
       case "closure": {
-        const params = e.params.map((p) => this.patternStr(p.pattern)).join(", ");
-        const body = Array.isArray(e.body)
-          ? `{\n${this.blockChunks(e.body, ind + 1)}\n${pad}}`
-          : this.exprStr(e.body, ind, spec);
+        const binding = this.closureBindings.get(e);
+        if (binding) {
+          const parts: string[] = [];
+          for (let i = 0; i < binding.arity; i++)
+            parts.push(i === binding.index ? binding.name : "_");
+          return `|&(${parts.join(", ")})| ${binding.name}`;
+        }
+        // Dereferences of a closure parameter in the body hoist onto the
+        // Rust pattern: (n) => f[*n] emits |&n| f[n]; **x emits &&x.
+        const names = e.params.map((p) => p.name);
+        const { pattern: depths, stripOnly } = closureDerefDepths(e.body, names);
+        const strip = new Set(names.filter((n) => (depths.get(n) ?? 0) > 0 || stripOnly.has(n)));
+        const bodyNode = strip.size > 0 ? stripParamDerefs(e.body, strip) : e.body;
+        const params = e.params
+          .map((p) => "&".repeat(depths.get(p.name) ?? 0) + this.patternStr(p.pattern))
+          .join(", ");
+        const body = Array.isArray(bodyNode)
+          ? `{\n${this.blockChunks(bodyNode, ind + 1)}\n${pad}}`
+          : this.exprStr(bodyNode as Expr, ind, spec);
         return `|${params}| ${body}`;
       }
       case "return":

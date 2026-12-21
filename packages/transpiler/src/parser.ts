@@ -21,11 +21,7 @@ export class ParseError extends Error {
   /** 1-based UTF-16 column of the offending token (1 when unknown). */
   col: number;
   endCol: number;
-  constructor(
-    msg: string,
-    line: number,
-    opts?: { code?: string; col?: number; endCol?: number },
-  ) {
+  constructor(msg: string, line: number, opts?: { code?: string; col?: number; endCol?: number }) {
     super(`${msg} (line ${line})`);
     this.line = line;
     this.code = opts?.code ?? null;
@@ -39,11 +35,7 @@ export class ParseError extends Error {
 }
 
 /** A SKOTT-T1xx alias-policy rejection anchored at a token's span. */
-export function aliasError(
-  code: string,
-  tok: Token,
-  msg: string,
-): ParseError {
+export function aliasError(code: string, tok: Token, msg: string): ParseError {
   return new ParseError(msg, tok.line, {
     code,
     col: tok.col,
@@ -70,46 +62,296 @@ export interface Production {
  * decisions (AC2) are productions of the surface grammar in their own rows.
  */
 export const PRODUCTIONS: readonly Production[] = [
-  { name: "parseFile", fn: "parseFile", status: "lowered", syntax: "file := item*", notes: "Top level items in source order." },
-  { name: "parseAttrs", fn: "parseAttrs", status: "passthrough", syntax: "#![...] / #[...]", notes: "Attributes emitted verbatim." },
-  { name: "parseItem", fn: "parseItem", status: "lowered", syntax: "item := pub? (namespace | mod | using | record | enum | trait | impl | const | type | fn)", notes: "Dispatches on the leading keyword; unknown items are a parse error." },
-  { name: "parseItemList", fn: "parseItemList", status: "lowered", syntax: "items until '}'", notes: "Module bodies." },
-  { name: "parseUsePath", fn: "parseUsePath", status: "lowered", syntax: "using a::b::{c, d};", notes: "Emits Rust `use` with the leading namespace snake-cased." },
-  { name: "parseRecord", fn: "parseRecord", status: "lowered", syntax: "record Name<T> { f: T, ... } / record Name(T, ...); / record Name {}", notes: "Emits `struct`; an empty field list is a unit struct (`struct Name;`). Fields snake-cased." },
-  { name: "parseEnum", fn: "parseEnum", status: "lowered", syntax: "enum Name { V, V(T), V { f: T } }", notes: "Variants keep PascalCase; struct-variant fields snake-cased." },
-  { name: "parseTrait", fn: "parseTrait", status: "lowered", syntax: "trait Name<T>: Supers { ... }", notes: "Super-trait bounds pass through raw." },
-  { name: "parseImpl", fn: "parseImpl", status: "lowered", syntax: "impl<T> Head { ... } / impl<T> Trait for Head where ... { ... }", notes: "Inline impl bounds (`impl<T: Bound>`) lower to a `where` clause; a written `where` passes through. Associated types keep `type X = T;`." },
-  { name: "parseWhereClause", fn: "parseWhereClause", status: "passthrough", syntax: "where T: Bound + Bound2", notes: "Bounds captured raw up to the body block and emitted verbatim." },
-  { name: "tryParseFn", fn: "tryParseFn", status: "lowered", syntax: "(pub)? (total|partial|static|mut|own)* fn Name<T>(params): Ret requires/ensures ... { }", notes: "`total` emits #[total]; `mut fn` = &mut self; implicit method receiver = &self; `static fn` = no receiver; `own fn Name(this, ...)` = owned self (`mut self` when the body mutates through this). Contracts lower per docs/contract-subset.md." },
-  { name: "parseParam", fn: "parseParam", status: "lowered", syntax: "(in|ref)? (mut)? name: Type", notes: "`in T` = &T, `ref T` = &mut T; lifetimes retained. Receiver spellings: see alias rows." },
-  { name: "parseType", fn: "parseType", status: "lowered", syntax: "Type := path<args> | (tuple) | [T] | [T; len] | dyn T | in T | ref T", notes: "Array lengths may be identifiers or numeric literals. Numeric consts used only as lengths are inlined and their declarations dropped." },
-  { name: "parseTypeArg", fn: "parseTypeArg", status: "lowered", syntax: "generic argument (type | lifetime | number)", notes: "Associated bindings (Item = T) pass through the type parser." },
+  {
+    name: "parseFile",
+    fn: "parseFile",
+    status: "lowered",
+    syntax: "file := item*",
+    notes: "Top level items in source order.",
+  },
+  {
+    name: "parseAttrs",
+    fn: "parseAttrs",
+    status: "passthrough",
+    syntax: "#![...] / #[...]",
+    notes: "Attributes emitted verbatim.",
+  },
+  {
+    name: "parseItem",
+    fn: "parseItem",
+    status: "lowered",
+    syntax:
+      "item := pub? (namespace | mod | using | record | enum | trait | impl | const | type | fn)",
+    notes: "Dispatches on the leading keyword; unknown items are a parse error.",
+  },
+  {
+    name: "parseItemList",
+    fn: "parseItemList",
+    status: "lowered",
+    syntax: "items until '}'",
+    notes: "Module bodies.",
+  },
+  {
+    name: "parseUsePath",
+    fn: "parseUsePath",
+    status: "lowered",
+    syntax: "using a::b::{c, d};",
+    notes: "Emits Rust `use` with the leading namespace snake-cased.",
+  },
+  {
+    name: "parseRecord",
+    fn: "parseRecord",
+    status: "lowered",
+    syntax: "record Name<T> { f: T, ... } / record Name(T, ...); / record Name {}",
+    notes:
+      "Emits `struct`; an empty field list is a unit struct (`struct Name;`). Fields snake-cased.",
+  },
+  {
+    name: "parseEnum",
+    fn: "parseEnum",
+    status: "lowered",
+    syntax: "enum Name { V, V(T), V { f: T } }",
+    notes: "Variants keep PascalCase; struct-variant fields snake-cased.",
+  },
+  {
+    name: "parseTrait",
+    fn: "parseTrait",
+    status: "lowered",
+    syntax: "trait Name<T>: Supers { ... }",
+    notes: "Super-trait bounds pass through raw.",
+  },
+  {
+    name: "parseImpl",
+    fn: "parseImpl",
+    status: "lowered",
+    syntax: "impl<T> Head { ... } / impl<T> Trait for Head where ... { ... }",
+    notes:
+      "Inline impl bounds stay inline, except a bound carrying an associated-type binding (`Mul<Output = T>`) which lowers to a `where` clause; a written `where` passes through. Associated types keep `type X = T;`.",
+  },
+  {
+    name: "parseWhereClause",
+    fn: "parseWhereClause",
+    status: "passthrough",
+    syntax: "where T: Bound + Bound2",
+    notes: "Bounds captured raw up to the body block and emitted verbatim.",
+  },
+  {
+    name: "tryParseFn",
+    fn: "tryParseFn",
+    status: "lowered",
+    syntax:
+      "(pub)? (total|partial|static|mut|own)* fn Name<T>(params): Ret requires/ensures ... { }",
+    notes:
+      "`total` emits #[total]; `mut fn` = &mut self; implicit method receiver = &self; `static fn` = no receiver; `own fn Name(this, ...)` = owned self (`mut self` when the body mutates through this). Contracts lower per docs/contract-subset.md. An iterator factory (`fn CollatzChain(..): Collatz` building a Collatz that implements Iterator) emits as `fn collatz(..) -> impl Iterator<Item = ..>` with call sites renamed.",
+  },
+  {
+    name: "parseParam",
+    fn: "parseParam",
+    status: "lowered",
+    syntax: "(in|ref)? (mut)? name: Type",
+    notes: "`in T` = &T, `ref T` = &mut T; lifetimes retained. Receiver spellings: see alias rows.",
+  },
+  {
+    name: "parseType",
+    fn: "parseType",
+    status: "lowered",
+    syntax: "Type := path<args> | (tuple) | [T] | [T; len] | dyn T | in T | ref T",
+    notes:
+      "Array lengths may be identifiers or numeric literals. Numeric consts used only as lengths are inlined and their declarations dropped. A complex type used (>=3x) only as whole parameter/let types under one binding name factors into a synthesised `type Name = ...;` alias.",
+  },
+  {
+    name: "parseTypeArg",
+    fn: "parseTypeArg",
+    status: "lowered",
+    syntax: "generic argument (type | lifetime | number)",
+    notes: "Associated bindings (Item = T) pass through the type parser.",
+  },
   { name: "parseBlock", fn: "parseBlock", status: "lowered", syntax: "{ stmt* }", notes: "" },
-  { name: "parseStmt", fn: "parseStmt", status: "lowered", syntax: "let (mut)? pat (: Type)? (= expr)? (else block)?; | return expr?; | break/continue; | expr;?", notes: "`break <value>` is outside the subset and rejected." },
-  { name: "parseExpr", fn: "parseExpr", status: "lowered", syntax: "assignment expression", notes: "Entry point delegating to parseAssign." },
-  { name: "parseAssign", fn: "parseAssign", status: "lowered", syntax: "expr (:= | += | -= | *= | /= | %= | <<= | >>=) expr", notes: "Right-associative." },
-  { name: "parseRange", fn: "parseRange", status: "lowered", syntax: "lo..hi | lo..=hi | ..hi | lo..", notes: "Leading-elision ranges (`..hi`) pass through; an index range starting at literal 0 elides the 0 (s[0..n] -> s[..n])." },
-  { name: "parseBinary", fn: "parseBinary", status: "lowered", syntax: "Pratt binary operators incl. `as` casts", notes: "Contract clauses remap &&/||/==/<=/>= to AnTT operators at emit time." },
-  { name: "parseUnary", fn: "parseUnary", status: "lowered", syntax: "(- | ! | *) expr | (in|ref) expr", notes: "`in e` = &e, `ref e` = &mut e." },
-  { name: "parsePostfix", fn: "parsePostfix", status: "lowered", syntax: "expr (call | index | ? | .field | .method(args) | .Method<args>(args))", notes: "Turbofish with or without `::`. Method/field names snake-cased." },
-  { name: "tryParseClosureParen", fn: "tryParseClosureParen", status: "lowered", syntax: "(a, b) => body", notes: "Speculative: only a parenthesised bare-name list followed by `=>` is a closure. Dereferences of a closure parameter in the body hoist onto the emitted Rust pattern ((n) => f[*n] emits |&n| f[n]; **x likewise becomes &&x)." },
-  { name: "parsePrimary", fn: "parsePrimary", status: "lowered", syntax: "literals | paths | tuples | arrays | [elem; len] | struct literals | macros | if/while/for/loop/block | closures", notes: "Array repeat `[elem; len]` lowers verbatim. Macros are captured as balanced token runs and re-emitted with the casing/borrow token rewrite. `this`/PascalCase fields and free functions snake-case at emit time." },
-  { name: "parseIf", fn: "parseIf", status: "lowered", syntax: "if (let pat = expr)? { } (else (if | { }))?", notes: "Emits Rust if / if let." },
-  { name: "parseMatch", fn: "parseMatch", status: "lowered", syntax: "switch (expr) { pat (if guard)? => body, ... }", notes: "Emits Rust `match`; guards and or-patterns supported." },
-  { name: "parsePattern", fn: "parsePattern", status: "lowered", syntax: "ident | _ | literal/range | (tuple) | [slice] | &pat | Path(args) | Path { fields } | a | b", notes: "`mut pat` and `ref pat` bind mutably." },
-  { name: "parseSource", fn: "parseSource", status: "lowered", syntax: "whole file", notes: "Public entry point: lex + parseFile." },
-  { name: "alias:match", fn: "parseMatch", status: "passthrough", syntax: "match expr { ... }", notes: "Rust `match` spelling accepted as-is (emits `match`); the native Skott spelling is `switch`. SKOTT-T101 reserved, unused." },
-  { name: "alias:pipe-closure", fn: "parsePrimary", status: "rejected", syntax: "|a, b| body", notes: "SKOTT-T102 with span; write `(a, b) => body`." },
-  { name: "alias:amp-type", fn: "parseType", status: "rejected", syntax: "&T / &mut T (types and parameters)", notes: "SKOTT-T103 with span; write `in T` / `ref T`. `&pat` patterns and `&e` borrow expressions are not this alias." },
-  { name: "alias:arrow-return", fn: "tryParseFn", status: "rejected", syntax: "fn f(...) -> T", notes: "SKOTT-T104 with span; write `): T`." },
-  { name: "alias:struct", fn: "parseItem", status: "rejected", syntax: "struct Name { ... }", notes: "SKOTT-T105 with span; write `record`." },
-  { name: "alias:use", fn: "parseItem", status: "rejected", syntax: "use a::b;", notes: "SKOTT-T106 with span; write `using`." },
-  { name: "alias:owned-receiver-bare-this", fn: "tryParseFn", status: "rejected", syntax: "fn f(this, ...)", notes: "SKOTT-T110 with span; the one owned form is `own fn Name(this, ...)`." },
-  { name: "alias:owned-receiver-own-without-this", fn: "tryParseFn", status: "rejected", syntax: "own fn f(...)", notes: "SKOTT-T111 with span; `own fn` requires the explicit `(this, ...)` receiver parameter." },
-  { name: "alias:receiver-rust-self", fn: "parseParam", status: "rejected", syntax: "(self) / (&self) / (&mut self) / (mut self) / (&this)", notes: "SKOTT-T112 with span; receivers are implicit, `mut fn`, `static fn`, or `own fn Name(this, ...)`." },
-  { name: "alias:receiver-ref-this", fn: "parseParam", status: "rejected", syntax: "(ref this)", notes: "SKOTT-T113 with span; write `mut fn Name(...)`." },
-  { name: "alias:receiver-mut-static-this", fn: "tryParseFn", status: "rejected", syntax: "mut fn f(this) / static fn f(this)", notes: "SKOTT-T114 with span; `mut fn`/`static fn` take no receiver parameter." },
-  { name: "alias:receiver-in-this", fn: "parseParam", status: "passthrough", syntax: "(in 'a this)", notes: "Shared receiver with a named lifetime, emitted as `&'a self`; kept because the lifetime is load-bearing. The unadorned `(in this)` also passes through as &self." },
+  {
+    name: "parseStmt",
+    fn: "parseStmt",
+    status: "lowered",
+    syntax:
+      "let (mut)? pat (: Type)? (= expr)? (else block)?; | return expr?; | break/continue; | expr;?",
+    notes: "`break <value>` is outside the subset and rejected.",
+  },
+  {
+    name: "parseExpr",
+    fn: "parseExpr",
+    status: "lowered",
+    syntax: "assignment expression",
+    notes: "Entry point delegating to parseAssign.",
+  },
+  {
+    name: "parseAssign",
+    fn: "parseAssign",
+    status: "lowered",
+    syntax: "expr (:= | += | -= | *= | /= | %= | <<= | >>=) expr",
+    notes: "Right-associative.",
+  },
+  {
+    name: "parseRange",
+    fn: "parseRange",
+    status: "lowered",
+    syntax: "lo..hi | lo..=hi | ..hi | lo..",
+    notes:
+      "Leading-elision ranges (`..hi`) pass through; an index range starting at literal 0 elides the 0 (s[0..n] -> s[..n]).",
+  },
+  {
+    name: "parseBinary",
+    fn: "parseBinary",
+    status: "lowered",
+    syntax: "Pratt binary operators incl. `as` casts",
+    notes: "Contract clauses remap &&/||/==/<=/>= to AnTT operators at emit time.",
+  },
+  {
+    name: "parseUnary",
+    fn: "parseUnary",
+    status: "lowered",
+    syntax: "(- | ! | *) expr | (in|ref) expr",
+    notes: "`in e` = &e, `ref e` = &mut e.",
+  },
+  {
+    name: "parsePostfix",
+    fn: "parsePostfix",
+    status: "lowered",
+    syntax: "expr (call | index | ? | .field | .method(args) | .Method<args>(args))",
+    notes: "Turbofish with or without `::`. Method/field names snake-cased.",
+  },
+  {
+    name: "tryParseClosureParen",
+    fn: "tryParseClosureParen",
+    status: "lowered",
+    syntax: "(a, b) => body",
+    notes:
+      "Speculative: only a parenthesised bare-name list followed by `=>` is a closure. Dereferences of a closure parameter in the body hoist onto the emitted Rust pattern ((n) => f[*n] emits |&n| f[n]; **x likewise becomes &&x).",
+  },
+  {
+    name: "parsePrimary",
+    fn: "parsePrimary",
+    status: "lowered",
+    syntax:
+      "literals | paths | tuples | arrays | [elem; len] | struct literals | macros | if/while/for/loop/block | closures",
+    notes:
+      "Array repeat `[elem; len]` lowers verbatim. Macros are captured as balanced token runs and re-emitted with the casing/borrow token rewrite. `this`/PascalCase fields and free functions snake-case at emit time.",
+  },
+  {
+    name: "parseIf",
+    fn: "parseIf",
+    status: "lowered",
+    syntax: "if (let pat = expr)? { } (else (if | { }))?",
+    notes: "Emits Rust if / if let.",
+  },
+  {
+    name: "parseMatch",
+    fn: "parseMatch",
+    status: "lowered",
+    syntax: "switch (expr) { pat (if guard)? => body, ... }",
+    notes: "Emits Rust `match`; guards and or-patterns supported.",
+  },
+  {
+    name: "parsePattern",
+    fn: "parsePattern",
+    status: "lowered",
+    syntax:
+      "ident | _ | literal/range | (tuple) | [slice] | &pat | Path(args) | Path { fields } | a | b",
+    notes: "`mut pat` and `ref pat` bind mutably.",
+  },
+  {
+    name: "parseSource",
+    fn: "parseSource",
+    status: "lowered",
+    syntax: "whole file",
+    notes: "Public entry point: lex + parseFile.",
+  },
+  {
+    name: "alias:match",
+    fn: "parseMatch",
+    status: "passthrough",
+    syntax: "match expr { ... }",
+    notes:
+      "Rust `match` spelling accepted as-is (emits `match`); the native Skott spelling is `switch`. SKOTT-T101 reserved, unused.",
+  },
+  {
+    name: "alias:pipe-closure",
+    fn: "parsePrimary",
+    status: "rejected",
+    syntax: "|a, b| body",
+    notes: "SKOTT-T102 with span; write `(a, b) => body`.",
+  },
+  {
+    name: "alias:amp-type",
+    fn: "parseType",
+    status: "rejected",
+    syntax: "&T / &mut T (types and parameters)",
+    notes:
+      "SKOTT-T103 with span; write `in T` / `ref T`. `&pat` patterns and `&e` borrow expressions are not this alias.",
+  },
+  {
+    name: "alias:arrow-return",
+    fn: "tryParseFn",
+    status: "rejected",
+    syntax: "fn f(...) -> T",
+    notes: "SKOTT-T104 with span; write `): T`.",
+  },
+  {
+    name: "alias:struct",
+    fn: "parseItem",
+    status: "rejected",
+    syntax: "struct Name { ... }",
+    notes: "SKOTT-T105 with span; write `record`.",
+  },
+  {
+    name: "alias:use",
+    fn: "parseItem",
+    status: "rejected",
+    syntax: "use a::b;",
+    notes: "SKOTT-T106 with span; write `using`.",
+  },
+  {
+    name: "alias:owned-receiver-bare-this",
+    fn: "tryParseFn",
+    status: "rejected",
+    syntax: "fn f(this, ...)",
+    notes: "SKOTT-T110 with span; the one owned form is `own fn Name(this, ...)`.",
+  },
+  {
+    name: "alias:owned-receiver-own-without-this",
+    fn: "tryParseFn",
+    status: "rejected",
+    syntax: "own fn f(...)",
+    notes: "SKOTT-T111 with span; `own fn` requires the explicit `(this, ...)` receiver parameter.",
+  },
+  {
+    name: "alias:receiver-rust-self",
+    fn: "parseParam",
+    status: "rejected",
+    syntax: "(self) / (&self) / (&mut self) / (mut self) / (&this)",
+    notes:
+      "SKOTT-T112 with span; receivers are implicit, `mut fn`, `static fn`, or `own fn Name(this, ...)`.",
+  },
+  {
+    name: "alias:receiver-ref-this",
+    fn: "parseParam",
+    status: "rejected",
+    syntax: "(ref this)",
+    notes: "SKOTT-T113 with span; write `mut fn Name(...)`.",
+  },
+  {
+    name: "alias:receiver-mut-static-this",
+    fn: "tryParseFn",
+    status: "rejected",
+    syntax: "mut fn f(this) / static fn f(this)",
+    notes: "SKOTT-T114 with span; `mut fn`/`static fn` take no receiver parameter.",
+  },
+  {
+    name: "alias:receiver-in-this",
+    fn: "parseParam",
+    status: "passthrough",
+    syntax: "(in 'a this)",
+    notes:
+      "Shared receiver with a named lifetime, emitted as `&'a self`; kept because the lifetime is load-bearing. The unadorned `(in this)` also passes through as &self.",
+  },
 ];
 
 const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>="]);
@@ -197,10 +439,14 @@ export class Parser {
         depth--;
         if (depth === 0) break;
       } else if (t.v === ">>") {
-        // `>>` closing two levels: split it.
+        // `>>` closing two levels: split it. When it also closes the outer
+        // generics, only the inner close is inner text (callers re-add `<...>`).
         depth -= 2;
+        if (depth <= 0) {
+          parts.push(">");
+          break;
+        }
         parts.push(">>");
-        if (depth <= 0) break;
         continue;
       }
       parts.push(joinRaw([t]));
@@ -504,7 +750,8 @@ export class Parser {
       if (t.t === "eof") throw new ParseError("unterminated 'where' clause", t.line);
       if (depth === 0 && t.v === "{") break;
       if (t.v === "<" || t.v === "(" || t.v === "[") depth++;
-      else if (t.v === ">" || t.v === ")" || t.v === "]" || t.v === ">>") depth -= t.v === ">>" ? 2 : 1;
+      else if (t.v === ">" || t.v === ")" || t.v === "]" || t.v === ">>")
+        depth -= t.v === ">>" ? 2 : 1;
       toks.push(this.next());
     }
     return joinRaw(toks);
@@ -642,6 +889,13 @@ export class Parser {
         "'own fn' requires an explicit '(this, ...)' receiver parameter (the one owned-receiver spelling)",
       );
     }
+    if ((modReceiver === "mut" || modReceiver === "none") && firstParam?.isReceiver) {
+      throw aliasError(
+        "SKOTT-T114",
+        start,
+        "'mut fn'/'static fn' take no receiver parameter; drop the '(this)' parameter",
+      );
+    }
     if (!sawOwn && firstParam?.isReceiver && firstParam.receiverSpelling === "plain-this") {
       throw aliasError(
         "SKOTT-T110",
@@ -649,13 +903,6 @@ export class Parser {
           ? { t: "id", v: "this", line: firstParam.line, col: firstParam.col }
           : start,
         "a bare '(this)' parameter is a rejected owned-receiver spelling; write 'own fn Name(this, ...)'",
-      );
-    }
-    if ((modReceiver === "mut" || modReceiver === "none") && firstParam?.isReceiver) {
-      throw aliasError(
-        "SKOTT-T114",
-        start,
-        "'mut fn'/'static fn' take no receiver parameter; drop the '(this)' parameter",
       );
     }
     // Receiver resolution.
@@ -828,10 +1075,7 @@ export class Parser {
       if (this.eat(";")) {
         const lenTok = this.peek();
         if (lenTok.t !== "id" && lenTok.t !== "num") {
-          throw new ParseError(
-            `expected array length but found '${lenTok.v}'`,
-            lenTok.line,
-          );
+          throw new ParseError(`expected array length but found '${lenTok.v}'`, lenTok.line);
         }
         len = this.next().v;
       }
@@ -1275,10 +1519,7 @@ export class Parser {
       let repeatLen: Expr | null = null;
       if (this.eat(";")) {
         if (elems.length !== 1) {
-          throw new ParseError(
-            "array repeat '[elem; len]' takes exactly one element",
-            t.line,
-          );
+          throw new ParseError("array repeat '[elem; len]' takes exactly one element", t.line);
         }
         repeatLen = this.parseExpr();
       }
@@ -1329,7 +1570,7 @@ export class Parser {
         // Heuristic guard: a following `:`-style field list vs block. Struct-lit
         // fields are `ident` [':' expr] separated by commas; try it speculatively
         // only when the token after '{' is an identifier.
-        if (this.peek(1).t === "id") {
+        if (this.peek(1).t === "id" || this.peek(1).v === "}") {
           this.next();
           const fields: { name: string; value: Expr | null; line: number }[] = [];
           while (!this.is("}")) {
