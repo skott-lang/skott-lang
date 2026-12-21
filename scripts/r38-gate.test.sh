@@ -178,6 +178,26 @@ else
   echo "skip inventory set-identity leg (no full pinned tests tree; set SKOTT_PINNED_TESTS)"
 fi
 
+# 8. E07-S02 json mode: gate wires the proved-core steps, build-so.sh
+#    accepts external core/exports crates, usage fails closed, and the
+#    vendored suite verifies locally with no network.
+grep -q 'json) DIR=json' "$ROOT/scripts/r38-gate.sh"
+check "r38-gate.sh has json mode" 0 $?
+grep -q 'json-core-proved' "$ROOT/scripts/r38-gate.sh"
+check "json mode proves the core" 0 $?
+grep -q 'SKOTT_SO_CORE_DIR' "$ROOT/scripts/build-so.sh"
+check "build-so.sh external core dir plumbing" 0 $?
+grep -q 'SKOTT_SO_EXPORTS_DIR' "$ROOT/scripts/build-so.sh"
+check "build-so.sh external exports dir plumbing" 0 $?
+grep -q 'json_shared' "$ROOT/rt-libs/json/exports/BUILD.bazel"
+check "exports crate declares json_shared join" 0 $?
+"$ROOT/scripts/r38-gate.sh" jsonx >/dev/null 2>&1
+check "r38-gate.sh jsonx usage exits 2" 2 $?
+bash "$ROOT/rt-libs/json/test/vendor-suite.sh" --verify >/dev/null 2>&1
+check "vendored JSONTestSuite manifest verifies" 0 $?
+[ -f "$ROOT/rt-libs/json/test/dlopen_test.c" ] && [ -f "$ROOT/rt-libs/json/test/harness.py" ] && ok=0 || ok=1
+check "json dlopen test + harness present" 0 $ok
+
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
 exit "$fails"
