@@ -147,6 +147,13 @@ export function fenceUntrustedData(chunk: UntrustedDataChunk, nonce: string): st
 export interface AssembleDecideMessagesInput {
   /** The user's own ask (the instruction channel; NOT fenced). */
   ask: string;
+  /**
+   * Extra system-prompt text appended after the frozen base prompt
+   * (E04-S05 narrowed routing mode). The base prompt is unchanged;
+   * the addition is part of the narrowed configuration recorded
+   * in the held-out run file when that configuration runs.
+   */
+  systemExtra?: string;
   /** Untrusted chunks (diagnostics/source/tool output) to fence after the ask. */
   untrusted?: readonly UntrustedDataChunk[];
   /** Fence nonce; defaults to a fresh random nonce per call. Tests pin it for snapshots. */
@@ -175,8 +182,12 @@ export function assembleDecideMessages(input: AssembleDecideMessagesInput): LlmM
   const nonce = input.nonce !== undefined ? assertNonce(input.nonce) : newUntrustedNonce();
   const blocks = chunks.map((chunk) => fenceUntrustedData(chunk, nonce));
   const userContent = blocks.length > 0 ? `${input.ask}\n\n${blocks.join("\n\n")}` : input.ask;
+  const system =
+    typeof input.systemExtra === "string" && input.systemExtra.length > 0
+      ? `${DECIDE_SYSTEM_PROMPT}\n${input.systemExtra}`
+      : DECIDE_SYSTEM_PROMPT;
   return [
-    { role: "system", content: DECIDE_SYSTEM_PROMPT },
+    { role: "system", content: system },
     { role: "user", content: userContent },
   ];
 }

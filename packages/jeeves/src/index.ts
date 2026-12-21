@@ -20,6 +20,12 @@ import {
   type UntrustedDataChunk,
 } from "./prompt.ts";
 import {
+  NARROWED_ROUTING_SYSTEM_PROMPT,
+  narrowedRoutingJsonSchema,
+  slotsToArgv,
+  type RoutingSlots,
+} from "./routing.ts";
+import {
   validateDecision,
   decisionFlatJsonSchema,
   decisionJsonSchema,
@@ -57,6 +63,23 @@ export {
   type AssembleDecideMessagesInput,
   type UntrustedDataChunk,
 } from "./prompt.ts";
+
+export {
+  NL_COMMAND_DUTY,
+  NL_COMMAND_DUTY_LABEL,
+  NL_COMMAND_MODEL_DIGEST,
+  NL_COMMAND_MODEL_FILE,
+  NL_COMMAND_SUGGESTIONS,
+  type NlCommandDutyLabel,
+  type NlCommandDutyVerdict,
+} from "./duty.ts";
+
+export {
+  NARROWED_ROUTING_SYSTEM_PROMPT,
+  narrowedRoutingJsonSchema,
+  slotsToArgv,
+  type RoutingSlots,
+} from "./routing.ts";
 
 export {
   createHttpLlmProvider,
@@ -108,6 +131,12 @@ export interface DecideOptions {
   untrusted?: readonly UntrustedDataChunk[];
   /** Fence nonce override for deterministic tests; defaults to a fresh random nonce per call. */
   untrustedNonce?: string;
+  /**
+   * Decoding configuration (default "free"). "narrowed" is the
+   * PREREG/E04-S05 AC5 fallback: command-enum plus slot filling,
+   * assembled into argv by routing.ts — never by the model.
+   */
+  routing?: "free" | "narrowed";
 }
 
 /** Endpoint unreachable / misconfigured: callers print setup help and exit 3. */
@@ -196,6 +225,57 @@ function parseDecision(content: unknown, lemmaIndex?: LemmaIndex): Decision | nu
   return result.decision;
 }
 
+/**
+ * Parse a narrowed-mode reply: `refuse` passes through Decision
+ * validation; `command` slots assemble via the deterministic
+ * builder and the assembled argv is then Decision-validated.
+ * Any builder throw or malformed slot makes the reply null
+ * (rejected, retried once by the caller — never repaired).
+ */
+function parseNarrowedDecision(content: unknown): Decision | null {
+  if (typeof content !== "string") return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(content) as unknown;
+  } catch (error) {
+    console.error(
+      "[jeeves.decide] narrowed reply is not JSON",
+      error instanceof Error ? error.message : "parse error",
+    );
+    return null;
+  }
+  if (value === null || typeof value !== "object" || Array.isArray(value)) return null;
+  const v = value as Record<string, unknown>;
+  const rationale = typeof v.rationale === "string" ? v.rationale : null;
+  if (rationale === null) return null;
+  if (v.kind === "refuse") {
+    const checked = validateDecision({ kind: "refuse", rationale });
+    return checked.ok ? checked.decision : null;
+  }
+  if (v.kind !== "command" || typeof v.command !== "string") return null;
+  const pickStr = (key: string): string | undefined =>
+    typeof v[key] === "string" ? (v[key] as string) : undefined;
+  const slots: RoutingSlots = { command: v.command, rationale };
+  for (const key of ["path", "inner", "mode", "name", "key", "value", "jobId", "sessionId", "remote", "sessionDir", "since"] as const) {
+    const picked = pickStr(key);
+    if (picked !== undefined) slots[key] = picked;
+  }
+  if (v.json === true) slots.json = true;
+  if (v.quiet === true) slots.quiet = true;
+  let argv: string[];
+  try {
+    argv = slotsToArgv(slots);
+  } catch (error) {
+    console.error(
+      "[jeeves.decide] narrowed slots rejected",
+      error instanceof Error ? error.message : "invalid slots",
+    );
+    return null;
+  }
+  const checked = validateDecision({ kind: "command", argv, rationale });
+  return checked.ok ? checked.decision : null;
+}
+
 function extractContent(body: unknown): unknown {
   if (body === null || typeof body !== "object") return null;
   const choices = (body as { choices?: unknown }).choices;
@@ -239,8 +319,10 @@ export async function decide(
   // resends a byte-identical request (E04-S01 AC3).
   let messages: ReturnType<typeof assemblePromptMessages>;
   try {
+    const narrowed = opts.routing === "narrowed";
     messages = assemblePromptMessages({
       ask,
+      ...(narrowed ? { systemExtra: NARROWED_ROUTING_SYSTEM_PROMPT } : {}),
       ...(opts.untrusted !== undefined ? { untrusted: opts.untrusted } : {}),
       ...(opts.untrustedNonce !== undefined ? { nonce: opts.untrustedNonce } : {}),
     });
@@ -253,7 +335,10 @@ export async function decide(
   const fetchFn = opts.fetchFn ?? fetch;
   const signal = opts.signal ?? AbortSignal.timeout(timeoutMs);
 
-  let schema: Record<string, unknown> = fullDecisionJsonSchema();
+  const narrowed = opts.routing === "narrowed";
+  let schema: Record<string, unknown> = narrowed
+    ? narrowedRoutingJsonSchema()
+    : fullDecisionJsonSchema();
   let degraded = false;
   let invalidReplies = 0;
 
@@ -297,7 +382,8 @@ export async function decide(
           `[jeeves.decide] endpoint rejected schema features (HTTP 400); degrading to flat schema`,
         );
         degraded = true;
-        schema = flatDecisionJsonSchema();
+        // The narrowed schema is already flat (no oneOf to strip).
+        schema = narrowed ? narrowedRoutingJsonSchema() : flatDecisionJsonSchema();
         continue;
       }
       console.error(`[jeeves.decide] endpoint returned HTTP ${response.status}`);
@@ -314,7 +400,12 @@ export async function decide(
         error instanceof Error ? error.message : "parse error",
       );
     }
-    const decision = body !== null ? parseDecision(extractContent(body), opts.lemmaIndex) : null;
+    const decision =
+      body !== null
+        ? narrowed
+          ? parseNarrowedDecision(extractContent(body))
+          : parseDecision(extractContent(body), opts.lemmaIndex)
+        : null;
     if (decision !== null) return decision;
     invalidReplies++;
     if (invalidReplies >= 2) {

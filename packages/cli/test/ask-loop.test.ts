@@ -95,6 +95,7 @@ test("AC3 via CLI: TTY yes executes, TTY no denies, no-TTY without --yes denies 
     cwd: r,
     jeevesExecute: exec,
     jeevesNextDecision: scripted([cmd(["check", "src/main.skott"])]),
+    jeevesNlCommandLabel: "stable", // E04-S05: loop-mechanics test, pin duty
     gate: gate({
       stdinIsTTY: true,
       stdoutIsTTY: true,
@@ -117,6 +118,7 @@ test("AC3 via CLI: TTY yes executes, TTY no denies, no-TTY without --yes denies 
     cwd: r,
     jeevesExecute: exec,
     jeevesNextDecision: scripted([cmd(["check", "src/main.skott"])]),
+    jeevesNlCommandLabel: "stable", // E04-S05: loop-mechanics test, pin duty
     gate: gate({
       stdinIsTTY: true,
       stdoutIsTTY: true,
@@ -135,6 +137,7 @@ test("AC3 via CLI: TTY yes executes, TTY no denies, no-TTY without --yes denies 
     cwd: r,
     jeevesExecute: exec,
     jeevesNextDecision: scripted([cmd(["check", "src/main.skott"])]),
+    jeevesNlCommandLabel: "stable", // E04-S05: loop-mechanics test, pin duty
     gate: gate(),
     ...c3,
   });
@@ -157,6 +160,7 @@ test("AC4 via CLI: maxSteps=2 config stops a 5-step plan naming maxSteps; tokenC
     cwd: r,
     jeevesExecute: exec,
     jeevesNextDecision: scripted(five),
+    jeevesNlCommandLabel: "stable", // E04-S05: pin duty
     gate: gate(),
     ...c1,
   });
@@ -174,6 +178,7 @@ test("AC4 via CLI: maxSteps=2 config stops a 5-step plan naming maxSteps; tokenC
     cwd: r,
     jeevesExecute: exec,
     jeevesNextDecision: scripted(five),
+    jeevesNlCommandLabel: "stable", // E04-S05: pin duty
     gate: gate(),
     ...c2,
   });
@@ -266,6 +271,7 @@ test("AC2a via CLI entry point: 10 fixtures give requests identical to the direc
         return 0;
       },
       jeevesNextDecision: scripted([cmd(argv)]),
+      jeevesNlCommandLabel: "stable", // E04-S05: pin duty
       gate: gate(),
       ...c,
     });

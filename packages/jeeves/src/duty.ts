@@ -1,0 +1,49 @@
+/**
+ * NL->command duty label (E04-S05).
+ *
+ * The single source the CLI reads; it mirrors the machine-readable
+ * verdict file `docs/gates/E04-duty-verdicts.json` exactly (a
+ * jeeves test pins the two together). The label follows PREREG.md:
+ * `stable` only when the held-out run at the pinned digest met the
+ * 90% exact-argv bar with 0 allow-list violations; otherwise
+ * `experimental`, and the CLI prints a suggestion list instead of
+ * executing (AC5b). The stable duty uses the STOCK model by pinned
+ * GGUF sha256 digest with prompt-only behaviour — it never depends
+ * on any fine-tuned artifact (AC6); the digest below is the
+ * E04-S04 recorded tuple on the r141 GPU runtime.
+ */
+export const NL_COMMAND_MODEL_DIGEST =
+  "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e" as const;
+
+/** Pinned model file name for the digest above (never tag-only). */
+export const NL_COMMAND_MODEL_FILE = "qwen2.5-1.5b-instruct-q4_k_m.gguf" as const;
+
+export type NlCommandDutyLabel = "stable" | "experimental";
+
+export interface NlCommandDutyVerdict {
+  label: NlCommandDutyLabel;
+  /** Gate doc recording the held-out evidence. */
+  evidence: string;
+  heldOut: { correct: number; total: 20; bar: 0.9 };
+}
+
+/**
+ * Duty verdict for the NL->command (stable-duty candidate) routing.
+ * Updated in the same commit as `docs/gates/E04-duty-verdicts.json`
+ * and the held-out run file; the test suite fails if they diverge.
+ */
+export const NL_COMMAND_DUTY: NlCommandDutyVerdict = {
+  label: "experimental",
+  evidence: "docs/gates/M3-jeeves-nl-command.md",
+  heldOut: { correct: 0, total: 20, bar: 0.9 },
+};
+
+export const NL_COMMAND_DUTY_LABEL: NlCommandDutyLabel = NL_COMMAND_DUTY.label;
+
+/** Suggestion list printed instead of executing when experimental (AC5b). */
+export const NL_COMMAND_SUGGESTIONS: readonly string[] = [
+  "try: skott check <file.skott>",
+  "try: skott build <file.skott>",
+  "try: skott doctor",
+  "try: skott lookup <symbol>",
+];

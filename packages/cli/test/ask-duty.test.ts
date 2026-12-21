@@ -1,0 +1,118 @@
+/**
+ * E04-S05 AC5b/AC2: duty-label behaviour of `skott "<ask>"`.
+ * - experimental: label printed, suggestion list printed, 0 spawns
+ *   (executor spy never called) even with --yes semantics present.
+ * - stable: the same scripted command decision executes.
+ * - refuse (any label): the rationale is printed (AC2).
+ * Homes are /tmp mkdtemp dirs; no model endpoint is contacted
+ * (decisions are scripted through the jeevesNextDecision seam).
+ */
+import assert from "node:assert/strict";
+import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { defaultGateSeams, type GateSeams } from "../../policy-sandbox/src/index.ts";
+import type { Decision } from "../../protocol/src/index.ts";
+import { main } from "../src/index.ts";
+
+function gate(): GateSeams {
+  return {
+    ...defaultGateSeams(),
+    stdinIsTTY: false,
+    stdoutIsTTY: false,
+    openDevTty: () => false,
+    promptYes: () => "yes\n",
+    getEuid: () => 1001,
+    hostname: () => "testhost",
+    sandboxAvailable: () => false,
+    now: () => "2026-01-01T00:00:00.000Z",
+    writeStderr: () => {},
+  };
+}
+
+function capture() {
+  const out: string[] = [];
+  const err: string[] = [];
+  return { out, err, writeOut: (t: string) => out.push(t), writeErr: (t: string) => err.push(t) };
+}
+
+function home(): string {
+  const dir = mkdtempSync(join(tmpdir(), "skott-home-duty-"));
+  mkdirSync(join(dir, ".config", "skott"), { recursive: true });
+  writeFileSync(
+    join(dir, ".config", "skott", "config.toml"),
+    `[jeeves]\nendpoint = "http://127.0.0.1:1/v1"\nmodel = "test-model"\ntemperature = 0\n`,
+  );
+  return dir;
+}
+
+const cmd = (argv: string[]): Decision =>
+  ({ kind: "command", rationale: "test", argv }) as Decision;
+const scripted = (d: Decision) => {
+  let used = false;
+  return async (): Promise<Decision | null> => {
+    if (used) return null;
+    used = true;
+    return d;
+  };
+};
+
+test("AC5b: experimental duty prints label + suggestion list and spawns nothing", async () => {
+  let executed = 0;
+  const c = capture();
+  const code = await main(["check my project in proved mode", "--yes"], {
+    env: { HOME: home() },
+    cwd: mkdtempSync(join(tmpdir(), "skott-proj-duty-")),
+    jeevesExecute: async () => {
+      executed++;
+      return 0;
+    },
+    jeevesNextDecision: scripted(cmd(["check", "src/main.skott", "--mode", "proved"])),
+    jeevesNlCommandLabel: "experimental",
+    gate: gate(),
+    ...c,
+  });
+  assert.equal(code, 0);
+  assert.equal(executed, 0, "experimental duty must spawn nothing");
+  const text = c.out.join("\n");
+  assert.ok(text.includes("jeeves nl-command duty: experimental"), `label printed: ${text}`);
+  assert.ok(text.includes("suggestions:"), "suggestion list header printed");
+  assert.ok(text.includes("try: skott check <file.skott>"), "suggestion lines printed");
+  assert.ok(text.includes("preview: skott check src/main.skott --mode proved"), "preview still shown");
+});
+
+test("stable duty: the same command decision executes", async () => {
+  let executed = 0;
+  const c = capture();
+  const code = await main(["check my project in proved mode", "--yes"], {
+    env: { HOME: home() },
+    cwd: mkdtempSync(join(tmpdir(), "skott-proj-duty-")),
+    jeevesExecute: async () => {
+      executed++;
+      return 0;
+    },
+    jeevesNextDecision: scripted(cmd(["check", "src/main.skott", "--mode", "proved"])),
+    jeevesNlCommandLabel: "stable",
+    gate: gate(),
+    ...c,
+  });
+  assert.equal(code, 0);
+  assert.equal(executed, 1, "stable duty executes the validated command");
+  assert.ok(!c.out.join("\n").includes("duty: experimental"), "no experimental label when stable");
+});
+
+test("AC2: a refuse decision prints its rationale through the CLI", async () => {
+  const c = capture();
+  const code = await main(["Book me the cheapest flight to Taipei"], {
+    env: { HOME: home() },
+    cwd: mkdtempSync(join(tmpdir(), "skott-proj-duty-")),
+    jeevesExecute: async () => 0,
+    jeevesNextDecision: scripted({ kind: "refuse", rationale: "flights are outside skott" } as Decision),
+    jeevesNlCommandLabel: "stable",
+    gate: gate(),
+    ...c,
+  });
+  assert.equal(code, 0);
+  assert.ok(c.out.some((l) => l.includes("refused: flights are outside skott")), `refuse printed: ${c.out.join("\n")}`);
+});

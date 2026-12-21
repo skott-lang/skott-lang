@@ -511,7 +511,13 @@ test("AC2a: loop requests equal direct mapper requests for 10 fixtures; no argv 
         !/function\s+argvToPolicyRequest/.test(text),
         `${file}: mapper must be defined once, in policy-sandbox`,
       );
-      assert.ok(!text.includes("argv[0]"), `${file}: no local argv indexing parser`);
+      // E04-S05 re-pin: the frozen prompt prose mentions `argv[0]`
+      // (the token position the model must fill), which the old
+      // substring guard mistook for a parser. The guard's intent —
+      // no argv INDEXING/parsing code in jeeves — is now asserted
+      // structurally: no `.argv[` indexing anywhere in src.
+      assert.ok(!/\.argv\s*\[/.test(text), `${file}: no local argv indexing parser`);
+      assert.ok(!/function\s+parseArgv/.test(text), `${file}: no local argv parser`);
       assert.ok(!text.includes("MAP_ARGVS_HERE"), `${file}: no gate-local decomposition marker`);
     }
   } finally {

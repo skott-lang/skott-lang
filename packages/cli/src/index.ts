@@ -126,6 +126,8 @@ export interface MainSeams {
   jeevesExecute?: JeevesExecutor;
   /** Jeeves session provider override (tests script multi-step plans). */
   jeevesNextDecision?: DecisionProvider;
+  /** NL->command duty label override (E04-S05 tests); default = pinned verdict. */
+  jeevesNlCommandLabel?: import("@skott-lang/jeeves").NlCommandDutyLabel;
   /** AnTT lemma index for lemma-pick validation (real index wires in at E03-S06). */
   jeevesLemmaIndex?: LemmaIndex;
   /** Escalation provider override (tests inject a counting stub); default built from escalation config. */
@@ -1803,6 +1805,9 @@ export async function main(
           ...(seams.jeevesDecide !== undefined ? { decideFn: seams.jeevesDecide } : {}),
           ...(seams.jeevesNextDecision !== undefined
             ? { nextDecision: seams.jeevesNextDecision }
+            : {}),
+          ...(seams.jeevesNlCommandLabel !== undefined
+            ? { nlCommandLabel: seams.jeevesNlCommandLabel }
             : {}),
           ...(seams.jeevesLemmaIndex !== undefined ? { lemmaIndex: seams.jeevesLemmaIndex } : {}),
           ...(seams.jeevesEscalationProvider !== undefined
