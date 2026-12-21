@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { transpile, SUPPORTED_EDITION } from "../src/index.ts";
 import { tokensEqual } from "../src/lexer.ts";
-import { DiagnosticSchema } from "../../protocol/src/index.ts";
+import { DiagnosticSchema, SourceMapV1Schema } from "../../protocol/src/index.ts";
 import { readOriginal, repoRoot } from "./originals.ts";
 
 const PROGRAMS = [
@@ -60,11 +60,12 @@ for (const name of PROGRAMS) {
   const expected = readOriginal(name);
   let outcome: Outcome;
   try {
-    const { rt, diagnostics } = transpile(skott, {
+    const { rt, map, diagnostics } = transpile(skott, {
       file: `corpus/programs/held-out/${name}.skott`,
       edition: SUPPORTED_EDITION,
     });
     for (const d of diagnostics) DiagnosticSchema.parse(d);
+    SourceMapV1Schema.parse(map);
     const r = tokensEqual(rt, expected);
     outcome = { name, equal: r.equal, detail: r.detail };
   } catch (err) {

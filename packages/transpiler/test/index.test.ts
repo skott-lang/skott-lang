@@ -1,7 +1,11 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PACKAGE_NAME, SCHEMA_VERSION, transpile, SUPPORTED_EDITION } from "../src/index.ts";
-import { SCHEMA_VERSION as PROTOCOL_VERSION, DiagnosticSchema } from "../../protocol/src/index.ts";
+import {
+  SCHEMA_VERSION as PROTOCOL_VERSION,
+  DiagnosticSchema,
+  SourceMapV1Schema,
+} from "../../protocol/src/index.ts";
 import { transpileToFiles } from "../src/cli.ts";
 import { ParseError } from "../src/parser.ts";
 
@@ -13,9 +17,13 @@ const OPTS = { file: "samples/x.skott", edition: SUPPORTED_EDITION } as const;
 test("api: transpile returns {rt, map, diagnostics, coverage} for valid input", () => {
   const out = transpile("fn main(): i64 { 42 }", OPTS);
   assert.match(out.rt, /fn main\(\) -> i64/);
-  assert.equal(out.map.version, 1);
-  assert.equal(out.map.source, "samples/x.skott");
-  assert.equal(Object.keys(out.map.lines).length, out.rt.split("\n").length - 1);
+  const parsedMap = SourceMapV1Schema.parse(out.map);
+  assert.equal(parsedMap.version, 1);
+  assert.equal(parsedMap.schemaVersion, 1);
+  assert.equal(parsedMap.kind, "skott-rt");
+  assert.equal(parsedMap.source, "samples/x.skott");
+  assert.equal(parsedMap.generated, "samples/x.rt");
+  assert.ok(parsedMap.segments.length > 0);
   for (const d of out.diagnostics) DiagnosticSchema.parse(d);
   assert.deepEqual(out.diagnostics, []);
   assert.equal(out.coverage.constructs["fn"], 1);
@@ -44,11 +52,8 @@ test("api: non-string src is rejected at the boundary", () => {
 test("cli helper: transpileToFiles emits rt + parseable map json", () => {
   const { code, mapJson } = transpileToFiles("fn main(): i64 { 42 }", "x.skott");
   assert.match(code, /fn main\(\) -> i64/);
-  const map = JSON.parse(mapJson) as {
-    version: number;
-    source: string;
-    lines: Record<string, number>;
-  };
+  const map = SourceMapV1Schema.parse(JSON.parse(mapJson) as unknown);
   assert.equal(map.version, 1);
   assert.equal(map.source, "x.skott");
+  assert.equal(map.generated, "x.rt");
 });

@@ -29,6 +29,12 @@ export interface Contract {
   name: string | null;
   expr: Expr;
   line: number;
+  /** 1-based UTF-16 column of the `requires`/`ensures` keyword. */
+  col?: number | undefined;
+  /** 1-based line of the last token of the clause (before `;`). */
+  endLine?: number | undefined;
+  /** Exclusive end column of the clause's last token. */
+  endCol?: number | undefined;
 }
 
 export interface FnDecl {
