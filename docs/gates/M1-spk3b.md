@@ -8,6 +8,13 @@ under `/data/skott-run/skott-gate`. Command: `scripts/r38-gate.sh contracts`
 **GATE PASS** — 13/13 programs proved (bar: 10). Fallback "launch subset
 without contracts, labelled" NOT triggered (AC5 input not needed).
 
+Supersession note (2026-12-21, E07-S02 round 4): E02-S08 has landed —
+`skott check --mode proved` now passes `proofs/` aux beside a source
+and is the literal proved check for single-source programs (see
+`docs/gates/M5-json-core.md` for the recorded run). The commands and
+results recorded below stand as run at the time; new single-source
+proves use the literal command.
+
 ## Per-program log
 
 Every program was authored first as a hand-written `.rt`; the "Derived from"

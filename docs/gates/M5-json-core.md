@@ -7,17 +7,34 @@ Compiler pin: rev `3237c1496bb7566637d2bacf51c67d8c984d4e56`
 
 **GATE PASS** (recorded 2026-12-21).
 
-Scope note (prerequisites not yet landed): `skott check --mode
-proved` (E02-S08), the grammar coverage table (E02-S03), and the
-audit tool (E03-S06) do not exist yet. This round proves the core
-on r38 via the `json` gate mode using the same proved-target
-mechanics as the `contracts` mode (proved `rattle_library` target
-built with `proofs/` aux present). `skott check --mode proved`
-replaces the gate mode once E02-S08 lands. AC4 (`skott check`
-unproved+proved exit 0, coverage 0 `rejected`) is PENDING
-E02-S03/E02-S08. The audit-tool run for AC5 is PENDING E03-S06;
-the `[audit] trusted` entry is in place in the E03-S06 format
-(`trusted = ["<crate or path>"]`, AC4 of E03-S06).
+Scope note (round 4, E02-S08 landed at d87058f): the literal
+checks now run on r38 — `skott check --mode proved
+rt-libs/json/core/src/skott_json_core.skott` exits 0 and
+`--mode unproved` exits 0 (recorded below). The `json` gate mode
+remains for what the CLI cannot do: the multi-crate Bazel graph
+(`exports/`/`harness/`/`caller/` import `skott_json_core` by crate
+name; the adapter generates one crate per source with only
+`//library/std` deps) plus the conformance/property suites. Why
+the check entry is a generated `.skott` wrapper, not the bare
+`.rt`: the adapter names its crate by file stem (so the root is
+`skott_json_core.rt`, the name the ghost import and proofs use)
+and builds a `rattle_binary`, which needs a `main` and an
+allocator a library root must not carry (bare `.rt` fails
+RATTLE-BUILD-LINK); and `using "skott_json_core.rt";` does not
+survive `skott check` because `prepareSources` never copies `.rt`
+imports into the generated crate (only the transpiler's own
+`skottc` driver does — a packages/cli gap, not edited here). The
+wrapper is one item-position `rt{}` passthrough block over the
+root plus an allocator/main trailer only the entry carries
+(`core/make-check-entry.sh`, drift-checked in the gate). proofs/
+aux sits beside the sources (`core/src/proofs/`); gate and
+build-so copies map it to the crate-root `proofs/` Bazel reads.
+AC4 coverage: the entry transpiles with 0 diagnostics and
+coverage `{rtBlock: 1}`; `parseRtBlock` is `passthrough` in
+docs/grammar-coverage.md, so 0 `rejected` hits. The audit-tool
+run for AC5 remains PENDING E03-S06 (in progress; not built
+here); the `[audit] trusted` entry is in place in the E03-S06
+format (`trusted = ["<crate or path>"]`, AC4 of E03-S06).
 
 What "proved" covers: every function in `core/` is `#[total]`
 (termination by loop measures `length - i`); the validator loop
@@ -32,18 +49,29 @@ theorem covers the joined `.so` or the `exports/` boundary crate.
 
 | AC | Status | Evidence |
 |---|---|---|
-| AC1 `validate(&[u8]) -> Result<(), JsonError{code, offset}>`, core proved (no OOB, termination, depth cap) | PASS via gate mode (PENDING `skott check --mode proved`, E02-S08) | `RESULT json-core-proved pass` below; `core/src/lib.rt`, `core/proofs/{Lib,Invariants}.antt` |
+| AC1 `validate(&[u8]) -> Result<(), JsonError{code, offset}>`, core proved (no OOB, termination, depth cap) | PASS (literal) | `skott check --mode proved rt-libs/json/core/src/skott_json_core.skott` → `proved=ok verdict=accepted`, exit 0 (below); also `RESULT json-core-proved pass`; `core/src/skott_json_core.rt`, `core/src/proofs/{Lib,Invariants}.antt` |
 | AC2 vendored JSONTestSuite at pinned commit + sha256, 58 hand cases (every error code, depth beyond cap, 1 MiB string), impl-defined listed | PASS | `SUITE y_pass=95/95 n_pass=188/188`, `HAND pass=58/58`; pin `1ef36fa01286573e846ac449e8683f8833c5b26a`, manifest sha256 `ca992df8…` (over `*.json` + LICENSE, verified in a temp dir before swap) checked by `test/vendor-suite.sh --verify` in the gate; 35 impl-defined cases listed by `test/harness.py` (20 accept / 15 reject). Licence MIT test-only in `rt-libs/json/NOTICE`. Packages do not exist yet (E07-S03/S04); `test-data/` is outside both package trees |
 | AC3 parse accepts exactly what validate accepts; typed accessors; 1000-doc property test, fixed seed 20261221 | PASS | `PROPERTY agree=1000/1000 mismatches=0 accessor_checked=544`, sha256 `254c08a7…` (same seed ⇒ same documents, checked in-process); accessor values (type, string/number spans, array len/item0, object_get) asserted against a Python byte-level reference over the 1000 docs in `test/property.py`; `number_f64` in `exports/` exercised by `test/dlopen_test.c` |
-| AC4 `skott check` + coverage 0 rejected | PENDING E02-S03/E02-S08 | not runnable this round |
+| AC4 `skott check` + coverage 0 rejected | PASS | proved exit 0 and unproved exit 0 on the entry (below); transpile diagnostics=[] coverage={rtBlock:1}, `parseRtBlock` = passthrough (docs/grammar-coverage.md) → 0 `rejected` hits |
 | AC5 trusted-boundary layout + `[audit] trusted` | PASS layout/entry; audit run PENDING E03-S06 | `core/` proved, `exports/` proved=False depends on core; `[audit] trusted = ["rt-libs/json/exports"]` in `skott.toml`; `RESULT json-so-build pass` (sandboxed via `scripts/build-so.sh`); `RESULT json-so-dlopen-r38 pass (informational)` and gating dlopen on r141 printed `JSON_DLOPEN_OK` (7.0 kernel) |
 | AC6 wording strings | PASS (backed, honestly labelled) | `DOCS PASS` from `test/check-docs.py`: README contains "core proved, boundary tested (1M calls, fuzz)", states the joined `.so` is not covered by a theorem, and contains no "fully verified"; the 1M/fuzz claim is backed by recorded `json-boundary` evidence above (BOUNDARY calls=1000001; FUZZ method=libfuzzer-structure-aware-uninstrumented execs=174408797 cov=73 ft=353 corpus=211 — the `.so` cannot be SanitizerCoverage-instrumented at this pin since Rattle emits x86-64 itself, so cov/ft measure the harness's synthetic feedback only, recorded and labelled as such) which check-docs.py now requires |
 | AC7 frozen API + stable error-code table + caller crate | PASS | `RESULT json-caller pass` (caller crate compiles/runs against `validate(&[u8]) -> Result<(), JsonError>` + `parse`); `check-docs.py` extraction diff: 8 codes, source `pub const …: u32` == README table |
 
 ## Gate run (recorded)
 
+Literal `skott check` on r38 (round 4, final committed files,
+`/data/skott-run/e07s02/final.log`):
+
+```
+.skott/out/rt-libs/json/core/src/skott_json_core.rt: unproved=not-run proved=ok verdict=accepted
+PROVED_EXIT=0
+.skott/out/rt-libs/json/core/src/skott_json_core.rt: unproved=ok proved=not-run verdict=accepted
+UNPROVED_EXIT=0
+```
+
 ```
 scripts/r38-gate.sh json
+make-check-entry: CHECK PASS (entry == core + trailer)
 RESULT  json-core-proved     pass
 RESULT  json-bins-build      pass
 RESULT  json-caller          pass
