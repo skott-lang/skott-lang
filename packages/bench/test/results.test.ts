@@ -3,7 +3,11 @@ import { test } from "node:test";
 import { BenchResultsSchema, parseBenchResults } from "../src/results.ts";
 
 const pins = {
-  verus: { version: "0.2026.12.20.7c69201", releaseZipSha256: "e".repeat(64), binarySha256: "a".repeat(64) },
+  verus: {
+    version: "0.2026.12.20.7c69201",
+    releaseZipSha256: "e".repeat(64),
+    binarySha256: "a".repeat(64),
+  },
   rust: {
     toolchain: "1.100.1-x86_64-unknown-linux-gnu",
     rustcSha256: "b".repeat(64),
@@ -76,14 +80,18 @@ test("results: a valid report with 1 failed + 1 capped failure parses and keeps 
 });
 
 test("results: malformed JSON fails closed with a named error", () => {
-  assert.throws(() => parseBenchResults("{not json"), /\[bench\.parseBenchResults\].*not valid JSON/);
+  assert.throws(
+    () => parseBenchResults("{not json"),
+    /\[bench\.parseBenchResults\].*not valid JSON/,
+  );
   assert.throws(() => parseBenchResults(""), /not valid JSON/);
 });
 
 test("results: schema violations fail closed (non-default values, reject paths)", () => {
   // median above max
   assert.throws(
-    () => parseBenchResults(JSON.stringify(report({ cells: [cell({ medianTotalTokens: 99999 })] }))),
+    () =>
+      parseBenchResults(JSON.stringify(report({ cells: [cell({ medianTotalTokens: 99999 })] }))),
     /failed validation/,
   );
   // successCount above seeds

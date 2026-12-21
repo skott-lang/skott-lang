@@ -33,7 +33,10 @@ export function parseBenchResults(text: string): BenchReport {
   }
   const result = BenchReportSchema.safeParse(parsed);
   if (!result.success) {
-    console.error("[bench.parseBenchResults] bench/results.json failed schema validation", result.error);
+    console.error(
+      "[bench.parseBenchResults] bench/results.json failed schema validation",
+      result.error,
+    );
     throw new Error(
       `[bench.parseBenchResults] bench/results.json failed validation: ${result.error.issues
         .map((i) => `${i.path.join(".") || "(root)"}: ${i.message}`)
