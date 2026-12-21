@@ -201,4 +201,27 @@ otherwise `experimental`, BM25 stays, and the label lands in
 
 ## Smoke (round 2, r141 — pipeline proof, not a result)
 
-SMOKE_PENDING
+Run 2026-12-21 on r141 (RTX 2080 Super) under
+`/data/skott-run/spk2-smoke` (the `/data/bulk/spk2` prerequisite
+above is still MAIN/root's to create; the smoke used the
+writable tree and omitted `--require-bulk`):
+
+- Train: `train-spk2.py --limit 200 --max-steps 20` QLoRA fp16
+  exit 0 in 30.4 s of training; split guard dropped exactly the
+  1,204 held-out pairs (`pairs=40468 held-out-dropped=1204
+  train=200`), checkpoint-20 + train-result.json written.
+- Predict: `predict-spk2.py` on 5 AC3a cases + 5 held-out pairs
+  (adapter checkpoint-20, lemma-index filtered) produced
+  predictions end to end. Generation is slow batch-1
+  (~tens of seconds/row on the 2080S) — the full 1,204-pair
+  held-out eval needs batching or a long window; MAIN should
+  budget for it in the launch plan.
+- Score: `score-spk2.mjs` on those 5 cases + 5 pairs exit 0 —
+  fine-tune recall 0.0000, BM25 recall 0.0000, repair rounds
+  with=55 without=55, verdict line `experimental`, results
+  block written between the spk2-results markers, and a
+  bench-ledger entry tagged `jeeves-spk2` appended. After only
+  20 steps on 200 pairs these numbers prove the pipeline, not
+  model quality; **no AC2 verdict is taken from the smoke**
+  (the experimental label lands only if the full-training eval
+  misses the bar).

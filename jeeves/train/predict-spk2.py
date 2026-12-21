@@ -91,6 +91,7 @@ def main():
                    "id": row.get("id"), "lemmas": parse_lemmas(text, valid) if valid is not None else
                    [t for t in dict.fromkeys(re.findall(r"[A-Za-z_][\w'-]*(?:\.[A-Za-z_][\w'-]*)*", text))][:10]}
             out.write(json.dumps(rec) + "\n")
+            out.flush()
     print(f"[predict-spk2] wrote {len(rows)} predictions to {args.out}", file=sys.stderr)
 
 
