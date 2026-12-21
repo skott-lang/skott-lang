@@ -1,5 +1,5 @@
 // Hand-written recursive-descent / Pratt parser for the Skott spike subset.
-import { lex, type Token } from "./lexer.ts";
+import { findRtBlockClose, lex, LexError, type Token } from "./lexer.ts";
 import type {
   Contract,
   Expr,
@@ -362,7 +362,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "passthrough",
     syntax: "rt { ... }",
     notes:
-      "Escape hatch (E02-S04 AC2): body emitted verbatim into .rt, mapped as ONE SourceMapV1 segment. Valid at item level (top level and inside mod blocks).",
+      "Escape hatch (E02-S04 AC2): the lexer masks the body before lexing (brace matching respects strings, char literals and comments), so raw Rattle/AnTT symbols never reach the Skott lexer; body emitted byte-verbatim into .rt, mapped as ONE SourceMapV1 segment; an unterminated block is SKOTT-T002 with span. Valid at item level (top level and inside mod blocks).",
   },
   {
     name: "parseRtImport",
@@ -370,7 +370,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "passthrough",
     syntax: 'using "file.rt";',
     notes:
-      "Escape hatch (E02-S04 AC2): a quoted .rt path is accepted as an import, emitted as an `rt-import` comment; the .rt file itself is copied by the project driver, never transpiled. A non-.rt quoted path is a parse error.",
+      'Escape hatch (E02-S04 AC2): a quoted .rt path is accepted as an import, emitted as `#[path = "<path>"] mod <stem>;`, and the driver (transpileToFiles/CLI) copies the .rt file next to the generated output so the build sees it; never transpiled. A non-.rt quoted path is a parse error.',
   },
   {
     name: "namespace:file-scoped",
@@ -378,7 +378,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "lowered",
     syntax: "namespace X;",
     notes:
-      "E02-S04 AC3: the rest of the file nests inside an emitted `mod x { ... }` wrapper (empty `mod x {}` when nothing follows); never dropped silently. `namespace X { ... }` emits the same wrapper directly.",
+      "E02-S04 AC3: allowed only as the first top-level item of a file — the rest of the file nests inside an emitted `mod x { ... }` wrapper (empty `mod x {}` when nothing follows); never dropped silently. A second file-scoped namespace, or one inside a mod/block, is SKOTT-T003 with span. `namespace X { ... }` emits the same wrapper directly.",
   },
   {
     name: "alias:break-value",
@@ -401,7 +401,20 @@ export class Parser {
 
   constructor(src: string) {
     this.src = src;
-    this.toks = lex(src);
+    try {
+      this.toks = lex(src);
+    } catch (err) {
+      // A coded LexError (unterminated rt{} masking, SKOTT-T002) surfaces
+      // as a classified ParseError so transpile() returns a diagnostic.
+      if (err instanceof LexError && err.code !== null) {
+        throw new ParseError(err.message.replace(/ \(line \d+\)$/, ""), err.line, {
+          code: err.code,
+          col: err.col,
+          endCol: err.endCol,
+        });
+      }
+      throw err;
+    }
     this.lineStarts = [0];
     for (let i = 0; i < src.length; i++) if (src[i] === "\n") this.lineStarts.push(i + 1);
   }
@@ -514,15 +527,17 @@ export class Parser {
 
   parseFile(): FileAst {
     const items: Item[] = [];
+    let first = true;
     while (!this.atEof()) {
-      const item = this.parseItem(false);
+      const item = this.parseItem(false, first ? "first" : "top");
+      first = false;
       if (item) items.push(item);
       // File-scoped `namespace X;`: everything after it nests inside
       // the emitted `mod x { ... }` wrapper (never dropped silently).
       if (item?.k === "mod" && item.fileScoped === true) {
         item.items = [];
         while (!this.atEof()) {
-          const rest = this.parseItem(false);
+          const rest = this.parseItem(false, "nested");
           if (rest) item.items.push(rest);
         }
         break;
@@ -536,42 +551,16 @@ export class Parser {
     this.next(); // 'rt'
     const open = this.expect("{");
     const bodyStart = this.offsetOf(open.line, open.col) + 1;
-    let depth = 1;
-    let i = bodyStart;
-    let inStr = false;
-    let inLineComment = false;
-    let inBlockComment = false;
-    while (i < this.src.length && depth > 0) {
-      const c = this.src[i]!;
-      const n = this.src[i + 1] ?? "";
-      if (inLineComment) {
-        if (c === "\n") inLineComment = false;
-      } else if (inBlockComment) {
-        if (c === "*" && n === "/") {
-          inBlockComment = false;
-          i++;
-        }
-      } else if (inStr) {
-        if (c === "\\") i++;
-        else if (c === '"') inStr = false;
-      } else if (c === '"') inStr = true;
-      else if (c === "/" && n === "/") {
-        inLineComment = true;
-        i++;
-      } else if (c === "/" && n === "*") {
-        inBlockComment = true;
-        i++;
-      } else if (c === "{") depth++;
-      else if (c === "}") depth--;
-      i++;
-    }
-    if (depth !== 0) {
-      throw new ParseError("unterminated rt { ... } escape block", line, {
+    // Same brace matching the lexer used to mask the body: strings, char
+    // literals and comments never count a brace.
+    const closeIdx = findRtBlockClose(this.src, bodyStart);
+    if (closeIdx === -1) {
+      throw new ParseError("unterminated rt { ... } escape block", open.line, {
+        code: "SKOTT-T002",
         col: open.col,
         endCol: open.col + 1,
       });
     }
-    const closeIdx = i - 1; // offset of the matching '}'
     const body = this.src.slice(bodyStart, closeIdx);
     // Advance the token cursor past the matching '}' token.
     while (!this.atEof() && this.offsetOf(this.peek().line, this.peek().col) <= closeIdx) {
@@ -594,7 +583,13 @@ export class Parser {
     const raw = tok.v;
     const inner =
       raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
-    if (tok.t !== "str" || inner === "" || !inner.endsWith(".rt")) {
+    const stem = inner.split("/").pop()?.split("\\").pop()?.replace(/\.rt$/, "") ?? "";
+    if (
+      tok.t !== "str" ||
+      inner === "" ||
+      !inner.endsWith(".rt") ||
+      !/^[A-Za-z_][A-Za-z0-9_]*$/.test(stem)
+    ) {
       throw new ParseError(
         `rt import must be a quoted .rt path, e.g. using "file.rt"; (got ${raw})`,
         tok.line,
@@ -623,7 +618,7 @@ export class Parser {
     return { attrs, inner };
   }
 
-  parseItem(inTrait: boolean): Item | null {
+  parseItem(inTrait: boolean, placement: "first" | "top" | "nested" = "nested"): Item | null {
     const start = this.peek();
     const { attrs, inner } = this.parseAttrs();
     if (inner !== null) return { k: "innerAttr", text: inner, line: start.line };
@@ -634,9 +629,24 @@ export class Parser {
     // namespace X;  (file-scoped: parseFile nests the rest inside `mod x {}`)
     // | namespace X { ... }
     if (this.isKw("namespace")) {
-      this.next();
+      const nsTok = this.next();
       const name = this.expectIdent("namespace name");
-      if (this.eat(";")) {
+      if (this.is(";")) {
+        // File-scoped form: only as the first top-level item of the file.
+        // A second one, or one inside a mod/block, is rejected loudly
+        // (SKOTT-T003) — never an empty wrapper with items outside it.
+        if (placement !== "first") {
+          throw new ParseError(
+            "file-scoped `namespace X;` is only allowed as the first top-level item of a file; use `namespace X { ... }` for a nested module",
+            nsTok.line,
+            {
+              code: "SKOTT-T003",
+              col: nsTok.col,
+              endCol: nsTok.col + Math.max(1, nsTok.v.length),
+            },
+          );
+        }
+        this.next();
         return {
           k: "mod",
           attrs,

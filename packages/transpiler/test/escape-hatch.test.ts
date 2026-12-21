@@ -8,11 +8,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRODUCTIONS, ParseError, parseSource } from "../src/parser.ts";
 import { transpile, SUPPORTED_EDITION } from "../src/index.ts";
+import { transpileToFiles } from "../src/cli.ts";
 import { DiagnosticSchema, SourceMapV1Schema, spanText } from "../../protocol/src/index.ts";
 import { repoRoot } from "./originals.ts";
 
@@ -150,11 +151,83 @@ test("AC2: multi-line rt { ... } body keeps its bytes and its nested braces", ()
 test("AC2: a quoted .rt file import is accepted; a non-.rt quoted import is rejected", () => {
   const out = run('using "lib/helper.rt";\nfn main(): i64 { 42 }');
   assert.deepEqual(out.diagnostics, []);
-  assert.ok(out.rt.includes('// rt-import "lib/helper.rt"'));
+  // Usable, not a comment: a module declaration the build loads via #[path].
+  assert.ok(out.rt.includes('#[path = "lib/helper.rt"] mod helper;'), out.rt);
   assert.throws(
     () => run('using "lib/helper.txt";\nfn main(): i64 { 42 }'),
     (err: unknown) => err instanceof ParseError && /quoted \.rt path/.test(err.message),
   );
+});
+
+test("AC2: rt{} body with Rattle/AnTT unicode operators is byte-verbatim (lexer masks it)", () => {
+  const body = " fn h(): i64 requires { a ≡ b ∧ c → d × e } { 1 } ";
+  const out = run(`rt {${body}}\nfn main(): i64 { 42 }`);
+  assert.deepEqual(out.diagnostics, []);
+  assert.ok(out.rt.includes(body), `unicode body must survive byte-for-byte:\n${out.rt}`);
+  const segs = out.map.segments.filter((s) => s.srcLine === 1 && s.srcCol === 5);
+  assert.equal(segs.length, 1, "unicode rt body mapped as ONE segment");
+});
+
+test("AC2: rt{} brace matching respects nested braces, strings, char literals and comments", () => {
+  const body = " fn h() { let s = \"}\"; let c = '}'; /* } { */ { let x = 2; } } ";
+  const out = run(`rt {${body}}\nfn main(): i64 { 42 }`);
+  assert.deepEqual(out.diagnostics, []);
+  assert.ok(out.rt.includes(body), `body with brace look-alikes verbatim:\n${out.rt}`);
+});
+
+test("AC2 failure path: unterminated rt{} is a coded SKOTT-T002 diagnostic with span, no throw", () => {
+  const out = run("rt { fn h() { 1 }");
+  assert.equal(out.rt, "");
+  assert.equal(out.diagnostics.length, 1);
+  const d = out.diagnostics[0]!;
+  DiagnosticSchema.parse(d);
+  assert.equal(d.code, "SKOTT-T002");
+  assert.equal(d.severity, "error");
+  assert.equal(d.file, "escape.skott");
+  assert.deepEqual(d.span, { startLine: 1, startCol: 4, endLine: 1, endCol: 5 });
+});
+
+test("AC2: CLI copies the imported .rt next to the generated output; missing import fails before writes", () => {
+  const dir = mkdtempSync(join(tmpdir(), "skott-ac2-"));
+  const srcDir = join(dir, "src");
+  const outDir = join(dir, "out");
+  mkdirSync(join(srcDir, "lib"), { recursive: true });
+  mkdirSync(outDir, { recursive: true });
+  const helperBytes = "pub fn seven() -> i64 { 7 }\n";
+  writeFileSync(join(srcDir, "lib", "helper.rt"), helperBytes);
+  const input = join(srcDir, "main.skott");
+  const output = join(outDir, "main.rt");
+  writeFileSync(input, 'using "lib/helper.rt";\nfn main(): i64 { 42 }\n');
+  const cli = join(repoRoot, "packages", "transpiler", "src", "cli.ts");
+  const res = spawnSync("node", [cli, input, "-o", output], { encoding: "utf8", timeout: 60_000 });
+  assert.equal(res.status, 0, `expected exit 0, got ${res.status}: ${res.stderr}`);
+  const copied = join(outDir, "lib", "helper.rt");
+  assert.ok(existsSync(copied), "imported .rt exists in the output dir");
+  assert.equal(readFileSync(copied, "utf8"), helperBytes);
+  assert.ok(readFileSync(output, "utf8").includes('#[path = "lib/helper.rt"] mod helper;'));
+  // Failure path: a missing imported file exits 1 and writes nothing.
+  const badOut = join(outDir, "bad.rt");
+  writeFileSync(join(srcDir, "bad.skott"), 'using "lib/missing.rt";\nfn main(): i64 { 42 }\n');
+  const bad = spawnSync("node", [cli, join(srcDir, "bad.skott"), "-o", badOut], {
+    encoding: "utf8",
+    timeout: 60_000,
+  });
+  assert.equal(bad.status, 1, `expected exit 1, got ${bad.status}: ${bad.stderr}`);
+  assert.equal(existsSync(badOut), false, "no .rt written when an import is missing");
+});
+
+test("AC2: transpileToFiles copies imported .rt files when given an output dir", () => {
+  const dir = mkdtempSync(join(tmpdir(), "skott-ac2b-"));
+  const outDir = join(dir, "out");
+  writeFileSync(join(dir, "helper.rt"), "pub fn one() -> i64 { 1 }\n");
+  const { code, rtImports } = transpileToFiles(
+    'using "helper.rt";\nfn main(): i64 { 42 }',
+    join(dir, "main.skott"),
+    { rtImportsToDir: outDir },
+  );
+  assert.deepEqual(rtImports, ["helper.rt"]);
+  assert.ok(code.includes('#[path = "helper.rt"] mod helper;'));
+  assert.equal(readFileSync(join(outDir, "helper.rt"), "utf8"), "pub fn one() -> i64 { 1 }\n");
 });
 
 test("AC3: file-scoped namespace wraps the rest of the file in `mod x { ... }`", () => {
@@ -165,6 +238,30 @@ test("AC3: file-scoped namespace wraps the rest of the file in `mod x { ... }`",
     out.rt.indexOf("mod foo {") < out.rt.indexOf("fn main"),
     "the following item is inside the wrapper",
   );
+});
+
+test("AC3: a second file-scoped namespace is SKOTT-T003 with span (never an empty wrapper)", () => {
+  const out = run("namespace A;\nnamespace B;\nfn main(): i64 { 42 }");
+  assert.equal(out.rt, "");
+  const d = out.diagnostics[0]!;
+  assert.equal(d.code, "SKOTT-T003");
+  assert.deepEqual(d.span, { startLine: 2, startCol: 1, endLine: 2, endCol: 10 });
+});
+
+test("AC3: a file-scoped namespace inside a mod is SKOTT-T003 with span", () => {
+  const out = run("mod inner {\n  namespace B;\n  fn f(): i64 { 1 }\n}");
+  assert.equal(out.rt, "");
+  const d = out.diagnostics[0]!;
+  assert.equal(d.code, "SKOTT-T003");
+  assert.equal(d.span.startLine, 2);
+  assert.ok(d.span.startCol >= 1 && d.span.endCol > d.span.startCol);
+});
+
+test("AC3: a file-scoped namespace after another top-level item is SKOTT-T003", () => {
+  const out = run("fn main(): i64 { 42 }\nnamespace B;");
+  assert.equal(out.rt, "");
+  assert.equal(out.diagnostics[0]?.code, "SKOTT-T003");
+  assert.equal(out.diagnostics[0]?.span.startLine, 2);
 });
 
 test("AC3: file-scoped namespace with nothing after it still emits `mod x {}` (not dropped)", () => {
@@ -187,6 +284,10 @@ test("AC4: macro format string capturing a capitalised binding warns SKOTT-T201"
 test("AC4: lowercase capture and positional args do not warn", () => {
   assert.deepEqual(run('fn main() { println!("value {title}"); }').diagnostics, []);
   assert.deepEqual(run('fn main() { println!("{}", Title); }').diagnostics, []);
+});
+
+test("AC4: doubled-brace {{Title}} is an escaped literal, not a capture, and does not warn", () => {
+  assert.deepEqual(run('fn main() { println!("value {{Title}}"); }').diagnostics, []);
 });
 
 test("AC4: transpiler CLI writes files and exits 0 with a T201 warning on stderr", () => {

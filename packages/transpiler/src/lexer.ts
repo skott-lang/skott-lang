@@ -10,9 +10,17 @@ export interface Token {
 
 export class LexError extends Error {
   line: number;
-  constructor(msg: string, line: number) {
+  /** SKOTT-T* diagnostic code when this error is a classified rejection. */
+  code: string | null;
+  /** 1-based UTF-16 column of the offending token (1 when unknown). */
+  col: number;
+  endCol: number;
+  constructor(msg: string, line: number, opts?: { code?: string; col?: number; endCol?: number }) {
     super(`${msg} (line ${line})`);
     this.line = line;
+    this.code = opts?.code ?? null;
+    this.col = opts?.col ?? 1;
+    this.endCol = opts?.endCol ?? this.col + 1;
   }
 }
 
@@ -40,7 +48,150 @@ const PUNCTS = [
 ];
 const SINGLES = new Set("(){}[];,.:+-*/%<>=!&|#@?~^$".split(""));
 
-export function lex(src: string): Token[] {
+function skipStringLiteral(src: string, i: number): number {
+  let j = i + 1;
+  while (j < src.length) {
+    const c = src[j]!;
+    if (c === "\\") j += 2;
+    else if (c === '"') return j + 1;
+    else j++;
+  }
+  return src.length;
+}
+
+function skipBlockComment(src: string, i: number): number {
+  let depth = 1;
+  let j = i + 2;
+  while (j < src.length && depth > 0) {
+    if (src[j] === "/" && src[j + 1] === "*") {
+      depth++;
+      j += 2;
+    } else if (src[j] === "*" && src[j + 1] === "/") {
+      depth--;
+      j += 2;
+    } else j++;
+  }
+  return j;
+}
+
+/** Index just past a char literal at `src[i] === "'"`, or past a lifetime. */
+function skipCharOrLifetime(src: string, i: number): number {
+  if (src[i + 1] === "\\") {
+    let j = i + 2;
+    if (src[j] === "u" && src[j + 1] === "{") {
+      j += 2;
+      while (j < src.length && src[j] !== "}") j++;
+      j++;
+    } else if (src[j] === "x") j += 3;
+    else j++;
+    return src[j] === "'" ? j + 1 : i + 1;
+  }
+  const cp = src.codePointAt(i + 1);
+  if (cp !== undefined && cp !== 0x27 && cp !== 0x0a) {
+    const len = cp > 0xffff ? 2 : 1;
+    if (src[i + 1 + len] === "'") return i + 2 + len;
+  }
+  let j = i + 1;
+  while (j < src.length && /[A-Za-z0-9_]/.test(src[j] ?? "")) j++;
+  return j > i + 1 ? j : i + 1;
+}
+
+/**
+ * Offset of the `}` matching the `{` whose body starts at `bodyStart`,
+ * respecting string literals, char literals and (nested) comments so a
+ * brace inside any of them never counts. -1 when unterminated.
+ */
+export function findRtBlockClose(src: string, bodyStart: number): number {
+  let depth = 1;
+  let i = bodyStart;
+  while (i < src.length) {
+    const c = src[i]!;
+    if (c === '"') i = skipStringLiteral(src, i);
+    else if (c === "'") i = skipCharOrLifetime(src, i);
+    else if (c === "/" && src[i + 1] === "/") {
+      while (i < src.length && src[i] !== "\n") i++;
+    } else if (c === "/" && src[i + 1] === "*") i = skipBlockComment(src, i);
+    else if (c === "{") {
+      depth++;
+      i++;
+    } else if (c === "}") {
+      depth--;
+      if (depth === 0) return i;
+      i++;
+    } else i++;
+  }
+  return -1;
+}
+
+/**
+ * Blank out every `rt { ... }` escape body (E02-S04 AC2) before lexing:
+ * the body is raw Rattle/AnTT text whose symbols (\u2261, \u2227, \u2192,
+ * \u00d7, ...) are not Skott tokens and must never reach the lexer. The
+ * `rt` keyword, the braces and all newlines/offsets are preserved (same
+ * length), so token spans stay exact and the parser slices the verbatim
+ * body from the original source. An unterminated block is a coded
+ * SKOTT-T002 LexError anchored at the opening brace.
+ */
+function maskRtEscapeBlocks(src: string): string {
+  const lineStarts: number[] = [0];
+  for (let k = 0; k < src.length; k++) if (src[k] === "\n") lineStarts.push(k + 1);
+  const posOf = (offset: number): { line: number; col: number } => {
+    let lo = 0;
+    let hi = lineStarts.length - 1;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi + 1) / 2);
+      if ((lineStarts[mid] ?? 0) <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return { line: lo + 1, col: offset - (lineStarts[lo] ?? 0) + 1 };
+  };
+  let chars: string[] | null = null;
+  let i = 0;
+  while (i < src.length) {
+    const c = src[i]!;
+    if (c === '"') i = skipStringLiteral(src, i);
+    else if (c === "'") i = skipCharOrLifetime(src, i);
+    else if (c === "/" && src[i + 1] === "/") {
+      while (i < src.length && src[i] !== "\n") i++;
+    } else if (c === "/" && src[i + 1] === "*") i = skipBlockComment(src, i);
+    else if (/[A-Za-z_]/.test(c)) {
+      let j = i;
+      while (j < src.length && /[A-Za-z0-9_]/.test(src[j] ?? "")) j++;
+      if (src.slice(i, j) === "rt") {
+        let k = j;
+        for (;;) {
+          while (k < src.length && /\s/.test(src[k]!)) k++;
+          if (src[k] === "/" && src[k + 1] === "/") {
+            while (k < src.length && src[k] !== "\n") k++;
+          } else if (src[k] === "/" && src[k + 1] === "*") k = skipBlockComment(src, k);
+          else break;
+        }
+        if (src[k] === "{") {
+          const close = findRtBlockClose(src, k + 1);
+          if (close === -1) {
+            const p = posOf(k);
+            throw new LexError("unterminated rt { ... } escape block", p.line, {
+              code: "SKOTT-T002",
+              col: p.col,
+              endCol: p.col + 1,
+            });
+          }
+          chars ??= src.split("");
+          for (let m = k + 1; m < close; m++) {
+            if (chars[m] !== "\n" && chars[m] !== "\r") chars[m] = " ";
+          }
+          i = close + 1;
+          continue;
+        }
+      }
+      i = j;
+    } else i++;
+  }
+  return chars === null ? src : chars.join("");
+}
+
+export function lex(input: string): Token[] {
+  const src = maskRtEscapeBlocks(input);
   const toks: Token[] = [];
   let i = 0;
   let line = 1;

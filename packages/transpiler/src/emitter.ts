@@ -334,6 +334,8 @@ class Emitter {
   closureBindings = new Map<unknown, { index: number; arity: number; name: string }>();
   /** SKOTT-T2xx warnings collected while emitting (E02-S04 AC4). */
   warnings: EmitWarning[] = [];
+  /** `.rt` import paths already emitted as a module declaration (dedupe). */
+  rtImportMods = new Set<string>();
 
   collect(items: Item[]): void {
     for (const it of items) {
@@ -651,8 +653,16 @@ class Emitter {
       }
       case "rtBlock":
         return [{ text: it.body, src: it.line, rtSpan: it.srcSpan }];
-      case "rtImport":
-        return [{ text: `${pad}// rt-import "${it.path}"`, src: it.line }];
+      case "rtImport": {
+        // E02-S04 AC2: a usable module declaration, not a comment — the
+        // driver copies the .rt file next to the generated output at
+        // this relative path, and `#[path]` makes the build load it.
+        if (this.rtImportMods.has(it.path)) return [];
+        this.rtImportMods.add(it.path);
+        const stem = it.path.split("/").pop()?.split("\\").pop()?.replace(/\.rt$/, "") ?? "";
+        const attrPath = it.path.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
+        return [{ text: `${pad}#[path = "${attrPath}"] mod ${stem};`, src: it.line }];
+      }
       case "mod": {
         if (it.items === null) {
           if (it.fileScoped === true) {
@@ -1091,6 +1101,10 @@ class Emitter {
     for (const tok of e.tokens) {
       if (tok.t !== "str") continue;
       for (const m of tok.v.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)(?::[^}]*)?\}/g)) {
+        // `{{Name}}` is an escaped literal brace pair in a format string,
+        // not a capture — skip matches glued to another brace on either side.
+        const at = m.index ?? 0;
+        if (tok.v[at - 1] === "{" || tok.v[at + m[0].length] === "}") continue;
         const name = m[1] ?? "";
         if (capitalised(name) && !isAllCaps(name)) {
           const startCol = tok.col + (m.index ?? 0);

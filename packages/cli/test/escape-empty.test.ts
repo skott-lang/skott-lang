@@ -3,7 +3,7 @@
 // empty temp dir with HOME redirected to a temp dir (never the real
 // ~/.config).
 import assert from "node:assert/strict";
-import { mkdtempSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -24,6 +24,25 @@ test("AC5: skott check in an empty dir hints `skott init`, exits 0, state empty"
   const all = [...c.out, ...c.err].join("\n");
   assert.match(all, /skott init/);
   assert.match(all, /state: empty|state.*empty|empty/);
+});
+
+test("AC5 failure path: readdir failure (file-as-cwd ENOTDIR) never claims the empty state", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "skott-enotdir-proj-"));
+  const home = mkdtempSync(join(tmpdir(), "skott-enotdir-home-"));
+  const fileAsCwd = join(dir, "not-a-dir");
+  writeFileSync(fileAsCwd, "x");
+  const c = capture();
+  // platform darwin: the fallthrough path deterministically exits 3
+  // (macOS remote-only) on any host, without touching a compiler.
+  const code = await main(["check"], {
+    cwd: fileAsCwd,
+    env: { HOME: home },
+    platform: "darwin",
+    ...c,
+  });
+  assert.equal(code, 3);
+  const all = [...c.out, ...c.err].join("\n");
+  assert.doesNotMatch(all, /state: empty|check-empty/);
 });
 
 test("AC5: skott check --json in an empty dir emits an empty-state event + final object", async () => {
