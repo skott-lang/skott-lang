@@ -16,6 +16,7 @@ export const synTheme = {
     { scope: ['constant.numeric', 'constant.language'], settings: { foreground: 'var(--color-syn-num)' } },
     { scope: ['keyword', 'storage.type', 'storage.modifier', 'keyword.control', 'keyword.declaration', 'keyword.modifier'], settings: { foreground: 'var(--color-syn-kw)' } },
     { scope: ['entity.name.function', 'support.function'], settings: { foreground: 'var(--color-syn-fn)' } },
+    { scope: ['meta.embedded'], settings: { foreground: 'var(--color-syn-str)' } },
     { scope: ['variable', 'meta', 'punctuation', 'keyword.operator', 'operator'], settings: { foreground: 'var(--color-syn-punct)' } },
     { scope: ['entity.name.tag', 'support.constant.property-value'], settings: { foreground: 'var(--color-syn-default)' } },
   ],

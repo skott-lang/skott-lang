@@ -15,6 +15,7 @@ order: 2
 | mut fn | `mut fn Deposit(id: u32): Result<(), BankError>` | lowered | Mutable function, lowered with its contracts. |
 | requires / ensures | `requires amount > 0;` | lowered | Contracts are checked by Rattle. |
 | trait declarations | `trait Shape { }` | lowered | Lowered; super-trait bounds pass through raw. |
+| rt { ... } escape hatch | `rt { ... }` | passthrough | Raw Rattle block; the body is emitted verbatim, not transpiled. |
 
 ## Contracts
 

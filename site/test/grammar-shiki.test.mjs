@@ -57,9 +57,17 @@ const TOKEN_KINDS = new Set([...kindLine[1].matchAll(/"([a-z]+)"/g)].map((m) => 
 const INTERNAL = new Set(['owned', 'amp', 'none']);
 // AST node kinds (`k: "ident"`) are compared with === too — not keywords.
 const AST_KINDS = new Set([...parserSrc.matchAll(/k:\s*"([a-z]+)"/g)].map((m) => m[1]));
+// `typeof rec.line === "number"` compares a JS typeof result, not a Skott
+// token value — strip typeof comparisons before scanning === literals so
+// JS type names never enter the keyword set. Census: `rg 'typeof.*==='`
+// over parser.ts hits only those two lines for a string comparison.
+const parserSrcKw = parserSrc.replace(
+  /typeof\s+[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*\s*===\s*"[a-z]+"/g,
+  'typeof x !== ""',
+);
 const parserKw = new Set();
-for (const m of parserSrc.matchAll(/(?:isKw|eatKw)\("([a-z]+)"\)/g)) parserKw.add(m[1]);
-for (const m of parserSrc.matchAll(/===\s*"([a-z]+)"/g)) {
+for (const m of parserSrcKw.matchAll(/(?:isKw|eatKw)\("([a-z]+)"\)/g)) parserKw.add(m[1]);
+for (const m of parserSrcKw.matchAll(/===\s*"([a-z]+)"/g)) {
   if (!TOKEN_KINDS.has(m[1]) && !AST_KINDS.has(m[1]) && !INTERNAL.has(m[1])) parserKw.add(m[1]);
 }
 // `old` is read by the emitter (ensures callee), not parser isKw checks.
@@ -110,6 +118,26 @@ test('grammar-shiki: AC2 keywords record/switch/requires/ensures/in/ref keep the
     const tok = tokenFor(`x ${kw} y`, kw);
     assert.equal(tok?.color, color, `${kw} colour`);
   }
+});
+
+test('grammar-shiki: typeof comparisons in parser sources do not enter the keyword set', () => {
+  assert.ok(!parserKw.has('number'), 'typeof rec.line === "number" leaked into parser keywords');
+});
+
+test('grammar-shiki: rt escape hatch scopes rt as a keyword and its body as raw embedded text', () => {
+  const sample = 'rt { fn f() { g() } }\nlet x = 1;';
+  const rtTok = tokenFor(sample, 'rt');
+  assert.equal(rtTok?.color, 'var(--color-syn-kw)', 'rt should tokenize as a keyword');
+  // Body is raw Rattle, not Skott: words inside (even Skott keywords like
+  // `fn`) carry the embedded/raw colour, never keyword or function colours.
+  // The body may arrive as one chunk, so match tokens containing the word.
+  for (const w of ['fn', 'f', 'g']) {
+    const tok = tokensOf(sample).find((t) => t.text.split(/[^A-Za-z]+/).includes(w));
+    assert.ok(tok, `no token containing ${JSON.stringify(w)} inside rt{}`);
+    assert.equal(tok.color, 'var(--color-syn-str)', `${w} inside rt{} should be raw embedded text, got ${tok.color}`);
+  }
+  // Nested braces are consumed by the block: code after it highlights again.
+  assert.equal(tokenFor(sample, 'let')?.color, 'var(--color-syn-kw)', 'let after rt{} should be a keyword again');
 });
 
 // --- coverage golden rows through Shiki -----------------------------------

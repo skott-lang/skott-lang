@@ -18,6 +18,7 @@ const CONSTRUCT_TO_PRODUCTION = {
   'mut fn': 'tryParseFn',
   'requires / ensures': 'tryParseFn',
   'trait declarations': 'parseTrait',
+  'rt { ... } escape hatch': 'parseRtBlock',
 };
 
 test('syntax.md: every construct status agrees with grammar-coverage.md', () => {
