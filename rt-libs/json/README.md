@@ -13,13 +13,15 @@ cap) as proved by Rattle.
 ## Layout
 
 - `core/` — the proved crate (`skott_json_core`, `rattle_library`,
-  root `core/src/skott_json_core.rt`, proofs beside the source in
-  `core/src/proofs/` — the layout `skott check` aux discovery reads;
-  the Bazel gate copies map it to crate-root `proofs/`). All logic
-  lives here. `core/src/skott_json_core.skott` is the generated
-  `skott check` entry (one `rt{}` passthrough block over the root
-  plus an allocator/main trailer only the entry carries; see
-  `core/make-check-entry.sh`).
+  root `core/src/lib.rt`, a thin wrapper declaring the
+  `skott_json_core` submodule (`core/src/skott_json_core.rt`, where
+  all logic lives) and re-exporting its public surface; proofs
+  beside the sources in `core/src/proofs/` — the layout
+  `skott check` aux discovery reads; the Bazel gate copies map it
+  to crate-root `proofs/`). `core/src/skott_json_core.skott` is the
+  hand-written `skott check` entry (a `using "skott_json_core.rt";`
+  import plus an `rt{}` trailer carrying the targets attr,
+  allocator and `main` only the entry carries).
 - `exports/` — the C ABI export crate (`skott_json_exports`,
   `proved = False`): the trusted boundary. It only marshals
   pointers/lengths and converts a number span to f64. It is the

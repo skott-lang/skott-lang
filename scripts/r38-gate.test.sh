@@ -185,29 +185,14 @@ grep -q 'json) DIR=json' "$ROOT/scripts/r38-gate.sh"
 check "r38-gate.sh has json mode" 0 $?
 grep -q 'json-core-proved' "$ROOT/scripts/r38-gate.sh"
 check "json mode proves the core" 0 $?
-grep -q 'make-check-entry.sh.*--check' "$ROOT/scripts/r38-gate.sh"
-check "json mode drift-checks the skott check entry" 0 $?
-bash "$ROOT/rt-libs/json/core/make-check-entry.sh" --check >/dev/null 2>&1
-check "skott check entry matches core + trailer" 0 $?
+! grep -q 'make-check-entry' "$ROOT/scripts/r38-gate.sh"
+check "json mode no longer drift-checks a generated check entry" 0 $?
+[ ! -e "$ROOT/rt-libs/json/core/make-check-entry.sh" ] && ok=0 || ok=1
+check "make-check-entry.sh retired (import route)" 0 $ok
+grep -q 'using "skott_json_core.rt";' "$ROOT/rt-libs/json/core/src/skott_json_core.skott"
+check "skott check entry uses the .rt import route" 0 $?
 [ -f "$ROOT/rt-libs/json/core/src/skott_json_core.skott" ] && [ -f "$ROOT/rt-libs/json/core/src/proofs/Lib.antt" ] && ok=0 || ok=1
 check "json check entry + beside-source proofs present" 0 $ok
-# Behavioural: --check must FAIL on a drifted entry (temp copy of
-# core/ so the repo entry is never touched).
-TMPD="$(mktemp -d)"; mkdir -p "$TMPD/core/src"
-cp "$ROOT/rt-libs/json/core/src/skott_json_core.rt" "$TMPD/core/src/"
-cp "$ROOT/rt-libs/json/core/make-check-entry.sh" "$TMPD/core/"
-cp "$ROOT/rt-libs/json/core/src/skott_json_core.skott" "$TMPD/core/src/"
-printf '\n// drift\n' >> "$TMPD/core/src/skott_json_core.skott"
-bash "$TMPD/core/make-check-entry.sh" --check >/dev/null 2>&1
-check "make-check-entry --check fails on drifted entry" 1 $?
-# Behavioural: generation with an unreadable core root must fail
-# non-zero and leave no partial entry at the target path.
-rm "$TMPD/core/src/skott_json_core.rt"
-rm -f "$TMPD/core/src/skott_json_core.skott"
-bash "$TMPD/core/make-check-entry.sh" >/dev/null 2>&1
-[ $? -ne 0 ] && [ ! -f "$TMPD/core/src/skott_json_core.skott" ] && ok=0 || ok=1
-check "make-check-entry fails loud, no partial entry, on missing core" 0 $ok
-rm -rf "$TMPD"
 # Static pins: gate + build-so map src/proofs to crate-root proofs/.
 grep -q 'src/proofs.*proofs' "$ROOT/scripts/r38-gate.sh" && grep -q 'core/src/proofs' "$ROOT/scripts/build-so.sh"
 check "gate + build-so map src/proofs to crate-root proofs/" 0 $?
