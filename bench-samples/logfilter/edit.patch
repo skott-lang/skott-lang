@@ -1,0 +1,9 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -106,5 +106,5 @@
+             }
+         }
+     }
+-    eprintln!("matched={matched}");
++    eprintln!("logfilter matched {matched} line(s)");
+ }

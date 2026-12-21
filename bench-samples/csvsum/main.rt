@@ -1,0 +1,143 @@
+//! csvsum COLUMN: reads a CSV document from stdin, skips the first
+//! (header) line, and prints `sum=N rows=N skipped=N` where the sum
+//! is over COLUMN (0-based) of the data rows.
+//!
+//! Behavior:
+//! - COLUMN is a decimal argument; missing or non-decimal usage exits 2.
+//! - A data row counts when it has a field at COLUMN and that field is
+//!   a non-empty decimal u32 (digits only, at most 4294967295).
+//! - Rows failing that check (missing, empty, non-digit or overflow)
+//!   are counted as `skipped`, never partially added.
+//! - The header line is never counted in any field.
+//! - Sum is saturating u64; exit 0 on success, 2 on usage/read error.
+//!
+//! The parser and field extractor are total proved functions with
+//! exact specs (`specs.parsed`, `specs.csv_result`) that mirror the
+//! code step for step, including the overflow cap. `main` is the
+//! unconfined glue: args, stdin, line splitting and printing.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn is_digit(b: u8) -> bool
+    ensures { result ≡ specs.is_digit b }
+{
+    b >= 48 && b <= 57
+}
+
+/// Decimal u32 parse with exact spec: (value, ok). ok is false on the
+/// first non-digit, on an empty field is the caller's concern
+/// (see field_value's has-digit tracking), and on overflow past
+/// 4294967295, where the value is clamped to 4294967295.
+#[total]
+pub fn parse_u32(text: &[u8]) -> (u32, bool)
+    ensures { result.0 ≡ (specs.parsed text.now).0 }
+    ensures { result.1 ≡ (specs.parsed text.now).1 }
+{
+    let mut acc: u64 = 0;
+    let mut ok = true;
+    for &b in text {
+        if ok && is_digit(b) {
+            let d = (b as u64).saturating_sub(48);
+            if acc > 429496729 || (acc == 429496729 && d > 5) {
+                acc = 4294967295;
+                ok = false;
+            } else {
+                acc = acc * 10 + d;
+            }
+        } else {
+            ok = false;
+        }
+    }
+    (acc as u32, ok)
+}
+
+/// Extract field `col` of one CSV line and parse it: returns
+/// (value, ok, found). ok requires found, a non-empty field of
+/// digits, and no overflow.
+#[total]
+pub fn field_value(text: &[u8], col: usize) -> (u32, bool, bool)
+    ensures { result.0 ≡ (specs.csv_result col text.now).4 }
+    ensures { result.1 ≡ (specs.csv_result col text.now).5 }
+    ensures { result.2 ≡ (specs.csv_result col text.now).6 }
+{
+    let mut f_no: usize = 0;
+    let mut acc: u64 = 0;
+    let mut ok = true;
+    let mut has = false;
+    let mut tacc: u64 = 0;
+    let mut tok = true;
+    let mut found = false;
+    for &b in text {
+        if b == 44 {
+            if f_no == col {
+                tacc = acc;
+                tok = ok && has;
+                found = true;
+            }
+            f_no = f_no.saturating_add(1);
+            acc = 0;
+            ok = true;
+            has = false;
+        } else if is_digit(b) && ok {
+            let d = (b as u64).saturating_sub(48);
+            has = true;
+            if acc > 429496729 || (acc == 429496729 && d > 5) {
+                acc = 4294967295;
+                ok = false;
+            } else {
+                acc = acc * 10 + d;
+            }
+        } else {
+            ok = false;
+        }
+    }
+    if f_no == col && !found {
+        tacc = acc;
+        tok = ok && has;
+        found = true;
+    }
+    (tacc as u32, tok, found)
+}
+
+#[unconfined]
+fn main() {
+    use std::io::Read;
+    let mut arguments = std::env::args();
+    let _program = arguments.next();
+    let Some(column_text) = arguments.next() else {
+        eprintln!("usage: csvsum COLUMN < data.csv");
+        std::process::exit(2);
+    };
+    let (column_u32, column_ok) = parse_u32(column_text.as_bytes());
+    if !column_ok || column_text.is_empty() {
+        eprintln!("csvsum: COLUMN must be a decimal number");
+        std::process::exit(2);
+    }
+    let column = column_u32 as usize;
+    let mut text = String::new();
+    let mut stdin = std::io::stdin();
+    match stdin.read_to_string(&mut text) {
+        Ok(_) => {}
+        Err(_) => {
+            eprintln!("csvsum: failed to read stdin");
+            std::process::exit(2);
+        }
+    }
+    let mut sum: u64 = 0;
+    let mut rows: u64 = 0;
+    let mut skipped: u64 = 0;
+    for (index, line) in text.lines().enumerate() {
+        if index == 0 {
+            continue;
+        }
+        let (value, ok, found) = field_value(line.as_bytes(), column);
+        if found && ok {
+            sum = sum.saturating_add(value as u64);
+            rows = rows.saturating_add(1);
+        } else {
+            skipped = skipped.saturating_add(1);
+        }
+    }
+    println!("sum={sum} rows={rows} skipped={skipped}");
+}

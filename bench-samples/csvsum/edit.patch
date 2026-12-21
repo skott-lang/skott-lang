@@ -1,0 +1,9 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -139,5 +139,5 @@
+             skipped = skipped.saturating_add(1);
+         }
+     }
+-    println!("sum={sum} rows={rows} skipped={skipped}");
++    println!("sum: {sum} rows: {rows} skipped: {skipped}");
+ }

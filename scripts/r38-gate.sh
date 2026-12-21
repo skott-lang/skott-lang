@@ -23,6 +23,14 @@
 # transpile + both steps on the package output; token-equality against
 # the hand-written main.rt is reported in the tok column only.
 #
+# `samples` (E05-S10) proves the I/O probes and the 5 sample CLIs
+# under bench-samples/: each probe/sample is placed under
+# tests/skott_samples/<name> (src/main.rt + specs/ + proofs/), built
+# `--unproved` then proved, its one-line edit.patch applied and
+# re-proved, and the original binary smoke-run with fixed input.
+# The 3 probes (args/stdin/file) print the primitive verdict lines
+# that docs/gates/M4-io-probe.md records.
+#
 # `so-build` (E07-S01/SPK9 step 0) runs scripts/build-so.sh on r38
 # (sandboxed via policy-sandbox runSandboxed; recipe details there),
 # then dlopens the .so with a C loader on the run host r141 (and,
@@ -46,7 +54,8 @@ case "$SET" in
   json) DIR=json; BAR=0 ;;  # E07-S02 JSON core (own block below)
   json-boundary) DIR=json-boundary; BAR=0 ;;  # E07-S02 boundary runs on r141 (own block below)
   incremental) DIR=incremental; BAR=0 ;;  # E05-S01 SPK11 timings (guard below; timings land with S01)
-  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build|json|json-boundary|incremental" >&2; exit 2 ;;
+  samples) DIR=samples; BAR=0 ;;  # E05-S10 I/O probes + sample CLIs (own block below)
+  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build|json|json-boundary|incremental|samples" >&2; exit 2 ;;
 esac
 
 # Fork-PR guard: never run on CI for a fork PR.
@@ -81,6 +90,8 @@ SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR skott@$HOST"
 GATE_DIR="/data/skott-run/skott-gate"
 
 echo "=== r38 gate $SET (host $HOST, user skott) ==="
+LOCAL_REV="$(sed -n 's/^[[:space:]]*rev[[:space:]]*=[[:space:]]*"\([0-9a-f]*\)".*/\1/p' "$ROOT/skott.toml" | head -1)"
+echo "COMPILER_REV=${LOCAL_REV:-(not parsed from skott.toml)} (skott.toml [compiler] pin; remote tree /data/skott-run/e02s07/tree/rattle)"
 $SSH id || { echo "r38-gate: ssh skott@$HOST failed" >&2; exit 3; }
 
 # --- so-build set (E07-S01/SPK9 step 0):
@@ -295,6 +306,13 @@ if [ "$SET" = json ]; then
     "skott@$HOST:$GATE_DIR/json-sync/build-so.sh" || { echo "r38-gate: rsync build-so.sh failed" >&2; exit 3; }
 fi
 
+# E05-S10: sync bench-samples/ (probes + 5 sample CLIs) for the samples set.
+if [ "$SET" = samples ]; then
+  $SSH "mkdir -p $GATE_DIR/samples-sync" || { echo "r38-gate: cannot create remote samples dir" >&2; exit 3; }
+  rsync -a --delete "$ROOT/bench-samples/" \
+    "skott@$HOST:$GATE_DIR/samples-sync/" || { echo "r38-gate: rsync bench-samples failed" >&2; exit 3; }
+fi
+
 # E09-S01: sync the authored stdnet probes too (own block; other sets unchanged).
 if [ "$SET" = stdnet ]; then
   $SSH "mkdir -p $GATE_DIR/stdnet-sync" || { echo "r38-gate: cannot create remote stdnet dir" >&2; exit 3; }
@@ -411,6 +429,105 @@ EOF
   done
   echo "SUMMARY stdnet done (binaries in $GATE/stdnet-out)"
   exit 0
+fi
+
+# --- samples set (E05-S10): I/O probes + 5 sample CLIs under bench-samples ---
+# Per crate: place under tests/skott_samples/<name>, build unproved
+# (proved=False twin) then proved; for samples also apply the
+# one-line edit.patch and re-prove, then smoke-run the ORIGINAL
+# binary. Probes smoke the primitive itself (args / stdin lines /
+# file read). Exit 0 iff every row passes.
+if [ "$DIR" = samples ]; then
+  mkdir -p "$GATE/samples-out" "$WORK/out"
+  printf 'hello\n' > "$GATE/samples-out/probe-input.txt"
+  build_target() { # $1 target $2 log; retry once after bazel-server socket death
+    if $BZ build "$1" >"$2" 2>&1 </dev/null; then return 0; fi
+    if grep -qE 'Socket closed|terminated abruptly' "$2" 2>/dev/null; then
+      $BAZEL --output_user_root=$GATE/bazel-root shutdown >/dev/null 2>&1 || true
+      $BZ build "$1" >"$2" 2>&1 </dev/null
+    else
+      return 1
+    fi
+  }
+  sample_build() { # $1 src_dir $2 crate-name $3 log-prefix; sets PRV BLD BIN ERR
+    local src_dir="$1" name="$2" lp="$3" crate="tests/skott_samples/$2"
+    rm -rf "$crate"; mkdir -p "$crate/src"
+    cp "$src_dir/main.rt" "$crate/src/main.rt"
+    [ -d "$src_dir/specs" ] && cp -r "$src_dir/specs" "$crate/specs"
+    [ -d "$src_dir/proofs" ] && cp -r "$src_dir/proofs" "$crate/proofs"
+    cat > "$crate/BUILD.bazel" <<EOF
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(name = "$name", deps = ["//library/std"])
+
+rattle_binary(name = "${name}_unproved", proved = False, deps = ["//library/std"])
+EOF
+    PRV=fail; BLD=fail; ERR=""
+    BIN="$SRC/rattle/bazel-bin/$crate/$name"
+    if build_target "//$crate:${name}_unproved" "$WORK/out/${lp}.build.log"; then BLD=pass; else
+      ERR="$(grep -m1 -E 'ERROR:|error:' "$WORK/out/${lp}.build.log" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+      return 0
+    fi
+    if build_target "//$crate:$name" "$WORK/out/${lp}.prove.log"; then PRV=pass; else
+      ERR="$(grep -m1 -E 'ERROR:|error:' "$WORK/out/${lp}.prove.log" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+    fi
+  }
+  fail=0
+  echo "--- samples: I/O probes (bench-samples/probe/)"
+  for src_dir in "$GATE/samples-sync/probe"/*/; do
+    [ -d "$src_dir" ] || continue
+    pname="$(basename "$src_dir")"; name="probe_$pname"
+    sample_build "$src_dir" "$name" "$name"
+    runst=fail; detail=""
+    if [ "$PRV" = pass ] && [ -x "$BIN" ]; then
+      case "$pname" in
+        args) out="$($BIN hello "two words" "" 2>&1)"; [ "$out" = "args=3 bytes=14" ] && runst=pass; detail="out=$out" ;;
+        stdin) out="$(printf 'a\nb\nc\n' | $BIN 2>&1)"; [ "$out" = "stdin_lines=3" ] && runst=pass; detail="out=$out" ;;
+        file) out="$($BIN $GATE/samples-out/probe-input.txt 2>&1)"; [ "$out" = "file_bytes=6" ] && runst=pass; detail="out=$out" ;;
+      esac
+    fi
+    printf 'RESULT\tprobe-%s\tproved=%s\tunproved=%s\trun=%s\t%s %s\n' "$pname" "$PRV" "$BLD" "$runst" "$detail" "$ERR"
+    echo "PRIMITIVE $pname $([ "$runst" = pass ] && echo PASS || echo FAIL)"
+    [ "$PRV" = pass ] && [ "$BLD" = pass ] && [ "$runst" = pass ] || fail=1
+  done
+  echo "--- samples: 5 sample CLIs (bench-samples/)"
+  for src_dir in "$GATE/samples-sync"/*/; do
+    [ -d "$src_dir" ] || continue
+    name="$(basename "$src_dir")"
+    [ "$name" = probe ] && continue
+    [ -f "$src_dir/main.rt" ] || continue
+    sample_build "$src_dir" "$name" "$name"
+    crate="tests/skott_samples/$name"
+    pat=fail; paterr=""
+    if [ "$PRV" = pass ] && [ -f "$src_dir/edit.patch" ] && command -v patch >/dev/null; then
+      if patch -p1 -d "$crate" < "$src_dir/edit.patch" >"$WORK/out/$name.patch.log" 2>&1 \
+        && build_target "//$crate:$name" "$WORK/out/$name.patched-prove.log"; then
+        pat=pass
+      else
+        paterr="$(grep -m1 -E 'ERROR:|error:|FAILED|patch' "$WORK/out/$name.patch.log" "$WORK/out/$name.patched-prove.log" 2>/dev/null | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+      fi
+    else
+      paterr="edit.patch missing or patch(1) unavailable"
+    fi
+    # Rebuild the original (the patched build overwrote the binary) for the smoke run.
+    smokest=fail; sout=""
+    if [ "$pat" = pass ]; then
+      cp "$src_dir/main.rt" "$crate/src/main.rt"
+      build_target "//$crate:$name" "$WORK/out/$name.reprove.log" >/dev/null 2>&1 || true
+    fi
+    if [ -x "$BIN" ]; then
+      case "$name" in
+        wordcount) sout="$(printf 'hello world\nfoo' | $BIN 2>&1)"; [ "$sout" = "bytes=15 lines=2 words=3 longest=5" ] && smokest=pass ;;
+        csvsum) sout="$(printf 'n,s\na,10\nb,xx\nc,5\n' | $BIN 1 2>&1)"; [ "$sout" = "sum=15 rows=2 skipped=1" ] && smokest=pass ;;
+        logfilter) sout="$(printf 'INFO a\nWARN b\nINFO c\n' | $BIN INFO 2>/dev/null)"; [ "$sout" = "$(printf 'INFO a\nINFO c')" ] && smokest=pass ;;
+        dedup) sout="$(printf 'aabbbcc' | $BIN 2>/dev/null)"; [ "$sout" = "abc" ] && smokest=pass ;;
+        argsum) sout="$($BIN 10 20 x 2>&1)"; [ "$sout" = "sum=30 valid=2 invalid=1" ] && smokest=pass ;;
+      esac
+    fi
+    printf 'RESULT\t%s\tproved=%s\tunproved=%s\tpatched=%s\tsmoke=%s\t%s %s\n' "$name" "$PRV" "$BLD" "$pat" "$smokest" "$paterr" "$ERR"
+    [ "$PRV" = pass ] && [ "$BLD" = pass ] && [ "$pat" = pass ] && [ "$smokest" = pass ] || fail=1
+  done
+  if [ "$fail" = 0 ]; then echo "SUMMARY samples all-pass"; echo "GATE PASS"; exit 0; else echo "SUMMARY samples FAIL"; echo "GATE FAIL"; exit 1; fi
 fi
 
 # --- json set (E07-S02): proved rt-libs/json core + boundary crates ---

@@ -1,0 +1,11 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -91,7 +91,7 @@
+     }
+     let kept = dedup_len_bound(text.as_slice());
+     let removed = count_removed(text.as_slice());
+-    eprintln!("dedup: kept {kept} removed {removed} byte(s)");
++    eprintln!("dedup: kept {kept} byte(s), removed {removed}");
+     let out = dedup_bytes(text.as_slice());
+     let stdout = std::io::stdout();
+     let mut handle = stdout.lock();

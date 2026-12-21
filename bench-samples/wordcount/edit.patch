@@ -1,0 +1,9 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -107,5 +107,5 @@
+         }
+     }
+     let (bytes, lines, words, longest) = stats(text.as_bytes());
+-    println!("bytes={bytes} lines={lines} words={words} longest={longest}");
++    println!("bytes: {bytes} lines: {lines} words: {words} longest: {longest}");
+ }

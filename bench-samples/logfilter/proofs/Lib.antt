@@ -1,0 +1,80 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use suc, zero, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from RattleGenerated.Prelude use
+    Bool, List, [], cond, drop, eqb, false, inl, inr, length, refl, true, ◌≢◌, ◌∷◌, ◌≡◌, ◌⊎◌
+from Rattle.logfilter.crate.needs use
+    starts_with-loop-b-preserved-goal, starts_with-returns-goal,
+    starts_with-returns-then-b-prefix-goal
+from Rattle.logfilter.specs use starts_from
+from native.List use get_elem?
+from std.Logic use ◌⊎◌
+from std.Option use some
+
+pub length_cons : (x : ℕ) (xs : List ℕ) → length (x ∷ xs) ≡ suc (length xs)
+length_cons x xs = refl
+
+pub drop_nil_of_le : (j : ℕ) (xs : List ℕ) → length xs ≤ j → drop j xs ≡ []
+drop_nil_of_le zero [] _ = refl
+drop_nil_of_le (suc k) [] _ = refl
+drop_nil_of_le zero (x ∷ rest) h = absurd (omega only (length_cons x rest, h))
+drop_nil_of_le (suc k) (x ∷ rest) h =
+  drop_nil_of_le k rest (omega only (length_cons x rest, h))
+
+pub starts_from_drop_end : (j : ℕ) (xs ys : List ℕ) → length xs ≤ j
+  → starts_from (drop j xs) ys ≡ true
+starts_from_drop_end j xs ys h = rw (drop_nil_of_le j xs h) refl
+
+pub starts_from_drop_nil : (j : ℕ) (xs : List ℕ) → j < length xs
+  → starts_from (drop j xs) [] ≡ false
+starts_from_drop_nil j [] h = absurd (omega only h)
+starts_from_drop_nil zero (x ∷ rest) _ = refl
+starts_from_drop_nil (suc k) (x ∷ rest) h =
+  starts_from_drop_nil k rest (omega only (length_cons x rest, h))
+
+pub starts_from_drop_step : (j : ℕ) (xs : List ℕ) (b : ℕ) (rest : List ℕ)
+  → get_elem? xs j ≡ some b
+  → starts_from (drop j xs) (b ∷ rest) ≡ starts_from (drop (suc j) xs) rest
+unfolding starts_from
+starts_from_drop_step j [] b rest h = absurd (cc only h)
+starts_from_drop_step zero (x ∷ xs) b rest h = grind only (h)
+starts_from_drop_step (suc k) (x ∷ xs) b rest h =
+  starts_from_drop_step k xs b rest h
+
+pub starts_from_drop_mismatch : (j : ℕ) (xs : List ℕ) (b v : ℕ) (rest : List ℕ)
+  → get_elem? xs j ≡ some v → b ≢ v
+  → starts_from (drop j xs) (b ∷ rest) ≡ false
+unfolding starts_from
+starts_from_drop_mismatch j [] b v rest h _ = absurd (cc only h)
+starts_from_drop_mismatch zero (x ∷ xs) b v rest h hm = grind only (h, hm)
+starts_from_drop_mismatch (suc k) (x ∷ xs) b v rest h hm =
+  starts_from_drop_mismatch k xs b v rest h hm
+
+pub starts_with-returns-then-b-prefix {𝓁} : starts_with-returns-then-b-prefix-goal {𝓁}
+starts_with-returns-then-b-prefix known =
+  grind (starts_from_drop_mismatch known.loop-b.j known.args.prefix.now
+      known.in-Some.field-0.now known.element-prefix.value known.borrow-next.new
+      known.element-prefix.is known.if-b-prefix.is,
+    known.loop-b.invariant, known.next.ensures.value)
+
+pub starts_with-loop-b-preserved {𝓁} : starts_with-loop-b-preserved-goal {𝓁}
+starts_with-loop-b-preserved known =
+  grind (starts_from_drop_step known.loop-b.j known.args.prefix.now
+      known.element-prefix.value known.borrow-next.new known.element-prefix.is,
+    known.loop-b.invariant, known.next.ensures.value, known.len.ensures.value,
+    known.saturating_add-j.ensures.bounds, known.if-j-len.is, known.if-b-prefix.is,
+    known.ranges-loop-b.j)
+
+pub starts_with-returns {𝓁} : starts_with-returns-goal {𝓁}
+starts_with-returns known =
+  let cases : (known.loop-b.j < length known.args.prefix.now)
+      ⊎ (length known.args.prefix.now ≤ known.loop-b.j) = omega in
+  elim cases [
+    inl lt ↦ grind (starts_from_drop_nil known.loop-b.j known.args.prefix.now lt,
+      known.loop-b.invariant, known.len-2.ensures.value)
+  | inr ge ↦ grind (starts_from_drop_end known.loop-b.j known.args.prefix.now
+      known.borrow-next.new ge,
+      known.loop-b.invariant, known.len-2.ensures.value)
+  ]

@@ -1,0 +1,100 @@
+//! argsum: sums its decimal integer arguments and prints
+//! `sum=N valid=N invalid=N`.
+//!
+//! Behavior:
+//! - Arguments are read as raw bytes (`next_bytes`), so a
+//!   non-UTF-8 argument is counted invalid instead of panicking.
+//! - An argument is valid when it is a non-empty string of decimal
+//!   digits whose value fits in u32 (at most 4294967295).
+//! - The program name (first argument) is skipped. With no other
+//!   arguments the result is `sum=0 valid=0 invalid=0`.
+//! - The sum is saturating u64 over the valid values.
+//! - Exit code is 0 whenever the arguments could be read; invalid
+//!   arguments are data, not a usage error, and never exit nonzero
+//!   by themselves.
+//!
+//! The parser and the sum are total proved functions with exact or
+//! bounding specs (`specs.parsed`, and `sum ≤ count * u32::MAX`).
+//! `main` is the unconfined glue over `env::args` bytes. Overflow
+//! in the parser flips `ok` to false at the exact digit that would
+//! exceed the cap, so a value like 4294967296 is invalid rather
+//! than silently clamped.
+//!
+//! Examples:
+//!   argsum            -> `sum=0 valid=0 invalid=0`
+//!   argsum 10 20 32   -> `sum=62 valid=3 invalid=0`
+//!   argsum 7 x 3      -> `sum=10 valid=2 invalid=1`
+//!   argsum 007        -> `sum=7 valid=1 invalid=0`
+//!   argsum -5         -> `sum=0 valid=0 invalid=1` (no sign support)
+//!   argsum 4294967295 4294967295
+//!                     -> `sum=8589934590 valid=2 invalid=0`
+//!   argsum ""           -> `sum=0 valid=0 invalid=1`
+//!
+//! Leading zeros are accepted and contribute their numeric value.
+//! A `--` separator is not special: it is just an invalid argument.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn is_digit(b: u8) -> bool
+    ensures { result ≡ specs.is_digit b }
+{
+    b >= 48 && b <= 57
+}
+
+/// Decimal u32 parse with exact spec: (value, ok). ok is false on
+/// the first non-digit and on overflow past 4294967295, where the
+/// value is clamped to 4294967295. The empty string parses to
+/// (0, true); callers that must reject it check emptiness.
+#[total]
+pub fn parse_u32(text: &[u8]) -> (u32, bool)
+    ensures { result.0 ≡ (specs.parsed text.now).0 }
+    ensures { result.1 ≡ (specs.parsed text.now).1 }
+{
+    let mut acc: u64 = 0;
+    let mut ok = true;
+    for &b in text {
+        if ok && is_digit(b) {
+            let d = (b as u64).saturating_sub(48);
+            if acc > 429496729 || (acc == 429496729 && d > 5) {
+                acc = 4294967295;
+                ok = false;
+            } else {
+                acc = acc * 10 + d;
+            }
+        } else {
+            ok = false;
+        }
+    }
+    (acc as u32, ok)
+}
+
+/// Saturating sum of u32 values, bounded by count times u32::MAX.
+#[total]
+pub fn sum_values(values: &[u32]) -> u64
+    ensures { result ≤ length values.now * 4294967295 }
+{
+    let mut sum: u64 = 0;
+    for &v in values {
+        sum = sum.saturating_add(v as u64);
+    }
+    sum
+}
+
+#[unconfined]
+fn main() {
+    let mut arguments = std::env::args();
+    let _program = arguments.next_bytes();
+    let mut values: Vec<u32> = Vec::new();
+    let mut invalid: u64 = 0;
+    while let Some(bytes) = arguments.next_bytes() {
+        let (value, ok) = parse_u32(bytes);
+        if ok && !bytes.is_empty() {
+            values.push(value);
+        } else {
+            invalid = invalid.saturating_add(1);
+        }
+    }
+    let valid = values.len();
+    println!("sum={} valid={valid} invalid={invalid}", sum_values(values.as_slice()));
+}

@@ -1,0 +1,112 @@
+//! dedup: reads stdin and writes it to stdout with consecutive
+//! duplicate bytes removed (`aabbbcc` becomes `abc`).
+//!
+//! Behavior:
+//! - Input is bytes, not text: NUL and non-UTF-8 bytes pass through.
+//! - Only *consecutive* duplicates collapse; `abba` stays `abba`.
+//! - No trailing newline is added or removed beyond the collapse.
+//! - Empty input produces empty output.
+//! - A one-line summary (`removed N byte(s)`) goes to stderr, so
+//!   stdout stays a clean byte stream for piping.
+//! - Exit code 0 on success, 2 when stdin cannot be read, 3 when
+//!   stdout cannot be written.
+//!
+//! The transform is a total proved function over byte slices with an
+//! exact spec (`specs.dedup`): the output bytes are exactly the spec
+//! list, by induction over the input. `main` is unconfined glue: it
+//! reads stdin to the end, runs the transform and writes the result
+//! to stdout with a raw write loop (bytes are arbitrary, so no text
+//! conversion and no assumptions about the input encoding).
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn is_duplicate(b: u8, prev: u32) -> bool
+    ensures { result ≡ specs.is_dup prev b }
+{
+    b as u32 == prev
+}
+
+#[total]
+pub fn dedup_bytes(text: &[u8]) -> Vec<u8>
+    ensures { result ≡ specs.dedup text.now }
+{
+    let mut kept: Vec<u8> = Vec::new();
+    let mut prev: u32 = 256;
+    for &b in text {
+        let bv = b as u32;
+        if !is_duplicate(b, prev) {
+            kept.push(b);
+        }
+        prev = bv;
+    }
+    kept
+}
+
+#[total]
+pub fn dedup_len_bound(text: &[u8]) -> usize
+    ensures { result ≤ length text.now }
+{
+    let mut n: usize = 0;
+    let mut prev: u32 = 256;
+    for &b in text {
+        let bv = b as u32;
+        if !is_duplicate(b, prev) {
+            n = n.saturating_add(1);
+        }
+        prev = bv;
+    }
+    n
+}
+
+/// Number of bytes the transform removes: input length minus the
+/// deduped length, counted directly in the same single pass shape.
+#[total]
+pub fn count_removed(text: &[u8]) -> usize
+    ensures { result ≤ length text.now }
+{
+    let mut removed: usize = 0;
+    let mut prev: u32 = 256;
+    for &b in text {
+        let bv = b as u32;
+        if is_duplicate(b, prev) {
+            removed = removed.saturating_add(1);
+        }
+        prev = bv;
+    }
+    removed
+}
+
+#[unconfined]
+fn main() {
+    use std::io::Read;
+    let mut text = Vec::new();
+    let mut stdin = std::io::stdin();
+    match stdin.read_to_end(&mut text) {
+        Ok(_) => {}
+        Err(_) => {
+            eprintln!("dedup: failed to read stdin");
+            std::process::exit(2);
+        }
+    }
+    let kept = dedup_len_bound(text.as_slice());
+    let removed = count_removed(text.as_slice());
+    eprintln!("dedup: kept {kept} removed {removed} byte(s)");
+    let out = dedup_bytes(text.as_slice());
+    let stdout = std::io::stdout();
+    let mut handle = stdout.lock();
+    use std::io::Write;
+    let mut rest = out.as_slice();
+    while !rest.is_empty() {
+        match handle.write(rest) {
+            Ok(0) => break,
+            Ok(n) => {
+                rest = rest.split_at(n).1;
+            }
+            Err(_) => {
+                eprintln!("dedup: failed to write stdout");
+                std::process::exit(3);
+            }
+        }
+    }
+}

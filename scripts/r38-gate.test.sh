@@ -266,6 +266,21 @@ check "contracts block keeps first failing step (static pin)" 0 $?
 grep -q 'c99_tmp_failpath.*FAIL.*transpile.*transpile-fail' "$ROOT/docs/gates/M1-spk3b.md"
 check "live r38 transpile-fail evidence recorded (E02-S06 round 2)" 0 $?
 
+# 12. E05-S10: the samples gate proves bench-samples probes + CLIs,
+#     applies each one-line edit.patch and re-proves, smoke-runs the
+#     originals, and prints per-primitive verdicts. Static pins only;
+#     live evidence is the recorded run in docs/gates/M4-io-probe.md.
+grep -q 'samples) DIR=samples' "$ROOT/scripts/r38-gate.sh"
+check "r38-gate.sh has samples mode (E05-S10, static pin)" 0 $?
+grep -q 'bench-samples/' "$ROOT/scripts/r38-gate.sh" && grep -q 'edit.patch' "$ROOT/scripts/r38-gate.sh"
+check "samples gate syncs bench-samples and applies edit.patch (static pin)" 0 $?
+grep -q 'PRIMITIVE $pname' "$ROOT/scripts/r38-gate.sh"
+check "samples gate prints per-primitive verdicts (static pin)" 0 $?
+grep -q '3237c1496bb7566637d2bacf51c67d8c984d4e56' "$ROOT/docs/gates/M4-io-probe.md"
+check "M4-io-probe gate records compiler rev (static pin)" 0 $?
+grep -q 'Socket closed|terminated abruptly' "$ROOT/scripts/r38-gate.sh" && grep -q 'bazel-root shutdown' "$ROOT/scripts/r38-gate.sh"
+check "samples build retries once after bazel socket death (static pin)" 0 $?
+
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
 exit "$fails"

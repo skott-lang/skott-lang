@@ -1,0 +1,29 @@
+//! I/O probe (args): reads command-line arguments as raw bytes and
+//! prints `args=N bytes=N` (program name excluded) to stdout.
+//! The length sum is a total proved function; argument iteration
+//! lives in the unconfined main.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn sum_lengths(lengths: &[usize]) -> usize
+    ensures { result ≤ length lengths.now * 18446744073709551615 }
+{
+    let mut sum: usize = 0;
+    for &n in lengths {
+        sum = sum.saturating_add(n);
+    }
+    sum
+}
+
+#[unconfined]
+fn main() {
+    let mut arguments = std::env::args();
+    let _program = arguments.next_bytes();
+    let mut lengths: Vec<usize> = Vec::new();
+    while let Some(bytes) = arguments.next_bytes() {
+        lengths.push(bytes.len());
+    }
+    let count = lengths.len();
+    println!("args={count} bytes={}", sum_lengths(lengths.as_slice()));
+}

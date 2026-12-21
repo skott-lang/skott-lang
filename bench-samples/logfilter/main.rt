@@ -1,0 +1,110 @@
+//! logfilter PREFIX: copies stdin lines that start with PREFIX to
+//! stdout, then prints `matched=N` to stderr. With no PREFIX argument
+//! it exits 2 with a usage line on stderr.
+//!
+//! Behavior:
+//! - Matching is a literal byte-prefix test (not a word test): the
+//!   prefix `INFO` also matches the line `INFORMATION ...`.
+//! - An empty PREFIX argument matches every line.
+//! - Lines are echoed byte-for-byte, each followed by `\n` (a final
+//!   input line without a newline is echoed with one added).
+//! - `matched=N` on stderr counts echoed lines; stdout stays clean
+//!   for piping. Exit 0 on success, 2 on usage error.
+//!
+//! The prefix test is a total proved function with an exact spec
+//! (`specs.starts_from`); `main` is the unconfined glue doing args,
+//! stdin lines and printing.
+//!
+//! Examples:
+//!   input:  `INFO boot ok`, `WARN disk low`, `INFORMATION desk`
+//!   prefix: `INFO`  -> echoes lines 1 and 3, `matched=2` on stderr
+//!   prefix: `WARN`  -> echoes line 2 only
+//!   prefix: ``      -> echoes every line
+//!
+//! Notes and limits:
+//! - Input is processed one line at a time, so memory use is one
+//!   line (plus the longest line's length, which is unbounded).
+//! - CRLF input: a trailing `\r` is part of the line and part of
+//!   any echoed line; only the final `\n` is stripped for testing
+//!   and re-added on output.
+//! - PREFIX is taken from the raw argument bytes, so non-UTF-8
+//!   prefixes work and never panic.
+//! - Exit 3 is used only when stdout refuses a write; a stdin read
+//!   error exits 2 after any lines already echoed stay echoed.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn starts_with(line: &[u8], prefix: &[u8]) -> bool
+    ensures { result ≡ specs.starts_from prefix.now line.now }
+{
+    let mut j: usize = 0;
+    for &b in line {
+        if j >= prefix.len() {
+            return true;
+        }
+        if b != prefix[j] {
+            return false;
+        }
+        j = j.saturating_add(1);
+    }
+    j == prefix.len()
+}
+
+/// The line without a trailing newline byte, when it has one.
+#[total]
+pub fn without_newline(line: &[u8]) -> &[u8]
+    ensures { result.now ≡ take (length result.now) line.now }
+    ensures { length result.now ≤ length line.now }
+    ensures { length line.now ≤ length result.now + 1 }
+{
+    let mut n = line.len();
+    let mut last: u8 = 0;
+    for &b in line {
+        last = b;
+    }
+    if n > 0 && last == 10 {
+        n -= 1;
+    }
+    line.split_at(n).0
+}
+
+#[unconfined]
+fn main() {
+    use std::io::{BufRead, Write};
+    let mut arguments = std::env::args();
+    let _program = arguments.next_bytes();
+    let Some(prefix) = arguments.next_bytes() else {
+        eprintln!("usage: logfilter PREFIX < input.log");
+        std::process::exit(2);
+    };
+    let prefix: Vec<u8> = prefix.to_vec();
+    let stdin = std::io::stdin();
+    let mut lock = stdin.lock();
+    let stdout = std::io::stdout();
+    let mut out = stdout.lock();
+    let mut matched: u64 = 0;
+    loop {
+        let mut line = String::new();
+        match lock.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {
+                let trimmed = without_newline(line.as_bytes());
+                if starts_with(trimmed, prefix.as_slice()) {
+                    if out.write_all(trimmed).is_err()
+                        || out.write_all(b"\n").is_err()
+                    {
+                        eprintln!("logfilter: failed to write stdout");
+                        std::process::exit(3);
+                    }
+                    matched = matched.saturating_add(1);
+                }
+            }
+            Err(_) => {
+                eprintln!("logfilter: failed to read stdin");
+                std::process::exit(2);
+            }
+        }
+    }
+    eprintln!("matched={matched}");
+}

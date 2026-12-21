@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.csvsum.crate.given use field_value-given, parse_u32-given
+use Rattle.csvsum.specs as specs
+from Rattle.csvsum.specs use csv_from, csv_init, parsed
+from RattleGenerated.Prelude use length, ◌+◌, ◌≤◌, ◌≡◌
+
+abbrev pub parse_u32 {𝓁} : parse_u32-given {𝓁, _}
+parse_u32 = record {
+  loop-b = λ now. (specs.parse_from (now.acc, now.ok) now.b-iterator ≡ parsed now.text.now)
+    × (now.acc ≤ 4294967295);
+}
+
+abbrev pub field_value {𝓁} : field_value-given {𝓁, _}
+field_value = record {
+  loop-b = λ now. (csv_from now.col (now.f_no, now.acc, now.ok, now.has, now.tacc, now.tok, now.found) now.b-iterator
+      ≡ csv_from now.col csv_init now.text.now)
+    × (now.acc ≤ 4294967295) × (now.tacc ≤ 4294967295)
+    × (now.f_no + length now.b-iterator ≤ length now.text.now + 1);
+}

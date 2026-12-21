@@ -1,0 +1,10 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.probe_stdin.crate.given use count_newlines-given
+from RattleGenerated.Prelude use length, ◌+◌, ◌≤◌
+
+abbrev pub count_newlines {𝓁} : count_newlines-given {𝓁, _}
+count_newlines = record {
+  loop-b = λ now. now.count + length now.b-iterator ≤ length now.text.now;
+}
