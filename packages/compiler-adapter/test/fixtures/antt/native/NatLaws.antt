@@ -1,0 +1,34 @@
+-- Authored fixture for the AnTT index extractor tests (E03-S06 AC7).
+-- Written for this repo; not copied from any upstream file. The names
+-- match lemmas that exist in the pinned AnTT library so the authored
+-- (query, expected) pairs in the test mirror real lookups.
+from Prim.Native.Nat use suc, zero, ℕ
+
+pub data Shade where
+  pale : Shade
+  deep : Shade
+
+pub zero-add : (n : ℕ) → zero + n ≡ n
+zero-add n = n
+
+pub add_assoc : (n m k : ℕ) → n + m + k ≡ n + (m + k)
+add_assoc n m k = refl
+
+pub add_comm : (n m : ℕ) → n + m ≡ m + n
+add_comm n m = refl
+
+pub le_refl : (n : ℕ) → n ≤ n
+le_refl n = refl
+
+pub le_trans : {n m k : ℕ} → n ≤ m → m ≤ k → n ≤ k
+le_trans h1 h2 = refl
+
+pub suc-add : (n m : ℕ) → suc n + m ≡ suc (n + m)
+suc-add n m = refl
+
+helper-extra : (n : ℕ) → n + zero ≡ n
+unfolding helper-extra
+helper-extra n = refl
+  where
+    inner-step : (n : ℕ) → n ≡ n
+    inner-step n = refl
