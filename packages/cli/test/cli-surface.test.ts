@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -7,7 +7,7 @@ import { VersionInfoSchema } from "../../protocol/src/index.ts";
 import { defaultGateSeams, resetUnsafeConfirmationForTests, type GateSeams } from "../../policy-sandbox/src/index.ts";
 import { looksLikeSecretValue, runConfigCommand, shannonEntropy } from "../src/config.ts";
 import { runDoctorCommand } from "../src/doctor.ts";
-import { EXIT_CODES } from "../src/exit-codes.ts";
+import { EXIT_CODES, mapProgrammeExit } from "../src/exit-codes.ts";
 import { main } from "../src/index.ts";
 import { runRemoteSession, type RemoteRunResult } from "../src/remote.ts";
 
@@ -336,6 +336,36 @@ test("config: long random-looking value rejected by SHAPE under a neutral name (
   assert.ok(looksLikeSecretValue("a1b2c3d4e5f6a7b8c9d0e1f2a3b4c5d6e7f8"));
 });
 
+test("exit table: mapProgrammeExit maps every programme exit into {0..4} (AC1 HIGH-1 sink helper)", () => {
+  assert.equal(mapProgrammeExit(0), 0);
+  assert.equal(mapProgrammeExit(1), 1);
+  assert.equal(mapProgrammeExit(2), 2);
+  assert.equal(mapProgrammeExit(3), 3);
+  assert.equal(mapProgrammeExit(4), 4);
+  assert.equal(mapProgrammeExit(7), 1);
+  assert.equal(mapProgrammeExit(124), 1);
+  assert.equal(mapProgrammeExit(137), 1);
+  assert.equal(mapProgrammeExit(-1), 1);
+  assert.equal(mapProgrammeExit(null), 3);
+  assert.equal(mapProgrammeExit(undefined), 3);
+});
+
+test("config: slash-bearing random secret is rejected by SHAPE — '/' anywhere is no exemption (AC4 MEDIUM)", async () => {
+  const slashy = "xK9f2Qw8PzR4mNv7/TyH3sJ6dKq9Bm4Zx";
+  assert.ok(slashy.length >= 32 && shannonEntropy(slashy) >= 3.8, "fixture sanity: long + high entropy");
+  assert.equal(looksLikeSecretValue(slashy), true, "slashy random secret must be flagged");
+  assert.equal(looksLikeSecretValue(`${slashy}/extra9Qw"`), true, "trailing slash segment must not exempt either");
+  const home = mkdtempSync(join(tmpdir(), "skott-home-slashy-"));
+  const c = capture();
+  const code = await main(["config", "set", "jeeves.model", slashy], { env: { HOME: home }, ...c });
+  assert.equal(code, 2);
+  assert.ok(!c.err.join("\n").includes(slashy) && !c.out.join("\n").includes(slashy), "rejected value never echoed");
+  assert.equal(existsSync(join(home, ".config", "skott", "config.toml")), false, "nothing written");
+  // Endpoint key: shape leg is exempt there (URL validated separately), same shape elsewhere is not.
+  assert.equal(looksLikeSecretValue("https://xK9f2Qw8PzR4mNv7TyH3sJ6dKq9Bm4Zx.example.com/v1", "jeeves.endpoint"), false, "endpoint URL exempt by key");
+  assert.equal(runConfigCommand({ paths: ["set", "jeeves.endpoint", "https://api.example.com/v1"], homeDir: home }).exit, 0);
+});
+
 test("config: shape rule passes a path, a URL and model names (no false positives) (AC4)", () => {
   assert.equal(looksLikeSecretValue("/data/skott-run/e02s07/tree/rattle"), false, "path");
   assert.equal(looksLikeSecretValue("https://api.openai.com/v1"), false, "URL");
@@ -345,6 +375,32 @@ test("config: shape rule passes a path, a URL and model names (no false positive
   const home = mkdtempSync(join(tmpdir(), "skott-home-ok-"));
   assert.equal(runConfigCommand({ paths: ["set", "jeeves.endpoint", "https://api.openai.com/v1"], homeDir: home }).exit, 0);
   assert.equal(runConfigCommand({ paths: ["set", "jeeves.model", "claude-sonnet-4-5-20250929"], homeDir: home }).exit, 0);
+});
+
+test("run: unsupported [language].edition exits 2 on local source path before building (AC1 LOW)", async () => {
+  const root = project({ toml: `[language]\nedition = "9.9"\n[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n` });
+  const c = capture();
+  let localRunCalls = 0;
+  const code = await main(["run", "main.rt"], {
+    platform: "linux", kernelRelease: "7.0.0-29-generic", cwd: root,
+    env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" },
+    gate: fakeGate({ sandboxAvailable: () => true }),
+    localRun: async () => { localRunCalls++; return { exitCode: 0, stdout: "", stderr: "" }; },
+    ...c,
+  });
+  assert.equal(code, 2);
+  assert.match(c.err.join("\n"), /edition/);
+  assert.equal(localRunCalls, 0, "nothing executed");
+});
+
+test("config: set refuses on unreadable existing config instead of overwriting it (AC4 LOW)", async () => {
+  const home = mkdtempSync(join(tmpdir(), "skott-home-unreadable-"));
+  // A directory where the config file belongs: reads fail deterministically (EISDIR) on any uid.
+  mkdirSync(join(home, ".config", "skott", "config.toml"), { recursive: true });
+  const result = runConfigCommand({ paths: ["set", "ssh.alias", "r38"], homeDir: home });
+  assert.equal(result.exit, 3);
+  assert.match(result.lines.join("\n"), /cannot read|unreadable/i);
+  assert.ok(existsSync(join(home, ".config", "skott", "config.toml")), "existing entry untouched (still a directory, no fresh overwrite)");
 });
 
 test("config: apiKeyEnv must be an env-var NAME; unknown keys and missing config exit defined codes (AC4)", async () => {

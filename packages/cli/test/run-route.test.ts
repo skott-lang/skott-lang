@@ -227,6 +227,30 @@ test("run route: build failure on the build host propagates its code, nothing is
   assert.equal(fakes.runLaunches, 0);
 });
 
+test("run route: programme exit is mapped into the CLI table at the routed sink — 7→1, 2→2, 3→3, 4→4, 0→0 (AC1 HIGH-1)", async () => {
+  for (const [runExit, expected] of [[7, 1], [2, 2], [3, 3], [4, 4], [0, 0], [1, 1]] as const) {
+    const root = mkdtempSync(join(tmpdir(), "skott-run-exitmap-"));
+    const fakes = routedFakes({ runExit });
+    const code = await runRoutedRun({
+      buildHost: BUILD_HOST,
+      runHost: RUN_HOST,
+      remoteDirBase: "/data/skott-run",
+      sourcePath: "main.rt",
+      projectRoot: root,
+      localVersion: LOCAL_VERSION,
+      writeOut: () => {},
+      writeErr: () => {},
+      seams: fakes.seams,
+      pollMs: 1,
+      sessionId: RUN_SESSION,
+      jobId: RUN_JOB,
+      buildSessionId: BUILD_SESSION,
+      buildJobId: BUILD_JOB,
+    });
+    assert.equal(code, expected, `programme exit ${runExit} must map to CLI ${expected}`);
+  }
+});
+
 test("buildInnerRunSpec: run jobs carry the run host role (no Bazel probe on r141) (AC3)", () => {
   const spec = buildInnerRunSpec(
     { command: "run", args: ["/data/skott-run/S1/main"], jobId: "J1", sessionId: "S1", mode: "both" },

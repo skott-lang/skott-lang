@@ -24,7 +24,7 @@ import { USAGE, UsageError, parseArgv, unsafeScopeError, type ParsedArgs } from 
 import { runConfigCommand, resolveHome } from "./config.ts";
 import { coreBuild, coreCheck, coreSetup } from "./core.ts";
 import { runDoctorCommand } from "./doctor.ts";
-import { EXIT_CODES, EXIT_CODE_MEANINGS } from "./exit-codes.ts";
+import { EXIT_CODES, EXIT_CODE_MEANINGS, mapProgrammeExit } from "./exit-codes.ts";
 import { readCompilerPin, readEdition, readRemoteConfig, readRemoteCpuset, SUPPORTED_EDITION } from "./pin.ts";
 import {
   assertSafeRemotePath,
@@ -169,6 +169,16 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   const belowFloor = platform !== "linux" || !kernelAtLeastRunFloor(kernel);
   const wantsRoute = belowFloor || runHost !== null;
   const isSource = /\.(rt|rs)$/.test(target);
+  // E03-S11 AC1 (cap LOW): a source run builds, so the unsupported-
+  // edition usage gate enforced by check/build applies here too —
+  // before either the routed or the local build, never after.
+  if (isSource) {
+    const edition = readEdition(root);
+    if (edition !== null && edition !== SUPPORTED_EDITION) {
+      writeErr(`skott: [language].edition ${JSON.stringify(edition)} is not supported (supported: ${SUPPORTED_EDITION}); edit skott.toml or run skott migrate when a migrator exists`);
+      return EXIT_CODES.usage;
+    }
+  }
   if (wantsRoute && !parsed.local) {
     if (runHost === null) {
       writeErr(
@@ -258,9 +268,7 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
       gate,
     );
     emitOutput(ran.stdout, ran.stderr);
-    if (ran.exitCode === EXIT_CODES.ok) return EXIT_CODES.ok;
-    if (ran.exitCode === 2 || ran.exitCode === 3 || ran.exitCode === 4) return ran.exitCode;
-    return EXIT_CODES.proofFailed;
+    return mapProgrammeExit(ran.exitCode);
   } catch (error) {
     if (error instanceof SandboxRefusal) {
       writeErr(error.message);

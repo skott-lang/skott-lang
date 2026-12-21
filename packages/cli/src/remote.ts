@@ -23,6 +23,7 @@ import {
   type RunSpec,
 } from "@skott-lang/policy-sandbox";
 import { sanitizedCrateName } from "@skott-lang/compiler-adapter";
+import { mapProgrammeExit } from "./exit-codes.ts";
 
 
 /**
@@ -694,6 +695,24 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
+/**
+ * Boundary-map a result event's raw programme exit into the CLI
+ * table BEFORE schema validation (cap HIGH-1): a remote producer
+ * that emits the programme's raw exit (e.g. 7) must neither leak it
+ * to our process exit nor make the whole terminal event malformed
+ * (schema exit is {0..4}). Numeric exits outside the table map via
+ * mapProgrammeExit (7→1); non-numeric exits stay untouched so the
+ * schema still rejects the line as malformed.
+ */
+function normalizeRawResultExit(raw: unknown): unknown {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) return raw;
+  const result = (raw as { result?: unknown }).result;
+  if (typeof result !== "object" || result === null || Array.isArray(result)) return raw;
+  const exit = (result as { exit?: unknown }).exit;
+  if (typeof exit !== "number") return raw;
+  return { ...(raw as object), result: { ...(result as object), exit: mapProgrammeExit(exit) } };
+}
+
 /** Parse NDJSON RemoteEvents; unparsable/malformed lines are COUNTED, never silently dropped (a stream of garbage must count toward the poll give-up bound, not read as health). */
 function parseRemoteEventsDetailed(text: string): { events: RemoteEvent[]; malformed: number } {
   const out: RemoteEvent[] = [];
@@ -701,7 +720,7 @@ function parseRemoteEventsDetailed(text: string): { events: RemoteEvent[]; malfo
   for (const line of text.split("\n")) {
     if (line.trim().length === 0) continue;
     try {
-      const parsed = RemoteEventSchema.safeParse(JSON.parse(line) as unknown);
+      const parsed = RemoteEventSchema.safeParse(normalizeRawResultExit(JSON.parse(line) as unknown));
       if (parsed.success) out.push(parsed.data);
       else {
         malformed++;
@@ -893,7 +912,9 @@ export async function runRemoteSession(opts: RemoteSessionOptions): Promise<numb
     console.error("[cli.remote fetch] failed", error);
     writeErr("note: result.json fetch failed; result event above is authoritative");
   }
-  return resultExit ?? 3;
+  // Sink map (defense in depth over the parse-boundary map): a raw
+  // programme exit never reaches the process exit unmapped (HIGH-1).
+  return mapProgrammeExit(resultExit);
 }
 
 /** Local `remote-tail` proxy over ssh (one-shot): prints NDJSON events, resumable via --since. */
@@ -1364,5 +1385,8 @@ export async function runRoutedRun(opts: RoutedRunOptions): Promise<number> {
     writeErr("skott run: job lost on the run host (remote pid and result both absent)");
     return 3;
   }
-  return resultExit ?? 3;
+  // Sink map: mirror the local run mapping (0→0, 2/3/4 pass, else 1;
+  // no result → 3) so a raw programme exit (e.g. 7) is never the CLI
+  // exit (HIGH-1).
+  return mapProgrammeExit(resultExit);
 }

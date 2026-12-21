@@ -19,6 +19,22 @@ export const EXIT_CODES = {
 
 export type ExitCode = (typeof EXIT_CODES)[keyof typeof EXIT_CODES];
 
+/**
+ * Map any programme/child exit code into this table at the boundary
+ * that returns it to the process (cap HIGH-1 class: never pass a raw
+ * child exit straight through). 0/2/3/4 pass through; 1 and every
+ * other non-zero code (7, 124, 137, negative) mean the executed
+ * programme/proof failed → 1; a missing code (null/undefined: no
+ * result ever arrived) means the environment/job is gone → 3.
+ * Mirrors the local `skott run` mapping and policy-sandbox's
+ * normalizeJobExit for job results.
+ */
+export function mapProgrammeExit(code: number | null | undefined): ExitCode {
+  if (code === null || code === undefined) return EXIT_CODES.envMissing;
+  if (code === EXIT_CODES.ok || code === EXIT_CODES.usage || code === EXIT_CODES.envMissing || code === EXIT_CODES.policyRefused) return code;
+  return EXIT_CODES.proofFailed;
+}
+
 /** Human one-liner for a code, used in `--json` final objects and docs. */
 export const EXIT_CODE_MEANINGS: Readonly<Record<ExitCode, string>> = {
   0: "ok",

@@ -16,8 +16,12 @@
  *     AKIA…, xox[bpas]-), or a token-like single word (no `/`, no
  *     `://`, no whitespace) of length >= 24 with Shannon entropy
  *     >= 3.8 bits/char and (length >= 32 or entropy >= 4.5).
- *     Paths (contain `/`), URLs (contain `://`) and ordinary model
- *     names (shorter / lower entropy) pass — see the unit tests.
+ *     The ONLY shape exemptions are exact shapes, never a character
+ *     anywhere in the string (cap MEDIUM): a path-shaped value
+ *     (leading `/`, `./`, `../`, `~/`, drive or UNC prefix), a
+ *     URL-shaped value (`scheme://…` at the start), or the
+ *     `jeeves.endpoint` key itself (separately validated as an
+ *     http(s) URL). Ordinary model names pass — see unit tests.
  */
 import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
@@ -54,14 +58,28 @@ export function shannonEntropy(value: string): number {
   return entropy;
 }
 
+/** Path-shaped: absolute/relative/drive/UNC path PREFIX, not a `/` anywhere. */
+function isPathShaped(value: string): boolean {
+  return value.startsWith("/") || value.startsWith("./") || value.startsWith("../") || value.startsWith("~/") || value.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(value);
+}
+
+/** URL-shaped: a scheme at the very start, not `://` anywhere. */
+function isUrlShaped(value: string): boolean {
+  return /^[A-Za-z][A-Za-z0-9+.-]*:\/\//.test(value);
+}
+
 /**
  * Shape test for a plaintext-secret-looking value (rule 2 above).
- * Deliberately NOT exported values: the caller must never log `value`.
+ * `key` matters only for the `jeeves.endpoint` exemption: that key's
+ * value is shape-exempt (separately required to be a valid http(s)
+ * URL); every other key gets no exemption from a `/`, `\` or
+ * whitespace anywhere in the string. The caller must never log `value`.
  */
-export function looksLikeSecretValue(value: string): boolean {
+export function looksLikeSecretValue(value: string, key?: string): boolean {
   if (KNOWN_SECRET_PREFIX_RE.test(value)) return true;
   if (value.length < 24) return false;
-  if (value.includes("/") || value.includes("\\") || value.includes("://") || /\s/.test(value)) return false;
+  if (key === "jeeves.endpoint") return false;
+  if (isPathShaped(value) || isUrlShaped(value)) return false;
   const entropy = shannonEntropy(value);
   return entropy >= 3.8 && (value.length >= 32 || entropy >= 4.5);
 }
@@ -117,17 +135,33 @@ function renderConfig(values: Map<string, string>): string {
   return lines.join("\n");
 }
 
-export function readUserConfig(homeDir: string): Map<string, string> | null {
+export type UserConfigRead =
+  | { status: "ok"; values: Map<string, string> }
+  | { status: "missing" }
+  | { status: "unreadable" };
+
+/**
+ * Read with the missing-vs-unreadable distinction the set path needs
+ * (cap LOW): "missing" may start a fresh file, "unreadable" must
+ * refuse rather than overwrite a config we could not read. File
+ * contents are never logged.
+ */
+export function readUserConfigDetailed(homeDir: string): UserConfigRead {
   const path = configPath(homeDir);
-  if (!existsSync(path)) return null;
+  if (!existsSync(path)) return { status: "missing" };
   let text: string;
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
     console.error(`[cli.config] reading ${path} failed`, error);
-    return null;
+    return { status: "unreadable" };
   }
-  return parseConfigText(text);
+  return { status: "ok", values: parseConfigText(text) };
+}
+
+export function readUserConfig(homeDir: string): Map<string, string> | null {
+  const read = readUserConfigDetailed(homeDir);
+  return read.status === "ok" ? read.values : null;
 }
 
 function writeUserConfig(homeDir: string, values: Map<string, string>): void {
@@ -168,7 +202,7 @@ export function validateConfigSet(key: string, value: string): string | null {
     }
     return null;
   }
-  if (looksLikeSecretValue(value)) {
+  if (looksLikeSecretValue(value, key)) {
     return `config set refused: value for ${key} looks like a plaintext secret (long random-looking value / known secret prefix); reference it by env-var name (jeeves.apiKeyEnv) instead — nothing was written`;
   }
   if (key === "ssh.alias" && !/^[A-Za-z0-9._-]+(@[A-Za-z0-9._-]+)?$/.test(value)) {
@@ -202,10 +236,14 @@ export function runConfigCommand(args: {
     if (key !== undefined && !(CONFIG_KEYS as readonly string[]).includes(key)) {
       return fail(`config get refused: unknown key "${key}" (allowed: ${CONFIG_KEYS.join(", ")})`);
     }
-    const values = readUserConfig(args.homeDir);
-    if (values === null) {
+    const read = readUserConfigDetailed(args.homeDir);
+    if (read.status === "unreadable") {
+      return { exit: EXIT_CODES.envMissing, lines: [`cannot read config file at ${configPath(args.homeDir)} (unreadable); fix its permissions or remove it`], data: null };
+    }
+    if (read.status === "missing") {
       return { exit: EXIT_CODES.envMissing, lines: [`no config file at ${configPath(args.homeDir)} — set a value first (config set <key> <value>)`], data: null };
     }
+    const values = read.values;
     if (key !== undefined) {
       const v = values.get(key);
       if (v === undefined) {
@@ -226,7 +264,13 @@ export function runConfigCommand(args: {
     }
     const error = validateConfigSet(key, value);
     if (error !== null) return fail(error);
-    const existing = readUserConfig(args.homeDir) ?? new Map<string, string>();
+    const read = readUserConfigDetailed(args.homeDir);
+    if (read.status === "unreadable") {
+      // Never overwrite a config we could not read: the fresh-map
+      // fallback would silently drop every existing key (cap LOW).
+      return { exit: EXIT_CODES.envMissing, lines: [`config set refused: cannot read existing config file at ${configPath(args.homeDir)} (unreadable); nothing written — fix its permissions or remove it first`], data: null };
+    }
+    const existing = read.status === "ok" ? read.values : new Map<string, string>();
     existing.set(key, value);
     try {
       writeUserConfig(args.homeDir, existing);
