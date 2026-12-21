@@ -1,0 +1,14 @@
+-- Authored fixture for the AnTT index extractor tests (E03-S06 AC7).
+-- Written for this repo; not copied from any upstream file.
+from std.List use List, Mem, map
+
+pub mem-map_of_mem : (f : A → B) {a : A} {l : List A} →
+    Mem a l → Mem (f a) (map f l)
+mem-map_of_mem f h = h
+
+pub mem_of_mem-take : {a : A} (n : ℕ) (l : List A) → Mem a (take n l) → Mem a l
+mem_of_mem-take n l h = h
+
+abbrev pub is-shade : Shade → Bool
+is-shade pale = true
+is-shade deep = false

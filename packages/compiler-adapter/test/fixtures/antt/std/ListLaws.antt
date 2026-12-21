@@ -1,0 +1,23 @@
+-- Authored fixture for the AnTT index extractor tests (E03-S06 AC7).
+-- Written for this repo; not copied from any upstream file.
+from std.List use List, Mem, length, map, reverse
+
+record Span where
+  lo : ℕ
+  hi : ℕ
+
+pub length-append : (s t : List A) → length (s ++ t) ≡ length s + length t
+length-append s t = refl
+
+pub length-reverse : (l : List A) → length (reverse l) ≡ length l
+length-reverse l = refl
+
+pub length-map : (l : List A) (f : A → B) → length (map f l) ≡ length l
+length-map l f = refl
+
+pub mem-append : {a : A} {s t : List A} → Mem a (s ++ t) →
+    Mem a s ⊎ Mem a t
+mem-append h = h
+
+pub length-take : (i : ℕ) (l : List A) → length (take i l) ≡ min i (length l)
+length-take i l = refl

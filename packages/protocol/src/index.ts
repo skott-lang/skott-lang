@@ -1115,3 +1115,171 @@ export function benchResultJsonSchema(): Record<string, unknown> {
 export function benchReportJsonSchema(): Record<string, unknown> {
   return z.toJSONSchema(BenchReportSchema) as Record<string, unknown>;
 }
+
+/**
+ * Read-tier MCP tools (E03-S06; the five schemas below are marked for
+ * the E03-S08 freeze together with the other four tools). The pure
+ * implementations live in `@skott-lang/mcp` (`src/read-tools.ts`);
+ * the AnTT index builder lives in `@skott-lang/compiler-adapter`
+ * (`src/antt-index.ts`).
+ */
+export const READ_TOOL_PROVISIONAL = true as const;
+
+/** The 9 shipped tool names (architecture-base frozen set). */
+export const SKOTT_TOOL_NAMES = [
+  "skott_check",
+  "skott_build",
+  "skott_get_job",
+  "skott_lookup_contract",
+  "skott_lookup_lemma",
+  "skott_pending_proofs",
+  "skott_translate",
+  "skott_audit_proof",
+  "skott_explain_syntax",
+] as const;
+export type SkottToolName = (typeof SKOTT_TOOL_NAMES)[number];
+
+/**
+ * Tool descriptions (E03-S06 AC6): all 9 together are at most 2400
+ * UTF-8 bytes (proxy `ceil(bytes/4)` <= 600 tokens; descriptions
+ * count in the benchmark). Keep them short; a test enforces the cap.
+ */
+export const TOOL_DESCRIPTIONS: Readonly<Record<SkottToolName, string>> = {
+  skott_check:
+    "Type-check .skott sources with the pinned compiler (sandboxed); mode unproved|proved, wait=false returns a jobId.",
+  skott_build:
+    "Build checked sources into artifacts (sandboxed); returns a jobId or finished artifacts plus diagnostics.",
+  skott_get_job:
+    "Read a job by id: state and progress entries after sinceSeq, filterable by severity and limit.",
+  skott_lookup_contract:
+    "Find project functions by symbol or query; returns name, signature, requires and ensures clauses.",
+  skott_lookup_lemma:
+    "Search the AnTT library index (BM25) for lemmas; returns name, statement, library and file.",
+  skott_pending_proofs:
+    "List unproved functions from the latest proved job plus source markers; never compiles.",
+  skott_translate:
+    "Translate a TypeScript-subset file to the Rust dialect; lists unsupported constructs.",
+  skott_audit_proof:
+    "Audit sources for assume, axioms, proved=False, weakened contracts and trusted boundaries.",
+  skott_explain_syntax:
+    "Explain a grammar topic from the generated grammar-coverage table, with examples.",
+};
+
+/** Proxy token count for tool descriptions (AC6): `ceil(UTF-8 bytes / 4)`, no tokenizer library. */
+export function toolDescriptionProxyTokens(): number {
+  const bytes = new TextEncoder().encode(Object.values(TOOL_DESCRIPTIONS).join("\n")).length;
+  return Math.ceil(bytes / 4);
+}
+
+/** `skott_lookup_lemma {query, limit?}` (AC1). */
+export const LookupLemmaInputSchema = z.strictObject({
+  query: z.string().min(1),
+  limit: z.number().int().min(1).max(100).optional(),
+});
+export type LookupLemmaInput = z.infer<typeof LookupLemmaInputSchema>;
+
+export const LemmaHitSchema = z.strictObject({
+  name: z.string().min(1),
+  statement: z.string(),
+  library: z.string().min(1),
+  file: z.string().min(1),
+  source: z.literal("bm25"),
+});
+export type LemmaHit = z.infer<typeof LemmaHitSchema>;
+
+export const LookupLemmaOutputSchema = z.strictObject({
+  items: z.array(LemmaHitSchema),
+});
+export type LookupLemmaOutput = z.infer<typeof LookupLemmaOutputSchema>;
+
+/** `skott_lookup_contract {symbol|query, limit?}` (AC2): exactly one of symbol/query. */
+export const LookupContractInputSchema = z
+  .strictObject({
+    symbol: z.string().min(1).optional(),
+    query: z.string().min(1).optional(),
+    limit: z.number().int().min(1).max(100).optional(),
+  })
+  .refine((v) => (v.symbol === undefined) !== (v.query === undefined), {
+    message: "exactly one of symbol or query is required",
+  });
+export type LookupContractInput = z.infer<typeof LookupContractInputSchema>;
+
+export const ContractHitSchema = z.strictObject({
+  name: z.string().min(1),
+  signature: z.string().min(1),
+  requires: z.array(z.string()),
+  ensures: z.array(z.string()),
+  file: z.string().min(1),
+});
+export type ContractHit = z.infer<typeof ContractHitSchema>;
+
+export const LookupContractOutputSchema = z.strictObject({
+  items: z.array(ContractHitSchema),
+});
+export type LookupContractOutput = z.infer<typeof LookupContractOutputSchema>;
+
+/** `skott_pending_proofs {paths?}` (AC3). Never compiles. */
+export const PendingProofsInputSchema = z.strictObject({
+  paths: z.array(z.string().min(1)).optional(),
+});
+export type PendingProofsInput = z.infer<typeof PendingProofsInputSchema>;
+
+export const PendingProofItemSchema = z.strictObject({
+  fn: z.string().min(1),
+  file: z.string().min(1),
+  span: SpanSchema,
+  state: z.literal("pending"),
+  reason: z.string().min(1),
+});
+export type PendingProofItem = z.infer<typeof PendingProofItemSchema>;
+
+export const PendingProofsOutputSchema = z.strictObject({
+  items: z.array(PendingProofItemSchema),
+  counts: z.record(z.string(), z.number().int().min(0)),
+  state: z.enum(["empty", "unknown", "pending"]).optional(),
+  hint: z.string().optional(),
+});
+export type PendingProofsOutput = z.infer<typeof PendingProofsOutputSchema>;
+
+/** `skott_audit_proof {paths?, baseline?}` (AC4). */
+export const AuditProofInputSchema = z.strictObject({
+  paths: z.array(z.string().min(1)).optional(),
+  baseline: z.string().min(1).optional(),
+});
+export type AuditProofInput = z.infer<typeof AuditProofInputSchema>;
+
+export const AuditFindingKindSchema = z.enum([
+  "assume",
+  "axiom",
+  "proved=false",
+  "weakened-contract",
+  "trusted-boundary",
+]);
+export type AuditFindingKind = z.infer<typeof AuditFindingKindSchema>;
+
+export const AuditFindingSchema = z.strictObject({
+  kind: AuditFindingKindSchema,
+  file: z.string().min(1),
+  span: SpanSchema,
+});
+export type AuditFinding = z.infer<typeof AuditFindingSchema>;
+
+export const AuditProofOutputSchema = z.strictObject({
+  findings: z.array(AuditFindingSchema),
+  clean: z.boolean(),
+  /** Kinds that could not be checked (no baseline): never silently clean. */
+  unchecked: z.array(AuditFindingKindSchema),
+});
+export type AuditProofOutput = z.infer<typeof AuditProofOutputSchema>;
+
+/** `skott_explain_syntax {topic}` (AC5): generated from docs/grammar-coverage.md. */
+export const ExplainSyntaxInputSchema = z.strictObject({
+  topic: z.string().min(1),
+});
+export type ExplainSyntaxInput = z.infer<typeof ExplainSyntaxInputSchema>;
+
+export const ExplainSyntaxOutputSchema = z.strictObject({
+  text: z.string().min(1),
+  examples: z.array(z.string()),
+});
+export type ExplainSyntaxOutput = z.infer<typeof ExplainSyntaxOutputSchema>;

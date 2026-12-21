@@ -1,2 +1,27 @@
-/** stdio MCP server. Stub; tools land in E03. */
+/** MCP package surface: stdio server (E03-S07) plus the pure read-tier tools module (E03-S06). */
 export const PACKAGE_NAME = "@skott-lang/mcp" as const;
+
+export {
+  auditProof,
+  collectSourceFiles,
+  explainSyntax,
+  extractFunctions,
+  lookupContract,
+  lookupLemma,
+  maskCommentsAndStrings,
+  parseGrammarCoverage,
+  pendingProofs,
+  readSkottTomlTrusted,
+  type GrammarRow,
+  type LemmaSearcher,
+  type ReadToolsContext,
+  type SourceFunction,
+} from "./read-tools.ts";
+export type {
+  AuditProofOutput,
+  ErrorObject,
+  ExplainSyntaxOutput,
+  LookupContractOutput,
+  LookupLemmaOutput,
+  PendingProofsOutput,
+} from "./read-tools.ts";
