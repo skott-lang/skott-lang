@@ -30,6 +30,10 @@ export const DIAGNOSTIC_CODES = {
   // Warnings and emitter failures.
   MACRO_CAPTURED_NAME: "SKOTT-T201",
   CONTRACT_DROPPED: "SKOTT-T900",
+  // A `using "<path>.rt";` import whose file cannot be staged into the
+  // generated output/crate (missing, unreadable, absolute, or escaping
+  // the root it is resolved against). Span = the `using` line.
+  RT_IMPORT_FILE: "SKOTT-T901",
 } as const;
 
 export type DiagnosticCode = (typeof DIAGNOSTIC_CODES)[keyof typeof DIAGNOSTIC_CODES];

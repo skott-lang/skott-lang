@@ -1,5 +1,5 @@
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import type { SourceInput } from "@skott-lang/compiler-adapter";
 import {
   mapDiagnostic,
@@ -8,7 +8,13 @@ import {
   type Diagnostic,
   type SourceMapV1,
 } from "@skott-lang/protocol";
-import { transpile } from "@skott-lang/transpiler";
+import {
+  collectRtImportRefs,
+  DIAGNOSTIC_CODES,
+  resolveRtImports,
+  RtImportError,
+  transpile,
+} from "@skott-lang/transpiler";
 
 /**
  * The `.skott` -> `.rt` preparation step of `skott check/build`
@@ -17,6 +23,16 @@ import { transpile } from "@skott-lang/transpiler";
  * project-relative path, and the generated `.rt` (with the source's
  * `proofs/`/`specs/` aux files carried over) is what the compiler
  * adapter checks. `.rt`/`.rs` sources pass through untouched.
+ *
+ * `using "<path>.rt";` imports (E02-S04) are staged the same way the
+ * transpiler's skottc driver stages them: every imported file is
+ * resolved against the importing file's directory, read BEFORE any
+ * write, copied beside the generated `.rt` flattened to `<stem>.rt`,
+ * and carried into the generated crate via `aux` at `src/<stem>.rt` —
+ * where the emitted plain `mod <stem>;` resolves it. A
+ * missing/unreadable/escaping/duplicate-stem import is a SKOTT-T901
+ * error at the `using` line and fails the preparation (compiler
+ * never spawns), exactly like a transpile error.
  *
  * A transpile *error* (`SKOTT-T*`) fails the whole preparation: the
  * caller prints the diagnostics and exits 1 WITHOUT invoking the
@@ -73,6 +89,99 @@ function thrownDiagnostic(error: unknown, file: string): Diagnostic {
   };
 }
 
+function rtImportDiagnostic(error: unknown, file: string): Diagnostic {
+  const code = DIAGNOSTIC_CODES.RT_IMPORT_FILE;
+  if (error instanceof RtImportError) {
+    const line = error.line >= 1 ? error.line : 1;
+    return {
+      schemaVersion: SCHEMA_VERSION,
+      id: `${code}-${file}:${line}:1`,
+      severity: "error",
+      phase: "parse",
+      code,
+      message: error.message,
+      file,
+      span: { startLine: line, startCol: 1, endLine: line, endCol: 2 },
+      origin: "skott",
+      raw: error.message,
+      compiler: { repo: "@skott-lang/transpiler", rev: "unpinned" },
+    };
+  }
+  return thrownDiagnostic(error, file);
+}
+
+/** Project-relative directory of `p` (posix separators), `""` at the root. */
+function posixDirnameRel(p: string): string {
+  const s = p.split(sep).join("/");
+  const i = s.lastIndexOf("/");
+  return i < 0 ? "" : s.slice(0, i);
+}
+
+/**
+ * Resolve + read every `using "<path>.rt";` import of one source.
+ * Pure staging computation (no writes): each import resolves
+ * against the importing file's project-relative directory (escapes
+ * refused by the shared transpiler resolver), must stay inside the
+ * project root on disk, and is read byte-for-byte. Staging flattens
+ * to `<stem>.rt` beside the generated `.rt` (the plain
+ * `mod <stem>;` the emitter produces resolves there — the pinned
+ * compiler's bodies step rejects `#[path]`, verified live on r38);
+ * the crate path is `src/<stem>.rt` beside the crate's `src/main.rt`.
+ * `outAbs` is beside the generated `.rt` under `.skott/out/`.
+ */
+function stageRtImportFiles(
+  refs: readonly { path: string; line: number }[],
+  sourcePath: string,
+  root: string,
+): { content: string; outAbs: string; cratePath: string }[] {
+  const resolved = resolveRtImports(refs, posixDirnameRel(sourcePath));
+  const rootAbs = resolve(root);
+  const sourceDirRel = posixDirnameRel(sourcePath);
+  return resolved.map((r, i) => {
+    const abs = resolve(rootAbs, r.projectRelPath);
+    const rel = relative(rootAbs, abs);
+    if (rel === ".." || rel.startsWith(`..${sep}`) || isAbsolute(rel)) {
+      throw new RtImportError(
+        "escape",
+        r.path,
+        r.line,
+        `rt import ${JSON.stringify(r.path)} escapes the project root`,
+      );
+    }
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(abs);
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      throw new RtImportError(
+        "missing",
+        r.path,
+        r.line,
+        `imported .rt file not readable: ${r.path} (looked for ${r.projectRelPath}; ${why})`,
+      );
+    }
+    const stem = r.projectRelPath.split("/").pop()?.replace(/\.rt$/, "") ?? "";
+    if (stem === "main") {
+      // The generated crate source is always `src/main.rt`; an aux
+      // file staged there would overwrite the generated source.
+      throw new RtImportError(
+        "duplicate",
+        r.path,
+        r.line,
+        `rt import ${JSON.stringify(r.path)} collides with the generated crate source src/main.rt; rename the imported file`,
+      );
+    }
+    const outAbs = resolve(
+      rootAbs,
+      ".skott",
+      "out",
+      ...(sourceDirRel === "" ? [] : sourceDirRel.split("/")),
+      `${stem}.rt`,
+    );
+    return { content: bytes.toString("utf8"), outAbs, cratePath: `src/${stem}.rt` };
+  });
+}
+
 export function prepareSources(
   sources: readonly SourceInput[],
   opts: { root: string; edition: string },
@@ -101,6 +210,21 @@ export function prepareSources(
       failed = true;
       continue;
     }
+    // Stage `using "<path>.rt";` imports (E02-S04): resolve + read
+    // every import BEFORE writing anything for this source, so a
+    // missing/escaping import fails with no partial output from it.
+    let stagedImports: { content: string; outAbs: string; cratePath: string }[] = [];
+    const importRefs = collectRtImportRefs(source.content);
+    if (importRefs.length > 0) {
+      try {
+        stagedImports = stageRtImportFiles(importRefs, source.path, opts.root);
+      } catch (error) {
+        console.error(`[cli.transpile ${source.path}] staging .rt imports failed`, error);
+        diagnostics.push(rtImportDiagnostic(error, source.path));
+        failed = true;
+        continue;
+      }
+    }
     const rtRel = `${source.path.slice(0, -".skott".length)}.rt`;
     const outRel = join(".skott", "out", rtRel);
     const outAbs = join(opts.root, outRel);
@@ -109,6 +233,16 @@ export function prepareSources(
       written.push(outAbs, `${outAbs}.map.json`);
       writeFileSync(outAbs, result.rt, "utf8");
       writeFileSync(`${outAbs}.map.json`, `${JSON.stringify(result.map, null, 2)}\n`, "utf8");
+      for (const staged of stagedImports) {
+        // Same-stem import (entry `core.skott` importing `core.rt`):
+        // the staged path IS the generated output path — never
+        // overwrite the generated file; the crate aux staging below
+        // is unaffected (distinct path there).
+        if (staged.outAbs === outAbs) continue;
+        mkdirSync(dirname(staged.outAbs), { recursive: true });
+        written.push(staged.outAbs);
+        writeFileSync(staged.outAbs, staged.content, "utf8");
+      }
     } catch (error) {
       console.error(`[cli.transpile ${source.path}] writing .skott/out failed`, error);
       diagnostics.push({
@@ -128,10 +262,17 @@ export function prepareSources(
       continue;
     }
     maps.set(outRel, { map: result.map, rtText: result.rt, skottPath: source.path });
+    const auxByPath = new Map<string, { path: string; content: string }>();
+    for (const a of source.aux ?? []) auxByPath.set(a.path, a);
+    for (const staged of stagedImports) {
+      if (!auxByPath.has(staged.cratePath))
+        auxByPath.set(staged.cratePath, { path: staged.cratePath, content: staged.content });
+    }
+    const aux = [...auxByPath.values()].sort((a, b) => (a.path < b.path ? -1 : 1));
     compilerSources.push({
       path: outRel,
       content: result.rt,
-      ...(source.aux !== undefined && source.aux.length > 0 ? { aux: source.aux } : {}),
+      ...(aux.length > 0 ? { aux } : {}),
     });
   }
   if (failed) {

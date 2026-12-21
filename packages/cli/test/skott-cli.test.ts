@@ -915,3 +915,126 @@ test("cap LOW: a later transpile failure removes earlier files' .rt/.map from .s
     "stale .rt.map.json removed",
   );
 });
+
+// ---------------------------------------------------------------------------
+// E02-S04 promise through `skott check`: `using "<path>.rt";` imports
+// are staged beside the generated .rt and into the generated crate
+// (src/<stem>.rt, where the emitted plain `mod <stem>;` resolves),
+// via the shared transpiler resolver. Missing/escaping imports fail
+// before writes.
+// ---------------------------------------------------------------------------
+
+const HELPER_RT = "pub fn seven() -> i64 { 7 }\n";
+
+test("rt-import: check stages an imported .rt beside the generated .rt AND into the crate (src/helper.rt)", async () => {
+  resetUnsafeConfirmationForTests();
+  const root = project({
+    "main.skott": `using "lib/helper.rt";\n${GOOD_SKOTT}`,
+    "lib/helper.rt": HELPER_RT,
+  });
+  const tree = fakeTree();
+  const { runner, calls } = countingRunner(() => ({ exitCode: 0, stdout: "", stderr: "" }));
+  const c = capture();
+  const code = await main(["check", "--mode", "proved", "main.skott"], {
+    platform: "linux",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: tree, PATH: "/usr/bin:/bin" },
+    gate: skillsGate(),
+    sandboxRunner: runner,
+    ...c,
+  });
+  assert.equal(code, 0, c.err.join("\n"));
+  assert.equal(calls.length, 1);
+  assert.equal(
+    readFileSync(join(root, ".skott", "out", "helper.rt"), "utf8"),
+    HELPER_RT,
+    "imported .rt staged flattened beside the generated .rt in .skott/out",
+  );
+  const crateHelper = join(tree, "tests", "skott_e02s07", "main", "src", "helper.rt");
+  assert.equal(
+    readFileSync(crateHelper, "utf8"),
+    HELPER_RT,
+    "imported .rt carried into the staged crate at src/helper.rt",
+  );
+  const crateMain = readFileSync(
+    join(tree, "tests", "skott_e02s07", "main", "src", "main.rt"),
+    "utf8",
+  );
+  assert.ok(crateMain.includes("mod helper;"), crateMain);
+});
+
+test("rt-import: a same-stem import (core.skott using core.rt) never overwrites the generated .rt in .skott/out", async () => {
+  resetUnsafeConfirmationForTests();
+  const root = project({
+    "core.skott": `using "core.rt";\n${GOOD_SKOTT}`,
+    "core.rt": HELPER_RT,
+  });
+  const tree = fakeTree();
+  const { runner, calls } = countingRunner(() => ({ exitCode: 0, stdout: "", stderr: "" }));
+  const c = capture();
+  const code = await main(["check", "--mode", "proved", "core.skott"], {
+    platform: "linux",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: tree, PATH: "/usr/bin:/bin" },
+    gate: skillsGate(),
+    sandboxRunner: runner,
+    ...c,
+  });
+  assert.equal(code, 0, c.err.join("\n"));
+  assert.equal(calls.length, 1);
+  const generated = readFileSync(join(root, ".skott", "out", "core.rt"), "utf8");
+  assert.ok(
+    generated.includes("mod core;"),
+    "generated .rt preserved (not overwritten by the import)",
+  );
+  assert.notEqual(generated, HELPER_RT);
+  assert.equal(
+    readFileSync(join(tree, "tests", "skott_e02s07", "core", "src", "core.rt"), "utf8"),
+    HELPER_RT,
+    "import still staged into the crate",
+  );
+});
+
+test("rt-import: a missing imported .rt is a SKOTT-T901 at the using line, exit 1, ZERO spawns, nothing written", async () => {
+  resetUnsafeConfirmationForTests();
+  const root = project({ "main.skott": `using "lib/missing.rt";\n${GOOD_SKOTT}` });
+  const { runner, calls } = countingRunner(() => ({ exitCode: 0, stdout: "", stderr: "" }));
+  const c = capture();
+  const code = await main(["check", "--mode", "proved", "main.skott"], {
+    platform: "linux",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: fakeTree(), PATH: "/usr/bin:/bin" },
+    gate: skillsGate(),
+    sandboxRunner: runner,
+    ...c,
+  });
+  assert.equal(code, 1);
+  assert.equal(calls.length, 0, "compiler never spawns on a missing import");
+  assert.match(c.err.join("\n"), /main\.skott:1:1 SKOTT-T901/);
+  assert.match(c.err.join("\n"), /lib\/missing\.rt/);
+  assert.equal(
+    existsSync(join(root, ".skott", "out", "main.rt")),
+    false,
+    "nothing written for the source whose import is missing",
+  );
+});
+
+test("rt-import: a `..` import escaping the project root is refused (SKOTT-T901, ZERO spawns)", async () => {
+  resetUnsafeConfirmationForTests();
+  const root = project({ "main.skott": `using "../outside.rt";\n${GOOD_SKOTT}` });
+  const { runner, calls } = countingRunner(() => ({ exitCode: 0, stdout: "", stderr: "" }));
+  const c = capture();
+  const code = await main(["check", "--mode", "proved", "main.skott"], {
+    platform: "linux",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: fakeTree(), PATH: "/usr/bin:/bin" },
+    gate: skillsGate(),
+    sandboxRunner: runner,
+    ...c,
+  });
+  assert.equal(code, 1);
+  assert.equal(calls.length, 0);
+  assert.match(c.err.join("\n"), /main\.skott:1:1 SKOTT-T901/);
+  assert.match(c.err.join("\n"), /escapes the project root/);
+  assert.equal(existsSync(join(root, ".skott", "out", "main.rt")), false);
+});

@@ -38,6 +38,124 @@ export interface TranspileResult {
   coverage: Coverage;
 }
 
+/** One `using "<path>.rt";` import (E02-S04 AC2), with its 1-based source line. */
+export interface RtImportRef {
+  path: string;
+  line: number;
+}
+
+export type RtImportErrorKind = "missing" | "escape" | "absolute" | "duplicate";
+
+/**
+ * An rt-import staging failure at a known `using` line. Drivers
+ * (skottc, `skott check` preparation) turn this into a SKOTT-T901
+ * diagnostic before anything is written or spawned.
+ */
+export class RtImportError extends Error {
+  readonly kind: RtImportErrorKind;
+  readonly path: string;
+  readonly line: number;
+  constructor(kind: RtImportErrorKind, path: string, line: number, message: string) {
+    super(message);
+    this.name = "RtImportError";
+    this.kind = kind;
+    this.path = path;
+    this.line = line;
+  }
+}
+
+/**
+ * Every `.rt` import declared by `using "<path>.rt";` in `src`
+ * (deduped by path, first `using` line kept). Pure: parse only.
+ */
+export function collectRtImportRefs(src: string): RtImportRef[] {
+  const refs: RtImportRef[] = [];
+  const seen = new Set<string>();
+  const walk = (items: readonly Item[]): void => {
+    for (const item of items) {
+      if (item.k === "rtImport" && !seen.has(item.path)) {
+        seen.add(item.path);
+        refs.push({ path: item.path, line: item.line });
+      }
+      if (item.k === "mod" && item.items !== null) walk(item.items);
+      if (item.k === "trait" || item.k === "impl") walk(item.items);
+    }
+  };
+  walk(parseSource(src).items);
+  return refs;
+}
+
+export interface ResolvedRtImport {
+  /** The import path exactly as written in the `using`. */
+  path: string;
+  line: number;
+  /** Project-relative (posix) path the import resolves to from `sourceDirRel`. */
+  projectRelPath: string;
+}
+
+function splitPathSegments(p: string): string[] {
+  return p.split(/[/\\]/).filter((seg) => seg !== "" && seg !== ".");
+}
+
+/**
+ * Resolve each import against the importing file's project-relative
+ * directory (`""` for the project root), normalizing `.`/`..`
+ * segments. Pure string logic — no I/O. An absolute import path or
+ * one escaping the root throws {@link RtImportError} at the `using`
+ * line; callers check existence/readability and rethrow as
+ * `RtImportError` (`"missing"`) so every failure carries the line.
+ */
+export function resolveRtImports(
+  refs: readonly RtImportRef[],
+  sourceDirRel: string,
+): ResolvedRtImport[] {
+  const dirSegs = splitPathSegments(sourceDirRel);
+  const resolved = refs.map((ref) => {
+    if (ref.path.startsWith("/") || ref.path.startsWith("\\") || /^[A-Za-z]:[\\/]/.test(ref.path)) {
+      throw new RtImportError(
+        "absolute",
+        ref.path,
+        ref.line,
+        `rt import ${JSON.stringify(ref.path)} is an absolute path; imports must be relative to the importing file`,
+      );
+    }
+    const segs = [...dirSegs];
+    for (const seg of splitPathSegments(ref.path)) {
+      if (seg === "..") {
+        if (segs.pop() === undefined) {
+          throw new RtImportError(
+            "escape",
+            ref.path,
+            ref.line,
+            `rt import ${JSON.stringify(ref.path)} escapes the project root`,
+          );
+        }
+      } else {
+        segs.push(seg);
+      }
+    }
+    return { path: ref.path, line: ref.line, projectRelPath: segs.join("/") };
+  });
+  // Staging flattens imports to `<stem>.rt` beside the generated file
+  // (plain `mod <stem>;` resolution), so two imports with the same
+  // stem would collide — refuse the later one at its `using` line.
+  const stems = new Map<string, RtImportRef>();
+  for (const ref of refs) {
+    const stem = ref.path.split("/").pop()?.split("\\").pop()?.replace(/\.rt$/, "") ?? "";
+    const first = stems.get(stem);
+    if (first !== undefined) {
+      throw new RtImportError(
+        "duplicate",
+        ref.path,
+        ref.line,
+        `rt import ${JSON.stringify(ref.path)} duplicates the module stem ${JSON.stringify(stem)} already imported at line ${first.line} (${JSON.stringify(first.path)})`,
+      );
+    }
+    stems.set(stem, ref);
+  }
+  return resolved;
+}
+
 function countConstructs(items: readonly Item[], into: Record<string, number>): void {
   for (const item of items) {
     into[item.k] = (into[item.k] ?? 0) + 1;

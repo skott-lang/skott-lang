@@ -14,7 +14,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRODUCTIONS, ParseError, parseSource } from "../src/parser.ts";
 import { DIAGNOSTIC_CODES } from "../src/diagnostics.ts";
-import { transpile, SUPPORTED_EDITION } from "../src/index.ts";
+import {
+  collectRtImportRefs,
+  resolveRtImports,
+  RtImportError,
+  transpile,
+  SUPPORTED_EDITION,
+} from "../src/index.ts";
 import { transpileToFiles } from "../src/cli.ts";
 import { DiagnosticSchema, SourceMapV1Schema, spanText } from "../../protocol/src/index.ts";
 import { repoRoot } from "./originals.ts";
@@ -175,8 +181,9 @@ test("AC2: multi-line rt { ... } body keeps its bytes and its nested braces", ()
 test("AC2: a quoted .rt file import is accepted; a non-.rt quoted import is rejected", () => {
   const out = run('using "lib/helper.rt";\nfn main(): i64 { 42 }');
   assert.deepEqual(out.diagnostics, []);
-  // Usable, not a comment: a module declaration the build loads via #[path].
-  assert.ok(out.rt.includes('#[path = "lib/helper.rt"] mod helper;'), out.rt);
+  // Usable, not a comment: a plain module declaration the build loads
+  // from the staged `<stem>.rt` beside the generated output.
+  assert.ok(out.rt.includes("mod helper;"), out.rt);
   assert.throws(
     () => run('using "lib/helper.txt";\nfn main(): i64 { 42 }'),
     (err: unknown) => err instanceof ParseError && /quoted \.rt path/.test(err.message),
@@ -225,10 +232,10 @@ test("AC2: CLI copies the imported .rt next to the generated output; missing imp
   const cli = join(repoRoot, "packages", "transpiler", "src", "cli.ts");
   const res = spawnSync("node", [cli, input, "-o", output], { encoding: "utf8", timeout: 60_000 });
   assert.equal(res.status, 0, `expected exit 0, got ${res.status}: ${res.stderr}`);
-  const copied = join(outDir, "lib", "helper.rt");
+  const copied = join(outDir, "helper.rt");
   assert.ok(existsSync(copied), "imported .rt exists in the output dir");
   assert.equal(readFileSync(copied, "utf8"), helperBytes);
-  assert.ok(readFileSync(output, "utf8").includes('#[path = "lib/helper.rt"] mod helper;'));
+  assert.ok(readFileSync(output, "utf8").includes("mod helper;"));
   // Failure path: a missing imported file exits 1 and writes nothing.
   const badOut = join(outDir, "bad.rt");
   writeFileSync(join(srcDir, "bad.skott"), 'using "lib/missing.rt";\nfn main(): i64 { 42 }\n');
@@ -238,6 +245,7 @@ test("AC2: CLI copies the imported .rt next to the generated output; missing imp
   });
   assert.equal(bad.status, 1, `expected exit 1, got ${bad.status}: ${bad.stderr}`);
   assert.equal(existsSync(badOut), false, "no .rt written when an import is missing");
+  assert.match(bad.stderr, /bad\.skott:1:1 SKOTT-T901/, bad.stderr);
 });
 
 test("AC2: transpileToFiles copies imported .rt files when given an output dir", () => {
@@ -250,8 +258,41 @@ test("AC2: transpileToFiles copies imported .rt files when given an output dir",
     { rtImportsToDir: outDir },
   );
   assert.deepEqual(rtImports, ["helper.rt"]);
-  assert.ok(code.includes('#[path = "helper.rt"] mod helper;'));
+  assert.ok(code.includes("mod helper;"));
   assert.equal(readFileSync(join(outDir, "helper.rt"), "utf8"), "pub fn one() -> i64 { 1 }\n");
+});
+
+test("rt-import resolver: refs carry using lines; resolution normalizes .. within the root and refuses escapes/absolutes", () => {
+  const refs = collectRtImportRefs(
+    'using "lib/helper.rt";\nusing "../shared.rt";\nusing "lib/helper.rt";\nfn main(): i64 { 42 }',
+  );
+  assert.deepEqual(refs, [
+    { path: "lib/helper.rt", line: 1 },
+    { path: "../shared.rt", line: 2 },
+  ]);
+  assert.deepEqual(
+    resolveRtImports(refs, "sub/deep").map((r) => r.projectRelPath),
+    ["sub/deep/lib/helper.rt", "sub/shared.rt"],
+  );
+  assert.throws(
+    () => resolveRtImports([{ path: "../../x.rt", line: 7 }], "sub"),
+    (err: unknown) => err instanceof RtImportError && err.kind === "escape" && err.line === 7,
+  );
+  assert.throws(
+    () => resolveRtImports([{ path: "/abs/x.rt", line: 3 }], ""),
+    (err: unknown) => err instanceof RtImportError && err.kind === "absolute" && err.line === 3,
+  );
+  assert.throws(
+    () =>
+      resolveRtImports(
+        [
+          { path: "a/helper.rt", line: 1 },
+          { path: "b/helper.rt", line: 2 },
+        ],
+        "",
+      ),
+    (err: unknown) => err instanceof RtImportError && err.kind === "duplicate" && err.line === 2,
+  );
 });
 
 test("AC3: file-scoped namespace wraps the rest of the file in `mod x { ... }`", () => {
