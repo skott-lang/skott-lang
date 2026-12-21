@@ -243,7 +243,9 @@ body.gl-ready #still { opacity: 0; }
 @media (prefers-reduced-motion: reduce) {
   #grain { animation: none; }
   *, *::before, *::after { transition-duration: .15s !important; }
-  .animate-rise, .animate-reveal, .animate-pop-in, .animate-sheet-in, .animate-tick-pop { animation: fade-in .15s linear both !important; }
+  .animate-rise, .animate-reveal, .animate-pop-in, .animate-sheet-in { animation: fade-in .15s linear both !important; }
+  /* E06-S04 AC4: the tick sequence is OFF under reduced motion — all ticks show at once. */
+  .animate-tick-pop { animation: none !important; }
   html { scroll-behavior: auto; }
 }
 @keyframes fade-in { from { opacity: 0; } to { opacity: 1; } }

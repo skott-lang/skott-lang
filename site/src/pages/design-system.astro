@@ -38,6 +38,7 @@ import PrevNext from '../components/code/PrevNext.astro';
 import ArticleSurface from '../components/code/ArticleSurface.astro';
 import Callout from '../components/code/Callout.astro';
 import ReplayTile from '../islands/ReplayTile.svelte';
+import ProofTicks from '../islands/ProofTicks.svelte';
 import { withBase } from '../data';
 import Specimen from './_ds/Specimen.astro';
 import StateCell from './_ds/StateCell.astro';
@@ -863,6 +864,7 @@ const sections = [
       </div>
     </PageContainer>
   </main>
+  <ProofTicks client:idle />
   <script is:inline>
     // Gallery wiring: every burger/close specimen button drives the static MobileSheet specimen.
     (() => {

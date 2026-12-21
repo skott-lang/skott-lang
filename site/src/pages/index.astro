@@ -11,6 +11,7 @@ import CommandLine from '../components/code/CommandLine.astro';
 import ToolList from '../components/code/ToolList.astro';
 import BenchStrip from '../components/code/BenchStrip.astro';
 import ProofList from '../components/code/ProofList.astro';
+import ProofTicks from '../islands/ProofTicks.svelte';
 import { getProofSample, getSampleTicks, getTools, getDuties, dutyIntroText, install, proofFieldStatements, withBase } from '../data';
 
 const heroSample = getProofSample('bank-hero');
@@ -54,6 +55,7 @@ const codeCls = 'font-mono text-code-inline text-ink-100';
 
     <!-- 0b Hero code -->
     <ProofCode code={heroSample.code} ticks={getSampleTicks(heroSample)} failedLines={heroSample.failedLines} label="Skott example with proved contracts" class="mx-auto mt-5 w-full max-w-wide" />
+    <ProofTicks client:idle />
   </section>
 
   <!-- 1 Intro band -->

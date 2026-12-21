@@ -8,6 +8,13 @@ import svelte from '@astrojs/svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { synTheme } from './src/lib/syn-theme.mjs';
 import bakedProofGate from './integrations/baked-proof-gate.mjs';
+import {
+  proofPopoverData,
+  readBakedProof,
+  tickHast,
+  tickListNoscriptHast,
+  ticksByLine,
+} from './src/lib/proof-ticks.mjs';
 import { unified } from '@astrojs/markdown-remark';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -56,6 +63,68 @@ function rehypeCodeHeaders() {
         const scroller = el('div', ['astro-code-scroll', 'mr-3', 'overflow-x-auto', 'pb-1'], [child], { dataBleed: true });
         const host = el('div', ['astro-code-host'], [header, scroller]);
         node.children.splice(node.children.indexOf(child), 1, host);
+      }
+      walk(child);
+    }
+  };
+  return (tree) => walk(tree);
+}
+
+/** Text content of a hast subtree (Shiki line spans). */
+function hastText(node) {
+  if (!node) return '';
+  if (node.type === 'text') return node.value;
+  return (node.children ?? []).map(hastText).join('');
+}
+
+/** Rehype (E06-S04): a `skott bake=<id>` fence with a committed BakedProof
+ * renders as ProofCode rows — one tick per contract line from
+ * proofs/<id>.json, tick data as data-* attributes for the page's single
+ * delegated ProofTicks island, plus a JS-off static tick list. Without a
+ * proof (local dev, E06-S03 AC4) the fence stays a plain code block.
+ * Runs before rehypeCodeHeaders; it emits its own header row whose copy
+ * button reads the host's data-code-text (ArticleSurface script).
+ * Dev without a proof file leaves the fence plain (no ticks). */
+function rehypeProofTicks() {
+  const el = (tagName, className, children, extra = {}) => ({ type: 'element', tagName, properties: { className, ...extra }, children });
+  const walk = (node) => {
+    if (!node || !Array.isArray(node.children)) return;
+    for (const child of [...node.children]) {
+      if (child.tagName === 'pre') {
+        const meta = String(child.properties?.dataFenceMeta ?? child.properties?.dataMeta ?? '');
+        const bakeId = meta.match(/bake=([a-z0-9][a-z0-9-]*)/)?.[1];
+        const codeEl = child.children?.find((c) => c.tagName === 'code');
+        if (bakeId && codeEl) {
+          const proof = readBakedProof(join(here, '..'), bakeId);
+          const byLine = proof ? ticksByLine(proof) : new Map();
+          if (proof) {
+            let lineSpans = codeEl.children.filter((c) => c.type === 'element' && c.tagName === 'span');
+            const texts = lineSpans.map(hastText);
+            while (lineSpans.length > 1 && texts[texts.length - 1] === '') { lineSpans = lineSpans.slice(0, -1); texts.pop(); }
+            const label = meta.match(/title="([^"]*)"/)?.[1] ?? bakeId;
+            const pop = proofPopoverData(proof, siteBase());
+            let seq = 0;
+            const rows = lineSpans.map((lineSpan, i) => {
+              const tick = byLine.get(i + 1);
+              const cellChildren = tick ? [tickHast(tick, pop, tick.status === 'failed' ? 0 : seq++)] : [];
+              const tickCell = cellChildren.length
+                ? el('span', ['sticky', 'right-0', 'flex', 'items-center', 'justify-center', 'self-center', 'rounded-[calc(var(--radius-md)+.25rem)]', 'border', 'border-line', 'bg-void-2', 'px-2', 'py-0.5'], cellChildren)
+                : el('span', ['sticky', 'right-0', 'border-l', 'border-line', 'bg-void-2/60'], []);
+              const codeCell = el('span', ['whitespace-pre', 'py-0', 'pl-5', 'font-mono', 'text-code', 'leading-7', 'text-syn-default'], lineSpan.children?.length ? lineSpan.children : [{ type: 'text', value: ' ' }]);
+              return el('div', ['grid', 'grid-cols-[1fr_2.75rem]', 'items-center', 'sm:grid-cols-[1fr_7rem]', ...(tick ? ['max-sm:min-h-11'] : [])], [codeCell, tickCell]);
+            });
+            const header = el('div', ['flex', 'min-h-13', 'items-center', 'justify-between', 'gap-3', 'border-b', 'border-line', 'pl-5', 'pr-3', 'py-2'], [
+              el('span', ['min-w-0', 'flex-1', 'font-mono', 'text-caption', 'text-ink-300'], [{ type: 'text', value: label }]),
+              el('button', ['relative', 'inline-flex', 'h-11', 'min-w-[9rem]', 'items-center', 'justify-center', 'gap-1.5', 'whitespace-nowrap', 'rounded-xs', 'border', 'border-line-strong', 'bg-fill-rest', 'px-3', 'font-sans', 'text-small', 'font-semibold', 'text-ink-100', 'transition-colors', 'duration-150', 'hover:bg-fill-hover', 'active:bg-fill-active', 'focus-visible:outline-2', 'focus-visible:outline-offset-2', 'focus-visible:outline-focus'], [{ type: 'text', value: 'Copy' }], { type: 'button', dataCopyCode: true, ariaLabel: `Copy code: ${label}` }),
+            ]);
+            const scroller = el('div', ['astro-code-scroll', 'mr-3', 'overflow-x-auto', 'pb-1'], [
+              el('div', ['min-w-max'], rows),
+            ], { dataBleed: true, tabindex: 0, role: 'group', ariaLabel: `Code: ${label}` });
+            const host = el('div', ['astro-code-host'], [header, scroller, tickListNoscriptHast(proof.ticks ?? [], pop)], { dataCodeText: texts.join('\n') });
+            node.children.splice(node.children.indexOf(child), 1, host);
+            continue;
+          }
+        }
       }
       walk(child);
     }
@@ -162,7 +231,7 @@ export default defineConfig({
     },
   ],
   markdown: {
-    processor: unified({ rehypePlugins: [rehypeCodeHeaders] }),
+    processor: unified({ rehypePlugins: [rehypeProofTicks, rehypeCodeHeaders] }),
     syntaxHighlight: 'shiki',
     shikiConfig: {
       theme: synTheme,
