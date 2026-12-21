@@ -109,3 +109,30 @@ weaker (the rejected `impl Model`/`self.field` row — no model surface to
 state `result ≡ self.now`), so it builds unproved but cannot prove `main`;
 the hand-written `.rt` original still proves (13/13 in the spike table
 above).
+
+### E02-S06 round 2 (cap fix wave, 2026-12-21)
+
+Three cap findings closed; two temporary twins were added for the live
+runs and removed afterwards (corpus/contracts back to the 13 above).
+
+1. View postfix on non-atomic args (emitter): `old(x + 1)` now lowers to
+   `(x + 1).old`, `old(specs.Inc(x))` to `(specs.inc x).old` (goldens in
+   contracts.test.ts). Live r38 (temp twin c98_tmp_parenview, since
+   removed): package output token-equal to hand .rt, unproved build PASS,
+   prove FAIL with the loud AnTT error `` `.old` projects from a record,
+   but this has type `ℕ` `` (x3, covering binary and call args) — `.old`
+   views project from refs/records, so a ℕ compound has no provable form;
+   crucially it now fails loudly instead of silently proving
+   `x + 1.old` / `specs.inc x.old`.
+2. Bare-Bool T004 evaded by parens: `ensures (result);` / `((true))` now
+   rejected SKOTT-T004 (parser unwraps paren nodes before the check;
+   cases in contracts.test.ts AC3 row 3, plus `(result == true)` positive
+   control).
+3. Transpile-fail branch exercised live (temp twin c99_tmp_failpath with
+   a T004-failing .skott and a hand .rt that builds and proves):
+   `RESULT c99_tmp_failpath FAIL transpile transpile-fail pass pass`
+   — headline FAIL at step=transpile. The first live run also exposed
+   the contracts block overwriting step=transpile with a later prove
+   failure; fixed to first-failing-step-wins and re-verified
+   (step=transpile with prove also failing). scripts/r38-gate.test.sh
+   section 11 greps are static pins; this live run is the branch evidence.

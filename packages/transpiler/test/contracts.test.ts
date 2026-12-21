@@ -59,6 +59,40 @@ test("AC4 golden (docs/contract-subset.md mapping table): result lowers to resul
   assert.ok(out.includes("    ensures { result ≡ x + y }"), out);
 });
 
+// Cap round 2 (HIGH): a view suffix binds to the whole argument, so a
+// non-atomic argument must be parenthesized — old(x + 1) must not lower
+// to `x + 1.old` and old(specs.Inc(x)) must not lower to `specs.inc x.old`.
+test("AC4 golden (docs/contract-subset.md mapping table): old of binary/call args is parenthesized before .old", () => {
+  const out = rt(
+    [
+      "pub total fn ViewArgs(x: u32, d: u32): u32",
+      "  requires old(x + d) < 256;",
+      "  ensures result == old(x + d);",
+      "  ensures result == old(specs.Inc(x));",
+      "  ensures result == new(x + d);",
+      "  ensures result == now(x + d);",
+      "{ x + d }",
+    ].join("\n"),
+  );
+  assert.ok(out.includes("    requires { (x + d).old < 256 }"), out);
+  assert.ok(out.includes("    ensures { result ≡ (x + d).old }"), out);
+  assert.ok(out.includes("    ensures { result ≡ (specs.inc x).old }"), out);
+  assert.ok(out.includes("    ensures { result ≡ (x + d).new }"), out);
+  assert.ok(out.includes("    ensures { result ≡ (x + d).now }"), out);
+  assert.ok(!out.includes("1.old") && !out.includes("x.old + d"), out);
+});
+
+// Same defect class at the sibling postfix sites in spec mode: a field
+// suffix on a juxtaposed application must bind to the whole application.
+test("spec postfix: field suffix on a spec call application is parenthesized", () => {
+  const out = rt(
+    ["pub total fn FieldOnCall(x: u32): u32", "  ensures specs.Inc(x).v == result;", "{ x }"].join(
+      "\n",
+    ),
+  );
+  assert.ok(out.includes("    ensures { (specs.inc x).v ≡ result }"), out);
+});
+
 test("subset mapping: || lowers to AnTT ⊎ in clauses (docs/contract-subset.md)", () => {
   const out = rt(
     [
@@ -122,6 +156,13 @@ const REJECTED: {
     cases: [
       { src: "fn F(x: u32): bool\n  ensures result;\n{ x != 0 }", line: 2 },
       { src: "fn F(x: u32): bool\n  ensures true;\n{ x != 0 }", line: 2 },
+      // Cap round 2 (MEDIUM): grouping parens must not evade the check.
+      { src: "fn F(x: u32): bool\n  ensures (result);\n{ x != 0 }", line: 2 },
+      { src: "fn F(x: u32): bool\n  ensures ((true));\n{ x != 0 }", line: 2 },
+      {
+        src: "fn F(x: u32): bool\n  requires (false);\n  ensures result == true;\n{ x != 0 }",
+        line: 2,
+      },
     ],
   },
 ];
@@ -145,6 +186,13 @@ for (const { row, code, names, cases } of REJECTED) {
     }
   });
 }
+
+// Positive control for the paren unwrap: a parenthesized proposition
+// (not a bare Bool) still transpiles.
+test("AC3 positive control: ensures (result == true); transpiles", () => {
+  const out = rt("fn F(x: u32): bool\n  ensures (result == true);\n{ x != 0 }");
+  assert.ok(out.includes("ensures { (result ≡ true) }"), out);
+});
 
 // --- AC2: weakened twin differs by exactly the removed clause ---
 test("AC2 weakened twin: .rt differs by exactly the removed ensures clause, contractLinks drops by 1", () => {

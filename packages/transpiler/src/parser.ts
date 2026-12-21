@@ -959,8 +959,15 @@ export class Parser {
         const expr = this.parseExpr();
         this.structLitAllowed = saved;
         // docs/contract-subset.md row 3 (rejected): a bare Bool identifier
-        // (or bare true/false) is not a proposition.
-        if (expr.k === "ident" || (expr.k === "lit" && (expr.v === "true" || expr.v === "false"))) {
+        // (or bare true/false) is not a proposition. Grouping parens do
+        // not change the clause's top-level shape, so unwrap them first:
+        // ensures (result); and ((true)) are bare Bools too.
+        let bareBool: Expr = expr;
+        while (bareBool.k === "paren") bareBool = bareBool.expr;
+        if (
+          bareBool.k === "ident" ||
+          (bareBool.k === "lit" && (bareBool.v === "true" || bareBool.v === "false"))
+        ) {
           throw aliasError(
             "SKOTT-T004",
             kw,

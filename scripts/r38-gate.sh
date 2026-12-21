@@ -552,12 +552,21 @@ EOF
       if $BZ build "//$crate:$name" >"$plog" 2>&1; then
         prv="pass"
       else
-        prv="fail"; step="prove"
-        err="$(grep -m1 -E 'ERROR:|error:' "$plog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+        prv="fail"
+        # First failing step wins: a transpile failure stays the reported
+        # step even though the hand .rt was still built for diagnosis
+        # (round-2 live evidence, docs/gates/M1-spk3b.md E02-S06).
+        if [ -z "$step" ]; then
+          step="prove"
+          err="$(grep -m1 -E 'ERROR:|error:' "$plog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+        fi
       fi
     else
-      bld="fail"; step="build"
-      err="$(grep -m1 -E 'ERROR:|error:' "$blog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+      bld="fail"
+      if [ -z "$step" ]; then
+        step="build"
+        err="$(grep -m1 -E 'ERROR:|error:' "$blog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+      fi
     fi
     if [ "$transpiled" = 1 ] && [ "$bld" = pass ] && [ "$prv" = pass ]; then accepted=$((accepted+1)); fi
     if [ -z "$step" ] && [ "$transpiled" = 1 ] && [ "$bld" = pass ] && [ "$prv" = pass ]; then
