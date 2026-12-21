@@ -349,6 +349,38 @@ export const PRODUCTIONS: readonly Production[] = [
       "SKOTT-T114 with span; `mut fn`/`static fn` take no receiver parameter, and `mut fn` outside an impl/trait is rejected (no self to borrow).",
   },
   {
+    name: "contract-rejected:quantifier",
+    fn: "tryParseFn",
+    status: "rejected",
+    syntax: "contract clause with a quantifier: ∀ x … / ∃ x … / (j : ℕ) → …",
+    notes:
+      "SKOTT-T001 with span (docs/contract-subset.md row 6, Quantifiers). The frozen subset has no quantifier surface syntax.",
+  },
+  {
+    name: "contract-rejected:self-field-model",
+    fn: "parseImpl",
+    status: "rejected",
+    syntax: "impl Model for T { … } / ensures … self.… (model meaning)",
+    notes:
+      "SKOTT-T002 with span (docs/contract-subset.md row 2, self.field model meaning). No impl Model/ghost surface; write the plain field this.Field.",
+  },
+  {
+    name: "contract-rejected:and-spelling",
+    fn: "tryParseFn",
+    status: "rejected",
+    syntax: "contract clause using ∧",
+    notes:
+      "SKOTT-T003 with span (docs/contract-subset.md row 4, × vs ∧). Write &&, which lowers to ×.",
+  },
+  {
+    name: "contract-rejected:bare-bool",
+    fn: "tryParseFn",
+    status: "rejected",
+    syntax: "requires/ensures <bare Bool identifier or true/false>;",
+    notes:
+      "SKOTT-T004 with span (docs/contract-subset.md row 3, Bool vs ≡ true). Bare Bool is not a proposition; write result == true.",
+  },
+  {
     name: "alias:receiver-in-this",
     fn: "parseParam",
     status: "passthrough",
@@ -762,8 +794,19 @@ export class Parser {
   }
 
   parseImpl(line: number): Item {
+    const headTok = this.peek();
     const generics = this.is("<") ? this.captureGenerics() : null;
     const head = this.parseType();
+    // docs/contract-subset.md row 2 (rejected): `impl Model for T` has the
+    // self.field model meaning; the subset has no Model/ghost surface.
+    const headIsModel = head.k === "named" && head.path[head.path.length - 1] === "Model";
+    if (headIsModel) {
+      throw aliasError(
+        "SKOTT-T002",
+        headTok,
+        "'impl Model' (self.field model meaning) is rejected by the frozen contract subset (docs/contract-subset.md row 2); there is no Model/ghost surface syntax — write the plain field this.<field>",
+      );
+    }
     let traitPath: TypeNode | null = null;
     let selfTy = head;
     if (this.eatKw("for")) {
@@ -780,6 +823,47 @@ export class Parser {
     this.expect("}");
     return { k: "impl", generics, head: selfTy, traitPath, whereClause, items, line };
   }
+  /**
+   * Reject the token-level rejected constructs of docs/contract-subset.md
+   * in the upcoming contract clause (up to its terminating `;` at depth 0),
+   * naming the construct with a SKOTT-T0xx code and the token's span:
+   * quantifiers (∀/∃/→, SKOTT-T001, row 6), the self.field model meaning
+   * (a literal `self` in a clause, SKOTT-T002, row 2) and the ∧ spelling
+   * (SKOTT-T003, row 4). The bare-Bool row (SKOTT-T004) is checked on the
+   * parsed expression in tryParseFn, where the clause shape is known.
+   */
+  rejectContractConstructs(): void {
+    let depth = 0;
+    for (let i = this.pos; i < this.toks.length; i++) {
+      const t = this.toks[i]!;
+      if (t.t === "eof") break;
+      if (depth === 0 && t.v === ";") break;
+      if (t.v === "(" || t.v === "[" || t.v === "{") depth++;
+      else if (t.v === ")" || t.v === "]" || t.v === "}") depth--;
+      if (t.v === "∀" || t.v === "∃" || t.v === "→" || t.v === "->") {
+        throw aliasError(
+          "SKOTT-T001",
+          t,
+          "quantifier in a contract clause is rejected by the frozen contract subset (docs/contract-subset.md row 6, Quantifiers); the subset has no quantifier surface syntax",
+        );
+      }
+      if (t.v === "∧") {
+        throw aliasError(
+          "SKOTT-T003",
+          t,
+          "the '∧' conjunction spelling is rejected by the frozen contract subset (docs/contract-subset.md row 4, × vs ∧); write '&&', which lowers to ×",
+        );
+      }
+      if (t.t === "id" && t.v === "self") {
+        throw aliasError(
+          "SKOTT-T002",
+          t,
+          "'self' with the model meaning (self.field) in a contract clause is rejected by the frozen contract subset (docs/contract-subset.md row 2); write the plain field this.<field> instead",
+        );
+      }
+    }
+  }
+
   tryParseFn(attrs: string[], isPub: boolean, inMethodCtx: boolean): FnDecl | null {
     const start = this.peek();
     let isTotal = false;
@@ -869,10 +953,20 @@ export class Parser {
           cname = this.next().v;
           this.next();
         }
+        this.rejectContractConstructs();
         const saved = this.structLitAllowed;
         this.structLitAllowed = false;
         const expr = this.parseExpr();
         this.structLitAllowed = saved;
+        // docs/contract-subset.md row 3 (rejected): a bare Bool identifier
+        // (or bare true/false) is not a proposition.
+        if (expr.k === "ident" || (expr.k === "lit" && (expr.v === "true" || expr.v === "false"))) {
+          throw aliasError(
+            "SKOTT-T004",
+            kw,
+            "bare Bool as a proposition is rejected by the frozen contract subset (docs/contract-subset.md row 3, Bool vs ≡ true); write 'result == true' instead of a bare Bool",
+          );
+        }
         const lastTok = this.toks[this.pos - 1] ?? kw;
         this.expect(";");
         contracts.push({

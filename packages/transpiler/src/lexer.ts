@@ -37,6 +37,23 @@ const PUNCTS = [
   "%=",
   "<<",
   ">>",
+  // Unicode contract operators (docs/contract-subset.md rejected rows name
+  // them): lexed as puncts so the parser can reject the construct by name
+  // with a SKOTT-T0xx span instead of a raw lexer character failure.
+  "≡",
+  "≢",
+  "×",
+  "∧",
+  "∨",
+  "⊎",
+  "≤",
+  "≥",
+  "∀",
+  "∃",
+  "→",
+  "ℕ",
+  "ℤ",
+  "λ",
 ];
 const SINGLES = new Set("(){}[];,.:+-*/%<>=!&|#@?~^$".split(""));
 

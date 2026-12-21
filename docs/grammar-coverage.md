@@ -4,7 +4,7 @@ Generated from the `PRODUCTIONS` registry in `packages/transpiler/src/parser.ts`
 by `pnpm --filter transpiler gen-table`. Do not edit by hand: CI regenerates
 and diffs this file, so a stale table fails the build.
 
-Productions: 40 (one row per registry entry; alias spellings are surface-grammar productions in their own rows).
+Productions: 44 (one row per registry entry; alias spellings are surface-grammar productions in their own rows).
 
 Status: `lowered` = Skott spelling lowers to the Rattle form; `passthrough` =
 accepted and emitted as written; `rejected` = raises a `SKOTT-T1xx` diagnostic
@@ -51,4 +51,8 @@ with a span (alias policy, E02-S03 AC2).
 | `alias:receiver-rust-self` | rejected | `(self) / (&self) / (&mut self) / (mut self) / (&this)` | SKOTT-T112 with span; receivers are implicit, `mut fn`, `static fn`, or `own fn Name(this, ...)`. |
 | `alias:receiver-ref-this` | rejected | `(ref this)` | SKOTT-T113 with span; write `mut fn Name(...)`. |
 | `alias:receiver-mut-static-this` | rejected | `mut fn f(this) / static fn f(this) / free mut fn` | SKOTT-T114 with span; `mut fn`/`static fn` take no receiver parameter, and `mut fn` outside an impl/trait is rejected (no self to borrow). |
+| `contract-rejected:quantifier` | rejected | `contract clause with a quantifier: ∀ x … / ∃ x … / (j : ℕ) → …` | SKOTT-T001 with span (docs/contract-subset.md row 6, Quantifiers). The frozen subset has no quantifier surface syntax. |
+| `contract-rejected:self-field-model` | rejected | `impl Model for T { … } / ensures … self.… (model meaning)` | SKOTT-T002 with span (docs/contract-subset.md row 2, self.field model meaning). No impl Model/ghost surface; write the plain field this.Field. |
+| `contract-rejected:and-spelling` | rejected | `contract clause using ∧` | SKOTT-T003 with span (docs/contract-subset.md row 4, × vs ∧). Write &&, which lowers to ×. |
+| `contract-rejected:bare-bool` | rejected | `requires/ensures <bare Bool identifier or true/false>;` | SKOTT-T004 with span (docs/contract-subset.md row 3, Bool vs ≡ true). Bare Bool is not a proposition; write result == true. |
 | `alias:receiver-in-this` | passthrough | `(in 'a this)` | Shared receiver with a named lifetime, emitted as `&'a self`; kept because the lifetime is load-bearing. The unadorned `(in this)` also passes through as &self. |

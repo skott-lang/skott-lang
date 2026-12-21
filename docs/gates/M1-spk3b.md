@@ -77,3 +77,35 @@ One-line sample per rejected construct: `corpus/contracts/rejected-samples.md`
 
 Frozen subset: `docs/contract-subset.md`, tagged `contract-subset-v1`
 (v1.1 fix round tagged `contract-subset-v1.1`).
+
+## E02-S06 AC1 re-run — package transpiler output on r38
+
+`scripts/r38-gate.sh contracts` now transpiles each `.skott` twin with the
+PACKAGE transpiler (`packages/transpiler/src/cli.ts`, synced to
+`corpus-sync/pkg-transpiler-src`) and builds/proves THAT output (unproved
+then proved); token-equality vs the hand-written `.rt` stays informational.
+
+```
+RESULT	c01_now_twice	PASS	equal	pass	pass
+RESULT	c02_volume_up	PASS	equal	pass	pass
+RESULT	c03_bool_true	PASS	equal	pass	pass
+RESULT	c04_and_times	PASS	equal	pass	pass
+RESULT	c05_specs_inc	PASS	equal	pass	pass
+RESULT	c06_quantifier	PASS	diff: token 25: emitted "}" != expected "×"	pass	pass
+RESULT	c07_loop_down	PASS	equal	pass	pass
+RESULT	c08_named_split	PASS	equal	pass	pass
+RESULT	c09_mut_add	PASS	equal	pass	pass
+RESULT	c10_bound_add	PASS	equal	pass	pass
+RESULT	c11_model_score	FAIL	prove	diff: token 0: emitted "#" != expected "use"	pass	fail
+RESULT	c12_len_view	PASS	equal	pass	pass
+RESULT	c13_types_limit	PASS	equal	pass	pass
+SUMMARY pass=12 rattle_accepted=12 total=13 bar=10
+GATE PASS
+```
+
+12/13 package outputs pass unproved+proved (bar: >=9 of 10). The one
+failure is c11_model_score at the prove step: its twin is deliberately
+weaker (the rejected `impl Model`/`self.field` row — no model surface to
+state `result ≡ self.now`), so it builds unproved but cannot prove `main`;
+the hand-written `.rt` original still proves (13/13 in the spike table
+above).
