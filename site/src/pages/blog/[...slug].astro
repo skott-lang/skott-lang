@@ -1,61 +1,168 @@
 ---
+// P5 Blog + changelog (E06-S09), one catch-all route: `/blog/`, `/blog/changelog/`
+// and `/blog/<slug>/` share this file so the whole P5 surface exists only while
+// at least 1 post is published (AC3: 0 posts -> no /blog/ route at all, no stub).
+// AC3 is a production-build contract (its Verify builds twice): a production
+// build at 0 posts emits no /blog/ output. The dev server alone renders the
+// index/changelog empty states at 0 posts so the route can be exercised
+// locally before the launch post lands; that branch never reaches dist.
+// Content comes from the `blog`/`changelog` collections via the data seam;
+// markup/classes are the frozen route-spec §5 recipes (PostCard, ArticleSurface).
+import { render } from 'astro:content';
+import type { MarkdownHeading } from 'astro';
 import Base from '../../layouts/Base.astro';
 import PageHeader from '../../components/layout/PageHeader.astro';
+import Button from '../../components/ui/Button.astro';
 import Badge from '../../components/ui/Badge.astro';
+import SegmentedControl from '../../components/ui/SegmentedControl.astro';
+import GlassPanel from '../../components/ui/GlassPanel.astro';
 import ArticleSurface from '../../components/code/ArticleSurface.astro';
-import CodeBlock from '../../components/code/CodeBlock.astro';
 import Toc from '../../components/code/Toc.astro';
 import PrevNext from '../../components/code/PrevNext.astro';
-import { getPosts, getPost, withBase } from '../../data';
+import PostCard from '../../components/code/PostCard.astro';
+import { getPublishedPosts, getPublishedChangelog, withBase, type BlogPost, type ChangelogEntry } from '../../data';
+import { isoDate } from '../../lib/blog-slugs.mjs';
 
-export function getStaticPaths() {
-  return getPosts().filter((p) => p.slug !== 'changelog').map((p) => ({ params: { slug: p.slug } }));
+type RouteProps =
+  | { kind: 'index'; posts: BlogPost[] }
+  | { kind: 'changelog'; entries: ChangelogEntry[] }
+  | { kind: 'post'; entry: BlogPost; posts: BlogPost[] };
+
+export async function getStaticPaths() {
+  const posts = await getPublishedPosts();
+  if (posts.length === 0) {
+    // Production build: omit /blog/ entirely (AC3). Dev server only: render
+    // the empty index/changelog states (see header) — `astro build` sets
+    // DEV=false, so no dev-only output can reach dist.
+    if (!import.meta.env.DEV) return [];
+    return [
+      { params: { slug: undefined }, props: { kind: 'index', posts } },
+      { params: { slug: 'changelog' }, props: { kind: 'changelog', entries: await getPublishedChangelog() } },
+    ];
+  }
+  const paths: { params: { slug: string | undefined }; props: RouteProps }[] = [
+    { params: { slug: undefined }, props: { kind: 'index', posts } },
+    { params: { slug: 'changelog' }, props: { kind: 'changelog', entries: await getPublishedChangelog() } },
+    ...posts.map((entry) => ({
+      params: { slug: entry.id },
+      props: { kind: 'post' as const, entry, posts },
+    })),
+  ];
+  return paths;
 }
 
-const slug = Astro.params.slug as string;
-const post = getPost(slug);
-if (!post) return Astro.redirect(withBase('/blog/'));
+const props = Astro.props as RouteProps;
+const linkCls =
+  'inline-flex min-h-11 items-center font-sans text-small font-semibold text-ink-100 underline underline-offset-[3px] decoration-focus/45 transition-colors duration-150 hover:decoration-focus focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus';
+// Changelog bodies render from the same release markdown that
+// scripts/release-body.mjs emits as the GitHub Release body (AC2).
+const changelogRendered =
+  props.kind === 'changelog'
+    ? await Promise.all(
+        props.entries.map(async (entry) => ({ entry, Content: (await render(entry)).Content })),
+      )
+    : [];
+const postRendered = props.kind === 'post' ? await render(props.entry) : null;
 
-const headings = post.body.filter((b) => b.type === 'h2').map((b) => ({ id: b.id, label: b.text }));
-const hasToc = headings.length >= 3;
-const all = getPosts();
-const idx = all.findIndex((p) => p.slug === slug);
-const prev = idx > 0 ? all[idx - 1] : undefined;
-const next = idx < all.length - 1 ? all[idx + 1] : undefined;
+const postHeadings: MarkdownHeading[] = postRendered ? postRendered.headings.filter((h: MarkdownHeading) => h.depth === 2) : [];
+const hasToc = postHeadings.length >= 3;
+const postIdx = props.kind === 'post' ? props.posts.findIndex((p) => p.id === props.entry.id) : -1;
+const prevPost = props.kind === 'post' && postIdx > 0 ? props.posts[postIdx - 1] : undefined;
+const nextPost = props.kind === 'post' && postIdx >= 0 && postIdx < props.posts.length - 1 ? props.posts[postIdx + 1] : undefined;
+const PostContent = postRendered?.Content;
 ---
-<Base title={`${post.title} — Skott`} description={post.excerpt} current="blog">
-  <div class="pt-28 pb-10 sm:pb-12 lg:pb-16">
-    <div class={hasToc ? 'grid gap-5 sm:gap-6 lg:grid-cols-[minmax(0,47.5rem)_13rem] lg:justify-center lg:gap-8' : 'mx-auto w-full max-w-read'}>
-      <div class="min-w-0">
-        <ArticleSurface>
-          <PageHeader inside kicker={post.type} title={post.title} lede={post.excerpt}>
-            {post.version && <Badge slot="right">{post.version}</Badge>}
-          </PageHeader>
-          <p class="text-caption text-ink-300"><time datetime={post.date}>{post.date}</time></p>
-          {post.body.map((block) => block.type === 'h2' ? (
-            <h2 id={block.id}>{block.text}</h2>
-          ) : block.type === 'p' ? (
-            <p set:html={block.html} />
-          ) : (
-            <CodeBlock code={block.code} lang={block.lang} nested label={block.label} class="mt-4" />
-          ))}
-        </ArticleSurface>
-        {(prev || next) && (
-          <div class="mt-8">
-            <PrevNext
-              firstPage={!prev}
-              lastPage={!next}
-              prev={prev ? { href: withBase(`/blog/${prev.slug}/`), title: prev.title } : undefined}
-              next={next ? { href: withBase(`/blog/${next.slug}/`), title: next.title } : undefined}
-            />
+
+{props.kind === 'index' && (
+  <Base title="Blog — Skott" description="Releases and progress." current="blog">
+    <div class="mx-auto w-full max-w-read pt-28 pb-10 sm:pb-12 lg:pb-16">
+      <div class="flex flex-col gap-5">
+        <PageHeader kicker="Blog" title="Blog" lede="Releases and progress.">
+          <Button slot="right" variant="secondary" href={withBase('/rss.xml')}>Subscribe (RSS)</Button>
+          <div class="mt-5">
+            <SegmentedControl form="links" items={['Posts', 'Changelog']} hrefs={[withBase('/blog/'), withBase('/blog/changelog/')]} selected={0} label="Blog view" />
+          </div>
+        </PageHeader>
+
+        {props.posts.length === 0 ? (
+          <GlassPanel>
+            <p class="text-body text-ink-200">No posts published yet.</p>
+          </GlassPanel>
+        ) : (
+          <ul data-plain class="flex flex-col gap-5">
+            {props.posts.map((post) => (
+              <li><PostCard title={post.data.title} date={isoDate(post.data.date)} badge={post.data.type} excerpt={post.data.description} href={withBase(`/blog/${post.id}/`)} /></li>
+            ))}
+          </ul>
+        )}
+      </div>
+    </div>
+  </Base>
+)}
+
+{props.kind === 'changelog' && (
+  <Base title="Blog changelog — Skott" description="Every release, newest first." current="blog">
+    <div class="mx-auto w-full max-w-read pt-28 pb-10 sm:pb-12 lg:pb-16">
+      <div class="flex flex-col gap-5">
+        <PageHeader kicker="Blog" title="Blog" lede="Every release, newest first.">
+          <Button slot="right" variant="secondary" href={withBase('/rss.xml')}>Subscribe (RSS)</Button>
+          <div class="mt-5">
+            <SegmentedControl form="links" items={['Posts', 'Changelog']} hrefs={[withBase('/blog/'), withBase('/blog/changelog/')]} selected={1} label="Blog view" />
+          </div>
+        </PageHeader>
+
+        {changelogRendered.length === 0 && (
+          <GlassPanel>
+            <p class="text-body text-ink-200">No releases yet.</p>
+          </GlassPanel>
+        )}
+        {changelogRendered.map(({ entry, Content }) => (
+          <GlassPanel>
+            <section aria-labelledby={`cl-${entry.data.version}`}>
+              <h2 id={`cl-${entry.data.version}`} class="text-h3 font-semibold text-ink-100">{entry.data.version}</h2>
+              <p class="mt-1 font-mono text-caption text-ink-300"><time datetime={isoDate(entry.data.date)}>{isoDate(entry.data.date)}</time></p>
+              <div class="text-body text-ink-200 [&_ul]:mt-4 [&_ul]:list-disc [&_ul]:space-y-2 [&_ul]:pl-6 [&_li]:marker:text-ink-300 [&_p]:mt-4 [&_code]:font-mono [&_code]:text-code-inline [&_code]:text-ink-100">
+                <Content />
+              </div>
+              <p class="mt-3">
+                <a class={linkCls} href={`https://github.com/skott-lang/skott-lang/releases/tag/${entry.data.version}`} target="_blank" rel="noopener noreferrer">Open on GitHub <span class="sr-only">(opens in a new tab)</span></a>
+              </p>
+            </section>
+          </GlassPanel>
+        ))}
+      </div>
+    </div>
+  </Base>
+)}
+
+{props.kind === 'post' && PostContent && (
+  <Base title={`${props.entry.data.title} — Skott`} description={props.entry.data.description} current="blog">
+    <div class="pt-28 pb-10 sm:pb-12 lg:pb-16">
+      <div class={hasToc ? 'grid gap-5 sm:gap-6 lg:grid-cols-[minmax(0,47.5rem)_13rem] lg:justify-center lg:gap-8' : 'mx-auto w-full max-w-read'}>
+        <div class="min-w-0">
+          <ArticleSurface>
+            <PageHeader inside kicker={props.entry.data.type} title={props.entry.data.title} lede={props.entry.data.description}>
+              {props.entry.data.version && <Badge slot="right">{props.entry.data.version}</Badge>}
+            </PageHeader>
+            <p class="text-caption text-ink-300"><time datetime={isoDate(props.entry.data.date)}>{isoDate(props.entry.data.date)}</time></p>
+            <PostContent />
+          </ArticleSurface>
+          {(prevPost || nextPost) && (
+            <div class="mt-8">
+              <PrevNext
+                firstPage={!prevPost}
+                lastPage={!nextPost}
+                prev={prevPost ? { href: withBase(`/blog/${prevPost.id}/`), title: prevPost.data.title } : undefined}
+                next={nextPost ? { href: withBase(`/blog/${nextPost.id}/`), title: nextPost.data.title } : undefined}
+              />
+            </div>
+          )}
+        </div>
+        {hasToc && (
+          <div class="hidden lg:sticky lg:top-[var(--header-clear)] lg:block lg:self-start lg:z-docked">
+            <Toc items={postHeadings.map((h) => ({ href: `#${h.slug}`, label: h.text }))} />
           </div>
         )}
       </div>
-      {hasToc && (
-        <div class="hidden lg:sticky lg:top-[var(--header-clear)] lg:block lg:self-start lg:z-docked">
-          <Toc items={headings.map((h) => ({ href: `#${h.id}`, label: h.label }))} />
-        </div>
-      )}
     </div>
-  </div>
-</Base>
+  </Base>
+)}

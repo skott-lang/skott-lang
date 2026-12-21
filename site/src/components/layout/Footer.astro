@@ -2,7 +2,7 @@
 import Logo from '../ui/Logo.astro';
 import { getFooterLinks } from '../../data';
 /** Statement footer band (glass-panel rounded-lg) inside PageContainer. Links from the data seam (D-4). */
-const links = getFooterLinks();
+const links = await getFooterLinks();
 ---
 <footer class="glass-panel rounded-lg p-6 sm:p-8 lg:p-10">
   <Logo size={30} maskId="ma-footer2" />
