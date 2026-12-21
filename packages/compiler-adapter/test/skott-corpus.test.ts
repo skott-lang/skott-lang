@@ -37,14 +37,22 @@ interface SkottExpected {
 
 function loadRtCorpus(set: string): { name: string; text: string; expected: RtExpected }[] {
   const dir = join(ROOT, "corpus", set);
-  return readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isDirectory())
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((e) => ({
-      name: e.name,
-      text: readFileSync(join(dir, e.name, "compiler.txt"), "utf8"),
-      expected: JSON.parse(readFileSync(join(dir, e.name, "expected.json"), "utf8")) as RtExpected,
-    }));
+  return (
+    readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((e) => ({
+        name: e.name,
+        text: readFileSync(join(dir, e.name, "compiler.txt"), "utf8"),
+        expected: JSON.parse(
+          readFileSync(join(dir, e.name, "expected.json"), "utf8"),
+        ) as RtExpected,
+      }))
+      // E02-S09: the injected .skott cases joined corpus/failing/ as
+      // `skott-<id>` (expected.origin === "skott"); the M0 .rt set is
+      // every case without that marker. Partition, never merged.
+      .filter((c) => (c.expected as { origin?: string }).origin !== "skott")
+  );
 }
 
 function rtCorrect(text: string, expected: RtExpected): boolean {
@@ -65,9 +73,12 @@ interface SkottCase {
 }
 
 function loadSkottCorpus(): SkottCase[] {
-  const dir = join(ROOT, "corpus", "failing-skott");
+  // E02-S09: injected .skott cases live in corpus/failing/ as
+  // `skott-<id>` alongside the M0 .rt builds (AC3 layout), partitioned
+  // by expected.origin === "skott".
+  const dir = join(ROOT, "corpus", "failing");
   return readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isDirectory())
+    .filter((e) => e.isDirectory() && e.name.startsWith("skott-"))
     .sort((a, b) => a.name.localeCompare(b.name))
     .map((e) => ({
       name: e.name,
@@ -76,7 +87,8 @@ function loadSkottCorpus(): SkottCase[] {
       expected: JSON.parse(
         readFileSync(join(dir, e.name, "expected.json"), "utf8"),
       ) as SkottExpected,
-    }));
+    }))
+    .filter((c) => (c.expected as { origin?: string }).origin === "skott");
 }
 
 /** Rebuild the .skott -> .rt map offline from the committed edit script. */
@@ -244,6 +256,39 @@ test("raw invariant: .skott corpus inputs are fully covered by diagnostic raws",
     for (const d of ds) {
       assert.ok(d.hint !== undefined && d.hint.length > 0, `${c.name}: diagnostic without hint`);
     }
+  }
+});
+
+test("E02-S09: every injected case carries a token range matching its edit.json", () => {
+  // The generator (scripts/gen-skott-injected-corpus.mjs) derives these
+  // fields from the edit's old/new texts; recompute them independently
+  // here so a stale or hand-tuned range fails. Range = UTF-16 cols
+  // (end-exclusive) of the replacement text in the mutated source.
+  interface TokExpected extends SkottExpected {
+    tokenLine: number;
+    tokenStartCol: number;
+    tokenEndLine: number;
+    tokenEndCol: number;
+  }
+  for (const c of loadSkottCorpus()) {
+    const exp = c.expected as TokExpected;
+    const orig = readFileSync(join(ROOT, c.edit.source), "utf8");
+    const e = c.edit.edits[0]!;
+    const idx = orig.indexOf(e.old);
+    assert.ok(idx >= 0, `${c.name}: old text not found`);
+    const upto = orig.slice(0, idx);
+    const line = upto.split("\n").length;
+    const col = idx - (upto.lastIndexOf("\n") + 1) + 1;
+    const mut = orig.replace(e.old, e.new);
+    const endAbs = idx + e.new.length;
+    const endUpto = mut.slice(0, endAbs);
+    const endLine = endUpto.split("\n").length;
+    const endCol = endAbs - (endUpto.lastIndexOf("\n") + 1) + 1;
+    assert.deepEqual(
+      [exp.tokenLine, exp.tokenStartCol, exp.tokenEndLine, exp.tokenEndCol],
+      [line, col, endLine, endCol],
+      `${c.name}: token range stale vs edit.json`,
+    );
   }
 });
 

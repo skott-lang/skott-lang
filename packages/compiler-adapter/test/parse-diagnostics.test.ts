@@ -21,18 +21,26 @@ interface Expected {
   line: number | null;
   column: number | null;
   columnUnit: string;
+  /** E02-S09: injected .skott cases in corpus/failing/ carry "skott". */
+  origin?: string;
 }
 
 function loadCorpus(set: string): { name: string; text: string; expected: Expected }[] {
   const dir = join(ROOT, "corpus", set);
-  return readdirSync(dir, { withFileTypes: true })
-    .filter((e) => e.isDirectory())
-    .sort((a, b) => a.name.localeCompare(b.name))
-    .map((e) => ({
-      name: e.name,
-      text: readFileSync(join(dir, e.name, "compiler.txt"), "utf8"),
-      expected: JSON.parse(readFileSync(join(dir, e.name, "expected.json"), "utf8")) as Expected,
-    }));
+  return (
+    readdirSync(dir, { withFileTypes: true })
+      .filter((e) => e.isDirectory())
+      .sort((a, b) => a.name.localeCompare(b.name))
+      .map((e) => ({
+        name: e.name,
+        text: readFileSync(join(dir, e.name, "compiler.txt"), "utf8"),
+        expected: JSON.parse(readFileSync(join(dir, e.name, "expected.json"), "utf8")) as Expected,
+      }))
+      // E02-S09 AC3: corpus/failing/ also holds the injected .skott cases
+      // (skott-<id>); this .rt-coordinate rate covers the M0 set only.
+      // The .skott set is rated in skott-corpus.test.ts + cli spk5.test.ts.
+      .filter((c) => c.expected.origin !== "skott")
+  );
 }
 
 /** Correct = classified with the expected code, .rt file, and (when the
@@ -281,6 +289,9 @@ test("corpus checker exits non-zero below quota and zero at quota", () => {
   const ok = captureReadonly([process.execPath, checker, ROOT], { timeoutMs: 120_000 });
   assert.equal(ok.exitCode, 0, ok.stdout);
   assert.match(ok.stdout, /dev=30 heldout=10/);
+  // E02-S09 AC3 partition branch: injected .skott cases in the same
+  // directory are reported separately, never counted in M0 quotas.
+  assert.match(ok.stdout, /skott-injected=24/);
   // Failure branch: a fixture root with one case must fail the quota (exit 1),
   // proving the checker fails closed instead of silently passing.
   const fixture = mkdtempSync(join(tmpdir(), "skott-corpus-check-"));

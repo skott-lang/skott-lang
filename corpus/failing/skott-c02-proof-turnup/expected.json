@@ -1,0 +1,14 @@
+{
+  "code": "RATTLE-PROOF-OBLIGATION",
+  "file": "main.skott",
+  "line": 10,
+  "column": 1,
+  "columnUnit": "codepoint",
+  "origin": "skott",
+  "rtLine": 10,
+  "editLine": 11,
+  "tokenLine": 11,
+  "tokenStartCol": 3,
+  "tokenEndLine": 11,
+  "tokenEndCol": 24
+}

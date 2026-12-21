@@ -1,0 +1,14 @@
+{
+  "code": "RATTLE-PARSE",
+  "file": "grades.skott",
+  "line": 48,
+  "column": 17,
+  "columnUnit": "codepoint",
+  "origin": "skott",
+  "rtLine": 41,
+  "editLine": 48,
+  "tokenLine": 48,
+  "tokenStartCol": 1,
+  "tokenEndLine": 49,
+  "tokenEndCol": 12
+}

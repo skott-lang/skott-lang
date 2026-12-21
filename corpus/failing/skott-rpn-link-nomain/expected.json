@@ -1,0 +1,14 @@
+{
+  "code": "RATTLE-BUILD-LINK",
+  "file": "rpn.skott",
+  "line": null,
+  "column": null,
+  "columnUnit": "codepoint",
+  "origin": "skott",
+  "rtLine": null,
+  "editLine": 55,
+  "tokenLine": 55,
+  "tokenStartCol": 1,
+  "tokenEndLine": 55,
+  "tokenEndCol": 16
+}

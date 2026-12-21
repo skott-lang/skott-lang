@@ -1,0 +1,14 @@
+{
+  "code": "RATTLE-PARSE",
+  "file": "meter_ring_buffer.skott",
+  "line": 65,
+  "column": 17,
+  "columnUnit": "codepoint",
+  "origin": "skott",
+  "rtLine": 50,
+  "editLine": 65,
+  "tokenLine": 65,
+  "tokenStartCol": 1,
+  "tokenEndLine": 66,
+  "tokenEndCol": 12
+}

@@ -1,0 +1,14 @@
+{
+  "code": "RATTLE-TYPE-BORROW",
+  "file": "grades.skott",
+  "line": 55,
+  "column": 20,
+  "columnUnit": "codepoint",
+  "origin": "skott",
+  "rtLine": 47,
+  "editLine": 55,
+  "tokenLine": 55,
+  "tokenStartCol": 20,
+  "tokenEndLine": 55,
+  "tokenEndCol": 42
+}

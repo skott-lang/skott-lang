@@ -1,0 +1,14 @@
+{
+  "code": "RATTLE-TYPE-BORROW",
+  "file": "bank.skott",
+  "line": 36,
+  "column": 33,
+  "columnUnit": "codepoint",
+  "origin": "skott",
+  "rtLine": 30,
+  "editLine": 36,
+  "tokenLine": 36,
+  "tokenStartCol": 25,
+  "tokenEndLine": 36,
+  "tokenEndCol": 37
+}
