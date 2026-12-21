@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { SCHEMA_VERSION, type Job, type JobProgressEntry, type JobResult } from "@skott-lang/protocol";
 import {
@@ -237,6 +237,18 @@ test("startJob: dead-at-birth host (setsid ENOENT) settles failed/exit-3, never 
   assert.equal(view.result?.exit, 3);
   assert.equal(view.error?.code, "HOST_SPAWN_FAILED");
   assert.ok(existsSync(join(jobsRoot, jobId, "result.json")), "result file written for spawn-failed job");
+});
+
+test("jobs-host entry: unreadable spec settles the job failed/exit-3 (host never leaves it queued)", () => {
+  const f = fixtureJob({ state: "queued", pid: process.pid }); // no spec.json written
+  const queueDir = mkdtempSync(join(tmpdir(), "skott-host-q-"));
+  const hostScript = join(dirname(FIXTURES), "src", "jobs-host.ts");
+  const res = spawnSync(process.execPath, [hostScript, f.jobDir, queueDir], { encoding: "utf8", timeout: 30_000 });
+  assert.equal(res.status, 0, `host failed: ${res.stderr}`);
+  const view = getJob(f.jobId, { jobsRoot: f.jobsRoot, ...DEAD_SEAMS });
+  assert.equal(view.state, "failed");
+  assert.equal(view.result?.exit, 3);
+  assert.equal(view.error?.code, "JOB_SPEC_UNREADABLE");
 });
 
 test("capOutputLines: keeps first 500 non-empty lines and counts the dropped tail", () => {
