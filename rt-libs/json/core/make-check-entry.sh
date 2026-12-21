@@ -70,5 +70,12 @@ if [ "${1:-}" = "--check" ]; then
   echo "make-check-entry: CHECK PASS (entry == core + trailer)"
   exit 0
 fi
-gen > "$OUT"
+# Generate beside the target, then rename: a failed generation
+# (e.g. unreadable core root) must never leave a partial entry
+# behind at OUT.
+TMP="$(mktemp)"
+trap 'rm -f "$TMP"' EXIT
+gen > "$TMP"
+mv "$TMP" "$OUT"
+trap - EXIT
 echo "make-check-entry: wrote $OUT"
