@@ -1,0 +1,53 @@
+// The `skott check` entry for the proved HTTP core (E09-S02):
+// the import route. `using "...skott_http_core.rt";` and
+// `using "...skott_json_core.rt";` make the transpiler emit plain
+// `mod skott_http_core;` / `mod skott_json_core;`, and check
+// preparation stages both imported .rt files into the generated
+// crate (src/skott_http_core.rt, src/skott_json_core.rt), so both
+// modules resolve at build time. Nothing is copied into this
+// package: both imports name the real sources inside the project
+// (../../.. stays within the project root, which the rt-import
+// staging requires; path-escape and symlink imports are refused).
+//
+// The entry stem is `skott_json_core` on purpose: the generated
+// check crate is named after the entry stem, and the JSON core's
+// ghost import `Rattle.skott_json_core.types` resolves only when
+// the crate is named `skott_json_core` (in the Bazel layout the
+// HTTP core is its own crate depending on the `skott_json_core`
+// crate, and the same ghost line resolves to that dependency).
+// The trailer root therefore defines `JsonError` exactly as the
+// JSON core's own entry trailer does, and carries the allocator
+// and `main` only the check crate needs. proofs/ aux sits beside
+// this entry (core/check/proofs/): it answers both cores' loop
+// givens in this single-crate layout (the Bazel layout answers
+// the HTTP givens from core/src/proofs/ and the JSON givens in
+// the JSON crate itself).
+rt {
+#![targets("x86_64-linux")]
+
+use std::alloc::Heap;
+
+/// The JSON gate's error record, identical to the definitions in
+/// rt-libs/json/core/src/lib.rt and its check-entry trailer, so
+/// the imported JSON core submodule's ghost import
+/// `Rattle.skott_json_core.types` resolves at this crate root.
+#[derive(Clone, Copy)]
+pub struct JsonError {
+    pub code: u32,
+    pub offset: u64,
+}
+
+#[global_allocator]
+static HEAP: Heap = Heap;
+
+#[total]
+fn main() -> u8 {
+    match skott_http_core::parse_request(b"GET /health HTTP/1.1\r\nHost: x\r\n\r\n") {
+        Ok(_) => 0,
+        Err(_) => 1,
+    }
+}
+}
+
+using "../../../json/core/src/skott_json_core.rt";
+using "../src/skott_http_core.rt";

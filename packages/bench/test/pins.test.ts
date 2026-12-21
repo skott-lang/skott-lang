@@ -40,6 +40,8 @@ async function fixtureManifest(): Promise<{
     manifestVersion: 1,
     hosts: { buildHost: "r38", runHost: "r141" },
     hostLoadThresholdLoad1m: 4,
+    maxRounds: 10,
+    maxTaskLines: 300,
     pins: {
       verus: {
         version: "0.2026.12.20.7c69201",
@@ -255,4 +257,37 @@ test("manifest: the committed bench/manifest.json parses against the schema and 
     false,
     "releaseZip path is required (zip check must not silently drop)",
   );
+});
+
+test("E05-S01 AC2: manifest schema rejects a manifest without maxRounds/maxTaskLines (and non-positive/non-integer caps)", async () => {
+  const url = new URL("../../../bench/manifest.json", import.meta.url);
+  const committed = JSON.parse(await readFile(url, "utf8")) as Record<string, unknown>;
+  // The committed caps are the values the SPK11 verdict set
+  // (docs/gates/M4-spk11.md); changing them means
+  // re-running that gate, so pin them here.
+  assert.equal(committed.maxRounds, 10);
+  assert.equal(committed.maxTaskLines, 300);
+  for (const field of ["maxRounds", "maxTaskLines"] as const) {
+    const missing = { ...committed };
+    delete missing[field];
+    const missingResult = BenchManifestSchema.safeParse(missing);
+    assert.equal(missingResult.success, false, `${field} absent must be rejected`);
+    assert.ok(
+      missingResult.error.issues.some((i) => i.path.join(".") === field),
+      `${field} rejection must name the field: ${JSON.stringify(missingResult.error.issues)}`,
+    );
+    for (const bad of [0, -1, 2.5, "10", null]) {
+      assert.equal(
+        BenchManifestSchema.safeParse({ ...committed, [field]: bad }).success,
+        false,
+        `${field}=${JSON.stringify(bad)} must be rejected`,
+      );
+    }
+    // Boundary: the smallest positive integer is accepted.
+    assert.equal(
+      BenchManifestSchema.safeParse({ ...committed, [field]: 1 }).success,
+      true,
+      `${field}=1 must be accepted`,
+    );
+  }
 });

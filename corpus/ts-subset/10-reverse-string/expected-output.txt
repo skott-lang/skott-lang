@@ -1,0 +1,7 @@
+skott -> ttoks
+translator -> rotalsnart
+rust -> tsur
+level -> level
+kata -> atak
+palindromes: 1
+longest word length: 10

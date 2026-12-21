@@ -21,13 +21,25 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
+  AuditRecordSchema,
   BakedProofSchema,
   CliEventSchema,
   CliResultSchema,
+  CommandNameSchema,
   DiagnosticSchema,
+  ErrorObjectSchema,
+  JobSchema,
+  JobSpecSchema,
+  McpHandshakeSchema,
+  PolicyDecisionSchema,
+  RemoteEventSchema,
   SCHEMA_VERSION,
+  SKOTT_TOOL_NAMES,
   SkottTomlSchema,
   SourceMapV1Schema,
+  TOOL_DESCRIPTIONS,
+  TOOL_SCHEMAS,
+  UnsupportedConstructSchema,
   parseSkottToml,
   z,
 } from "../src/index.ts";
@@ -48,6 +60,16 @@ const FROZEN: ReadonlyArray<readonly [string, z.ZodType]> = [
   ["SkottToml", SkottTomlSchema],
   ["CliEvent", CliEventSchema],
   ["CliResult", CliResultSchema],
+  // E03-S08 AC5 freeze additions.
+  ["Job", JobSchema],
+  ["JobSpec", JobSpecSchema],
+  ["RemoteEvent", RemoteEventSchema],
+  ["PolicyDecision", PolicyDecisionSchema],
+  ["AuditRecord", AuditRecordSchema],
+  ["CommandName", CommandNameSchema],
+  ["ErrorObject", ErrorObjectSchema],
+  ["McpHandshake", McpHandshakeSchema],
+  ["UnsupportedConstruct", UnsupportedConstructSchema],
 ];
 
 function stable(value: unknown): unknown {
@@ -67,22 +89,25 @@ function canonical(value: unknown): string {
 }
 
 interface ManifestEntry {
-  schema: string;
-  example: string;
+  schema?: string;
+  example?: string;
+  file?: string;
   sha256: string;
 }
 interface Manifest {
   schemaVersion: number;
   schemas: Record<string, ManifestEntry>;
+  tools: Record<string, ManifestEntry>;
 }
 
 function loadManifest(): Manifest {
   return JSON.parse(readFileSync(join(snapshotsDir, "manifest.json"), "utf8")) as Manifest;
 }
 
-test("AC1: snapshots/ holds exactly the six v1 schema+example pairs and a manifest (no Job/PolicyDecision/AuditRecord/ErrorObject)", () => {
+test("AC1+AC5: snapshots/ holds exactly the frozen schema+example pairs, a manifest, and tools/*.json for all 9 tools", () => {
   const expectedFiles = [
     "manifest.json",
+    "tools",
     ...FROZEN.flatMap(([name]) => {
       const base = name
         .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
@@ -92,15 +117,14 @@ test("AC1: snapshots/ holds exactly the six v1 schema+example pairs and a manife
     }),
   ].sort();
   assert.deepEqual(readdirSync(snapshotsDir).sort(), expectedFiles);
+  assert.deepEqual(
+    readdirSync(join(snapshotsDir, "tools")).sort(),
+    SKOTT_TOOL_NAMES.map((n) => `${n}.json`).sort(),
+    "tools/ holds exactly the 9 frozen tool schemas (incl. unlisted skott_translate)",
+  );
   const manifest = loadManifest();
-  assert.deepEqual(Object.keys(manifest.schemas).sort(), [
-    "BakedProof",
-    "CliEvent",
-    "CliResult",
-    "Diagnostic",
-    "SkottToml",
-    "SourceMapV1",
-  ]);
+  assert.deepEqual(Object.keys(manifest.schemas).sort(), FROZEN.map(([n]) => n).sort());
+  assert.deepEqual(Object.keys(manifest.tools).sort(), [...SKOTT_TOOL_NAMES].sort());
 });
 
 test("AC1/AC2: generated JSON Schema byte-matches (canonically) each snapshot, its manifest hash and version; examples parse and carry schemaVersion 1; CHANGELOG names each schema", () => {
@@ -116,6 +140,10 @@ test("AC1/AC2: generated JSON Schema byte-matches (canonically) each snapshot, i
   for (const [name, schema] of FROZEN) {
     const entry = manifest.schemas[name];
     assert.ok(entry !== undefined, `manifest entry for ${name}`);
+    assert.ok(
+      entry.schema !== undefined && entry.example !== undefined,
+      `manifest files for ${name}`,
+    );
     const schemaText = readFileSync(join(snapshotsDir, entry.schema), "utf8");
     const generated = canonical(z.toJSONSchema(schema));
     assert.equal(
@@ -128,17 +156,61 @@ test("AC1/AC2: generated JSON Schema byte-matches (canonically) each snapshot, i
       entry.sha256,
       `${name} snapshot hash drifted from manifest.json`,
     );
-    const example = JSON.parse(readFileSync(join(snapshotsDir, entry.example), "utf8")) as Record<
-      string,
-      unknown
-    >;
-    assert.equal(example.schemaVersion, 1, `${name} example carries schemaVersion: 1`);
+    const example = JSON.parse(readFileSync(join(snapshotsDir, entry.example), "utf8")) as unknown;
+    // Schemas carrying schemaVersion require it to be 1; schemas
+    // without the field (CommandName enum, JobSpec, ...) must not
+    // (strict objects would reject it).
+    if (
+      example !== null &&
+      typeof example === "object" &&
+      "schemaVersion" in (example as Record<string, unknown>)
+    ) {
+      assert.equal(
+        (example as Record<string, unknown>).schemaVersion,
+        1,
+        `${name} example carries schemaVersion: 1`,
+      );
+    }
     const parsed = schema.safeParse(example);
     assert.ok(
       parsed.success,
       `${name} example parses with its zod schema: ${parsed.error?.message}`,
     );
     assert.ok(changelog.includes(name), `CHANGELOG.md names ${name}`);
+  }
+  // E03-S08 AC5 tools: each tools/<name>.json canonically equals
+  // the draft-07 rendering of its protocol schema pair, its
+  // manifest hash matches, and CHANGELOG names the tool.
+  for (const toolName of SKOTT_TOOL_NAMES) {
+    const entry = manifest.tools[toolName];
+    assert.ok(entry !== undefined, `manifest tool entry for ${toolName}`);
+    assert.ok(entry.file !== undefined, `manifest tool file for ${toolName}`);
+    const toolText = readFileSync(join(snapshotsDir, entry.file), "utf8");
+    const parsedTool = JSON.parse(toolText) as {
+      name?: string;
+      description?: string;
+      inputSchema?: unknown;
+      outputSchema?: unknown;
+    };
+    const pair = TOOL_SCHEMAS[toolName];
+    const expected = {
+      name: toolName,
+      description: TOOL_DESCRIPTIONS[toolName],
+      inputSchema: z.toJSONSchema(pair.input, { target: "draft-07" }),
+      outputSchema: z.toJSONSchema(pair.output, { target: "draft-07" }),
+      execution: { taskSupport: "forbidden" },
+    };
+    assert.equal(
+      canonical(parsedTool),
+      canonical(expected),
+      `${toolName} tool schema changed: regenerate snapshots/tools and update the manifest (and bump SCHEMA_VERSION if a frozen input/output field changed)`,
+    );
+    assert.equal(
+      createHash("sha256").update(toolText).digest("hex"),
+      entry.sha256,
+      `${toolName} snapshot hash drifted from manifest.json`,
+    );
+    assert.ok(changelog.includes(toolName), `CHANGELOG.md names ${toolName}`);
   }
 });
 
@@ -157,6 +229,33 @@ test("AC2: the comparison detects a mutated field and a wrong manifest hash (mut
   );
   const wrongHash = createHash("sha256").update(canonical(mutated)).digest("hex");
   assert.notEqual(wrongHash, entry.sha256, "a mutated schema must not match the manifest hash");
+});
+
+test("AC5: a mutated tool schema or E03-S06 baseline/state field is detected (diff without a tool-snapshot regen fails)", () => {
+  const manifest = loadManifest();
+  const entry = manifest.tools.skott_audit_proof!;
+  const snapshot = JSON.parse(readFileSync(join(snapshotsDir, entry.file!), "utf8")) as {
+    inputSchema: { properties: Record<string, unknown> };
+  };
+  assert.ok(
+    "baseline" in snapshot.inputSchema.properties,
+    "skott_audit_proof baseline input is frozen (E03-S06)",
+  );
+  const pending = JSON.parse(
+    readFileSync(join(snapshotsDir, manifest.tools.skott_pending_proofs!.file!), "utf8"),
+  ) as { outputSchema: { properties: Record<string, unknown> } };
+  assert.ok(
+    "state" in pending.outputSchema.properties,
+    "skott_pending_proofs state addition is frozen (E03-S06)",
+  );
+  const mutated = structuredClone(snapshot);
+  delete mutated.inputSchema.properties.baseline;
+  assert.notEqual(
+    canonical(mutated),
+    canonical(snapshot),
+    "dropping baseline must change the compared form",
+  );
+  assert.notEqual(createHash("sha256").update(canonical(mutated)).digest("hex"), entry.sha256);
 });
 
 test("AC3: SkottToml is strict — unknown top-level and nested keys fail naming the key; [remote] runHost/cpuset and [audit] trusted are accepted", () => {

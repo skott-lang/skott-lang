@@ -1,6 +1,11 @@
 {
   "schemaVersion": 1,
   "schemas": {
+    "AuditRecord": {
+      "example": "audit-record.example.json",
+      "schema": "audit-record.schema.json",
+      "sha256": "c7f619bd52016cba61a8b25c729e532c9859676e8a9c49787a1994e755e0200d"
+    },
     "BakedProof": {
       "example": "baked-proof.example.json",
       "schema": "baked-proof.schema.json",
@@ -16,10 +21,45 @@
       "schema": "cli-result.schema.json",
       "sha256": "d13f27ab65765e9bcac68f8d165c85c235cdff70ab8721cd1cda708c49170152"
     },
+    "CommandName": {
+      "example": "command-name.example.json",
+      "schema": "command-name.schema.json",
+      "sha256": "1906779f4c6c452eee21341e9e6124f25b2b8a9af4a37be8144572c1e13a6122"
+    },
     "Diagnostic": {
       "example": "diagnostic.example.json",
       "schema": "diagnostic.schema.json",
       "sha256": "6591f76ab5089a258e3ffe7928e6275706221db181229adfc99e9b9ef4b06e45"
+    },
+    "ErrorObject": {
+      "example": "error-object.example.json",
+      "schema": "error-object.schema.json",
+      "sha256": "d3ab1a900291aaf08dbbf4ef18d278912d84ff7440d151a16189f5a10bbb5217"
+    },
+    "Job": {
+      "example": "job.example.json",
+      "schema": "job.schema.json",
+      "sha256": "2e4ad1b144897a66d2d3b1ef7c75b2b435c3e41df6f9ef2f25c4e4c6b7223a5f"
+    },
+    "JobSpec": {
+      "example": "job-spec.example.json",
+      "schema": "job-spec.schema.json",
+      "sha256": "98005594fde9f02604f6ffbd57a371d5ea54f4b83cc414b8c03c7b26c637e414"
+    },
+    "McpHandshake": {
+      "example": "mcp-handshake.example.json",
+      "schema": "mcp-handshake.schema.json",
+      "sha256": "643a8bc35363b9ba237acc569e147321232a6394a36157d7f6e447de4c10cc5b"
+    },
+    "PolicyDecision": {
+      "example": "policy-decision.example.json",
+      "schema": "policy-decision.schema.json",
+      "sha256": "cb05047d4befa66b38c04d9f6395c031d08cb84d6439b2fdd5925988b08f2d07"
+    },
+    "RemoteEvent": {
+      "example": "remote-event.example.json",
+      "schema": "remote-event.schema.json",
+      "sha256": "46c6f1c5c47be07154af12fbf27d1119eef92950053f95bcefdf25335cfecf3a"
     },
     "SkottToml": {
       "example": "skott-toml.example.json",
@@ -30,6 +70,49 @@
       "example": "source-map-v1.example.json",
       "schema": "source-map-v1.schema.json",
       "sha256": "d0a495d1a316462bfbea2a4acffeda8ef85afb078f686d74d03b0c54dd8151e1"
+    },
+    "UnsupportedConstruct": {
+      "example": "unsupported-construct.example.json",
+      "schema": "unsupported-construct.schema.json",
+      "sha256": "8162234d16465470bc34b27100c0952a8b647a73ccb5a0ba6f376f659586da84"
+    }
+  },
+  "tools": {
+    "skott_audit_proof": {
+      "file": "tools/skott_audit_proof.json",
+      "sha256": "5c4e89a03b76c58ed4a4d6495f283f1715dbc0be027b404f86ee5f3277bef485"
+    },
+    "skott_build": {
+      "file": "tools/skott_build.json",
+      "sha256": "f39cd41529aa8cdddce9746f01875a4a9219c22f08ef90e3844fd27d330fb0b6"
+    },
+    "skott_check": {
+      "file": "tools/skott_check.json",
+      "sha256": "7ff96c4111de776aeffcb56c2018e44c60feefc48cacc871a200c10e91795699"
+    },
+    "skott_explain_syntax": {
+      "file": "tools/skott_explain_syntax.json",
+      "sha256": "6c924b2544832afae5b4f3b56850b34df19b59a35299235968e502748538c4a9"
+    },
+    "skott_get_job": {
+      "file": "tools/skott_get_job.json",
+      "sha256": "e69f8693a14bf0fde7aadaa1d3f4b2d1b74efd13fd4ee48f06c8bdd638bc556f"
+    },
+    "skott_lookup_contract": {
+      "file": "tools/skott_lookup_contract.json",
+      "sha256": "23a459b614027f7afca9260c2016d1da8788e94770f08bbbc4ec6fe334ba69bb"
+    },
+    "skott_lookup_lemma": {
+      "file": "tools/skott_lookup_lemma.json",
+      "sha256": "90c756994d933591c9e3b9c4cb985fc5c350bd64f825cc6ba373cac534f4f0db"
+    },
+    "skott_pending_proofs": {
+      "file": "tools/skott_pending_proofs.json",
+      "sha256": "d761fe70751dd0208b1c1416aa5738800f680de7b0e41119953a73da77ca022b"
+    },
+    "skott_translate": {
+      "file": "tools/skott_translate.json",
+      "sha256": "9e6abc387272218db28883924cbdb02c451312ef49c92b0201ca806364b8761f"
     }
   }
 }

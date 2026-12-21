@@ -1,0 +1,24 @@
+load("//bazel:rules.bzl", "rattle_library")
+
+# Root is src/lib.rt, a thin wrapper declaring the
+# `skott_http_core` submodule (src/skott_http_core.rt) and
+# re-exporting its public surface at the crate root. Nesting puts
+# the implementation at module path
+# `Rattle.skott_http_core.skott_http_core.*` — the same path it has
+# in the `skott check` adapter crate (entry trailer root +
+# `mod skott_http_core;` via the `using "skott_http_core.rt";`
+# import) — so the ghost/proof paths inside the core resolve
+# identically in both layouts. The JSON gate calls the proved
+# `skott_json_core` crate (the //tests/skott_json/core target the
+# r38 gate stages from rt-libs/json/core, as in rt-libs/json's own
+# harness/caller BUILD files). proofs/ sits beside the sources
+# (src/proofs/) for the CLI's aux discovery; the gate copies map
+# it to the crate-root proofs/ Bazel reads.
+rattle_library(
+    name = "skott_http_core",
+    root = "src/lib.rt",
+    deps = [
+        "//library/std",
+        "//tests/skott_json/core:skott_json_core",
+    ],
+)

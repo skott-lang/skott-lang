@@ -221,13 +221,76 @@ check "json-boundary r141 HOME probe fails loud on empty" 0 $?
 grep -q 'libfuzzer-structure-aware-uninstrumented' "$ROOT/scripts/r38-gate.sh" && grep -q 'floor 100' "$ROOT/rt-libs/json/test/check-docs.py"
 check "fuzz evidence honest label + cov floor in check-docs" 0 $?
 
+# 8b. E09-S02 http mode: gate wires the proved-core + harness +
+#     python driver steps, and the skott check entry imports
+#     both cores inside the project (no copied JSON core).
+grep -q 'http) DIR=http' "$ROOT/scripts/r38-gate.sh"
+check "r38-gate.sh has http mode" 0 $?
+grep -q 'http-core-proved' "$ROOT/scripts/r38-gate.sh" && grep -q 'http_test.py' "$ROOT/scripts/r38-gate.sh"
+check "http mode proves core + runs python driver" 0 $?
+grep -q 'using "../../../json/core/src/skott_json_core.rt";' "$ROOT/rt-libs/http/core/check/skott_json_core.skott"
+check "http check entry imports JSON core in-project" 0 $?
+grep -q 'using "../src/skott_http_core.rt";' "$ROOT/rt-libs/http/core/check/skott_json_core.skott"
+check "http check entry imports HTTP core" 0 $?
+[ -f "$ROOT/rt-libs/http/core/check/skott_json_core.skott" ] && [ -f "$ROOT/rt-libs/http/core/check/proofs/Lib.antt" ] && [ -f "$ROOT/rt-libs/http/core/src/proofs/Lib.antt" ] && ok=0 || ok=1
+check "http check entry + beside-source proofs present" 0 $ok
+[ "$(ls "$ROOT/rt-libs/http/test-data/golden" | wc -l | tr -d ' ')" = "5" ] && ok=0 || ok=1
+check "http golden responses: exactly 5 files" 0 $ok
+"$ROOT/scripts/r38-gate.sh" httpx >/dev/null 2>&1
+check "r38-gate.sh httpx usage exits 2" 2 $?
+python3 "$ROOT/rt-libs/http/test/check-docs.py" >/dev/null 2>&1
+check "http check-docs.py passes" 0 $?
+
+# 8c. E09-S02 round 2: bazel-bin outputs are read-only, so copying one
+#     onto a previous run's copy with a bare unchecked `cp` fails
+#     EACCES and the leg silently runs the STALE binary. Every leg
+#     that stages a bazel-bin output must go through copy_fresh:
+#     rm -f dest, install -m 0755, sha256(src)==sha256(dest) logged,
+#     and a copy failure fails the leg. Pins fail if any site reverts
+#     to a bare cp (http, json, stdnet were the three sites).
+grep -q 'copy_fresh() {' "$ROOT/scripts/r38-gate.sh" && grep -q 'rm -f "$2"' "$ROOT/scripts/r38-gate.sh" && grep -q 'install -m 0755 "$1" "$2"' "$ROOT/scripts/r38-gate.sh"
+check "copy_fresh removes dest then installs 0755 (round-2 static pin)" 0 $?
+grep -q 'src_sha.*=.*dst_sha' "$ROOT/scripts/r38-gate.sh" && grep -q 'echo "SHA256 $3' "$ROOT/scripts/r38-gate.sh"
+check "copy_fresh verifies + logs sha256 of staged binary (round-2 static pin)" 0 $?
+grep -q 'copy_fresh "$HARNESS_BIN" "$GATE/http-out/http_harness" http_harness' "$ROOT/scripts/r38-gate.sh"
+check "http leg stages harness via copy_fresh (round-2 static pin)" 0 $?
+grep -q 'copy_fresh "$HARNESS_BIN" "$GATE/json-out/json_harness" json_harness' "$ROOT/scripts/r38-gate.sh"
+check "json leg stages harness via copy_fresh (round-2 static pin)" 0 $?
+grep -q 'copy_fresh "$bin" "$GATE/stdnet-out/$name"' "$ROOT/scripts/r38-gate.sh" && grep -q 'stdnet-copy' "$ROOT/scripts/r38-gate.sh"
+check "stdnet leg stages binaries via copy_fresh, copy failure gates (round-2 static pin)" 0 $?
+if grep -qE '^[[:space:]]*cp "\$(HARNESS_BIN|bin)"' "$ROOT/scripts/r38-gate.sh"; then ok=1; else ok=0; fi
+check "no bare unchecked cp of a bazel-bin output remains (round-2 static pin)" 0 $ok
+
 # 9. E05-S03 AC2a: benchmark host decision gate. While docs/bench-host.md
-#    is absent the gate exits 3 before any ssh; `incremental` (E05-S01)
-#    additionally refuses until its timings land. Usage still exits 2.
+#    is absent the gate exits 3 before any ssh (including `incremental`,
+#    E05-S01); with the doc present the incremental leg exists and
+#    prints TIMING/MEDIAN/VERDICT rows (the long r38 run itself is the
+#    manual gate, not this stub test). Usage still exits 2.
 SKOTT_BENCH_HOST_DOC="$TMP/absent-bench-host.md" "$ROOT/scripts/r38-gate.sh" corpus-dev >/dev/null 2>&1
 check "bench-host absent: corpus-dev exits 3 (AC2a)" 3 $?
-SKOTT_BENCH_HOST_DOC="$ROOT/docs/bench-host.md" "$ROOT/scripts/r38-gate.sh" incremental >/dev/null 2>&1
-check "incremental with host doc: exits 3 (E05-S01 not implemented)" 3 $?
+SKOTT_BENCH_HOST_DOC="$TMP/absent-bench-host.md" "$ROOT/scripts/r38-gate.sh" incremental >/dev/null 2>&1
+check "bench-host absent: incremental exits 3 before ssh (AC2a)" 3 $?
+grep -q 'TIMING' "$ROOT/scripts/r38-gate.sh" && grep -q 'MEDIAN' "$ROOT/scripts/r38-gate.sh" && grep -q 'VERDICT' "$ROOT/scripts/r38-gate.sh" && grep -q 'bazel-root shutdown' "$ROOT/scripts/r38-gate.sh" && grep -q 'inc-disk-cache' "$ROOT/scripts/r38-gate.sh" && grep -q 'output_user_root=$ROOTREP' "$ROOT/scripts/r38-gate.sh" && grep -q 'execution_log_json_file' "$ROOT/scripts/r38-gate.sh" && grep -q 'inc_execproof.py' "$ROOT/scripts/r38-gate.sh" && grep -q 'inc_nonce.py' "$ROOT/scripts/r38-gate.sh" && grep -q 'server_pid' "$ROOT/scripts/r38-gate.sh" && grep -q 'prove_cache_hit' "$ROOT/scripts/r38-gate.sh" && grep -q 'cpu_method=server-stat' "$ROOT/scripts/r38-gate.sh"
+check "incremental leg: TIMING/MEDIAN/VERDICT + shutdown + exec-log proof + nonce + server-stat cpu present" 0 $?
+grep -q 'fail-cachehit' "$ROOT/scripts/r38-gate.sh" && grep -q 'INVALID' "$ROOT/scripts/r38-gate.sh"
+check "incremental leg: cache-hit attempts INVALID + re-timed with fresh nonce" 0 $?
+# E05-S01 cap round: inc_execproof must exit non-zero on ANY parse
+# failure (a log truncated after only executed actions must never
+# pass on partial counts), and empty TWALL is fail-build, not 0.
+# Behavioral unit check: extract the helper from the heredoc in
+# r38-gate.sh and feed it synthetic execution logs.
+awk '/cat > .*inc_execproof\.py/{f=1;next} /^PYEOF$/{if(f) exit} f' "$ROOT/scripts/r38-gate.sh" > "$TMP/inc_execproof.py"
+ep_entry='{"mnemonic":"RattleTheorem","commandArgs":["tests/skott_samples/argsum/src/main.rt"],"cacheHit":false}'
+printf '%s\n%s\n%s\n' "$ep_entry" "$ep_entry" "$ep_entry" > "$TMP/ep-valid.log"
+printf '%s\n%s\n%s\n{"mnemonic":"RattleBodies","commandArgs":["tests/skott_samples/argsum/"],"cacheHit":fa' "$ep_entry" "$ep_entry" "$ep_entry" > "$TMP/ep-truncated.log"
+ep_out="$(python3 "$TMP/inc_execproof.py" "$TMP/ep-valid.log" 'tests/skott_samples/argsum/' 2>/dev/null)"; ep_rc=$?
+[ "$ep_rc" = 0 ] && [ "$ep_out" = "3 3 0" ]; check "inc_execproof valid log: rc0 counts 3 3 0" 0 $?
+python3 "$TMP/inc_execproof.py" "$TMP/ep-truncated.log" 'tests/skott_samples/argsum/' >/dev/null 2>&1
+rc=$?; [ "$rc" != 0 ]; check "inc_execproof truncated log exits nonzero (no partial-count pass)" 0 $?
+grep -q 'except Exception:' "$ROOT/scripts/r38-gate.sh" && grep -A1 'except Exception:' "$ROOT/scripts/r38-gate.sh" | grep -q 'sys.exit(1)'
+check "inc_execproof parse failure exits 1 (static pin)" 0 $?
+grep -q 'TWALL.*TWRC=1' "$ROOT/scripts/r38-gate.sh" && ! grep -q 'TWALL=0' "$ROOT/scripts/r38-gate.sh"
+check "empty TWALL is fail-build (TWRC=1), never 0 (static pin)" 0 $?
 grep -qi 'decision date' "$ROOT/docs/bench-host.md" && grep -qi 'nutoanan' "$ROOT/docs/bench-host.md"
 check "bench-host.md records decision date + decider" 0 $?
 SKOTT_BENCH_HOST_DOC="$TMP/absent-bench-host.md" "$ROOT/scripts/r38-gate.sh" >/dev/null 2>&1

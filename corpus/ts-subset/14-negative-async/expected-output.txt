@@ -1,0 +1,8 @@
+report started
+score 10 doubled: 20
+score 25 doubled: 50
+score 7 doubled: 14
+score 40 doubled: 80
+total doubled: 164
+above 30: 2
+largest doubled: 80

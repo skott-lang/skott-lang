@@ -1,0 +1,49 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "allow": {
+      "type": "boolean"
+    },
+    "command": {
+      "type": "string"
+    },
+    "exit": {
+      "anyOf": [
+        {
+          "const": 0,
+          "type": "number"
+        },
+        {
+          "const": 3,
+          "type": "number"
+        },
+        {
+          "const": 4,
+          "type": "number"
+        }
+      ]
+    },
+    "reason": {
+      "type": "string"
+    },
+    "tier": {
+      "enum": [
+        "read",
+        "code-execution",
+        "ask-first"
+      ],
+      "type": "string"
+    },
+    "userConfirmed": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "allow",
+    "exit",
+    "tier",
+    "command"
+  ],
+  "type": "object"
+}

@@ -1,0 +1,52 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "col": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "construct": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "endCol": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "endLine": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "file": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "line": {
+      "maximum": 9007199254740991,
+      "minimum": 1,
+      "type": "integer"
+    },
+    "reason": {
+      "type": "string"
+    }
+  },
+  "required": [
+    "file",
+    "line",
+    "col",
+    "endLine",
+    "endCol",
+    "construct",
+    "reason",
+    "code"
+  ],
+  "type": "object"
+}

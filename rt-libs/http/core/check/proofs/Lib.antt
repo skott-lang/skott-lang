@@ -1,0 +1,34 @@
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+from Rattle.skott_json_core.crate.needs use
+  skott_http_core-line_end-returns-clause-ok-goal,
+  skott_http_core-line_end-returns-in-None-clause-ok-goal,
+  skott_http_core-line_end-returns-in-Some-clause-ok-goal,
+  skott_http_core-line_end-returns-then-b-eq10-clause-ok-goal,
+  skott_http_core-parse_cl-overflow_add-acc-goal,
+  skott_http_core-parse_cl-overflow_sub-d-goal
+
+-- The `ok` clause of `line_end` at Err-returning sites: the
+-- result is an Err, so the Ok implication is vacuous.
+pub skott_http_core-line_end-returns-in-Some-clause-ok {𝓁} : skott_http_core-line_end-returns-in-Some-clause-ok-goal {𝓁}
+skott_http_core-line_end-returns-in-Some-clause-ok known = grind_qf
+
+pub skott_http_core-line_end-returns-in-None-clause-ok {𝓁} : skott_http_core-line_end-returns-in-None-clause-ok-goal {𝓁}
+skott_http_core-line_end-returns-in-None-clause-ok known = grind_qf
+
+pub skott_http_core-line_end-returns-then-b-eq10-clause-ok {𝓁} : skott_http_core-line_end-returns-then-b-eq10-clause-ok-goal {𝓁}
+skott_http_core-line_end-returns-then-b-eq10-clause-ok known = grind_qf
+
+pub skott_http_core-line_end-returns-clause-ok {𝓁} : skott_http_core-line_end-returns-clause-ok-goal {𝓁}
+skott_http_core-line_end-returns-clause-ok known = grind_qf
+
+-- `parse_cl`: the digit byte is >= '0' (is_digit's ensures), and
+-- acc*10 + d fits in u64 under the overflow check's negations.
+pub skott_http_core-parse_cl-overflow_sub-d {𝓁} : skott_http_core-parse_cl-overflow_sub-d-goal {𝓁}
+skott_http_core-parse_cl-overflow_sub-d known = grind_qf
+
+pub skott_http_core-parse_cl-overflow_add-acc {𝓁} : skott_http_core-parse_cl-overflow_add-acc-goal {𝓁}
+skott_http_core-parse_cl-overflow_add-acc known = grind_qf

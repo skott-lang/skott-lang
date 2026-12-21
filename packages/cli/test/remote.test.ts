@@ -1065,6 +1065,7 @@ test("pin reader: missing skott.toml logs one plain line (no stack), config defa
       runHost: null,
       dir: "/data/skott-run",
       cpuset: null,
+      outputRoot: null,
     });
     assert.equal(readRemoteCpuset(root), null);
   } finally {
@@ -1132,6 +1133,24 @@ test("E06-S03: pullRemoteProofs pulls <session>/proofs into the local root via t
     /safe absolute path/,
     "unsafe remote session dir refused before any pull",
   );
+});
+
+test("pin reader: [remote].outputRoot parsed + normalized; unsafe values throw (SPK6)", async () => {
+  const { readRemoteConfig } = await import("../src/pin.ts");
+  const root = mkdtempSync(join(tmpdir(), "skott-outroot-"));
+  writeFileSync(
+    join(root, "skott.toml"),
+    '[remote]\nhost = "skott@192.168.1.40"\noutputRoot = "/data/skott-run/spk6-claude-root/"\n',
+  );
+  assert.equal(
+    readRemoteConfig(root).outputRoot,
+    "/data/skott-run/spk6-claude-root",
+    "trailing slash stripped",
+  );
+  for (const bad of ["relative/path", "/data/../etc", "/data/x;rm"]) {
+    writeFileSync(join(root, "skott.toml"), `[remote]\noutputRoot = "${bad}"\n`);
+    assert.throws(() => readRemoteConfig(root), /outputRoot/, `refused: ${bad}`);
+  }
 });
 
 test("local linux check ignores invalid [remote] config with a warning, not exit 2", async () => {

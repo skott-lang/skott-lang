@@ -72,6 +72,15 @@ export const BenchManifestSchema = z.strictObject({
   }),
   /** Run runs at a 1-minute load above this use the CPU-seconds fallback (AC3). */
   hostLoadThresholdLoad1m: z.number().positive(),
+  /**
+   * E05-S01 (SPK11) caps, enforced by the harness, not prose (AC2): the
+   * maximum agent repair rounds per run and the maximum task size in
+   * lines. Values are set from the SPK11 verdict in
+   * `docs/gates/M4-spk11.md`; both are required positive
+   * integers — a manifest without either field does not parse.
+   */
+  maxRounds: z.number().int().positive(),
+  maxTaskLines: z.number().int().positive(),
   pins: ToolchainPinsSchema,
   paths: ToolchainPathsSchema,
 });
@@ -267,3 +276,6 @@ export function timingBasisForLoad(
 }
 
 export type { ToolchainPins };
+
+/** `bench/results.json` reader (E06-S07): fail-closed parse via the protocol BenchReport schema. */
+export { BenchResultsSchema, parseBenchResults, type BenchResults } from "./results.ts";

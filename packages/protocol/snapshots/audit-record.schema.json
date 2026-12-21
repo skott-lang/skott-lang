@@ -1,0 +1,87 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "actor": {
+      "enum": [
+        "cli",
+        "mcp",
+        "jeeves",
+        "bench"
+      ],
+      "type": "string"
+    },
+    "argvHash": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "command": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "decision": {
+      "enum": [
+        "allow-unsafe",
+        "refuse",
+        "allow"
+      ],
+      "type": "string"
+    },
+    "escalationReason": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "estimateTokens": {
+      "maximum": 9007199254740991,
+      "minimum": 0,
+      "type": "integer"
+    },
+    "host": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "jobId": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "provider": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": 1,
+      "type": "number"
+    },
+    "tier": {
+      "enum": [
+        "read",
+        "check",
+        "build",
+        "run",
+        "setup",
+        "ask-first",
+        "code-execution"
+      ],
+      "type": "string"
+    },
+    "ts": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "userConfirmed": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "ts",
+    "actor",
+    "command",
+    "argvHash",
+    "tier",
+    "decision",
+    "userConfirmed",
+    "host"
+  ],
+  "type": "object"
+}

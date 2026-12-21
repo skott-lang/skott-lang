@@ -1,0 +1,11 @@
+{
+  "actor": "mcp",
+  "argvHash": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "command": "check",
+  "decision": "allow",
+  "host": "r38",
+  "schemaVersion": 1,
+  "tier": "code-execution",
+  "ts": "2026-01-01T00:00:00.000Z",
+  "userConfirmed": false
+}

@@ -1,0 +1,7 @@
+before: 9 3 7 1 8 2
+swaps: 10
+after: 1 2 3 7 8 9
+sorted: true
+second before: 5 5 4 6 4
+swaps: 5
+second after: 4 4 5 5 6

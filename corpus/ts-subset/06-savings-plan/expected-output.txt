@@ -1,0 +1,15 @@
+month 1: 652.50
+month 2: 805.76
+month 3: 959.79
+month 4: 1114.59
+month 5: 1270.16
+month 6: 1426.51
+month 7: 1583.65
+month 8: 1741.56
+month 9: 1900.27
+month 10: 2059.77
+month 11: 2220.07
+month 12: 2381.17
+deposited: 1800.00
+interest: 81.17
+final: 2381.17
