@@ -80,6 +80,19 @@ test("alias: non-first receiver spellings rejected SKOTT-T110 with span", () => 
   expectAlias("impl R { fn Get(x: i64, ref this): i64 { 0 } }", "SKOTT-T113", 1);
 });
 
+test("alias: non-first receiver span names the misplaced 'this' token", () => {
+  try {
+    parseSource("fn f(x: i64, this): i64 { 0 }");
+    assert.fail("expected SKOTT-T110");
+  } catch (err) {
+    assert.ok(err instanceof ParseError);
+    assert.equal(err.code, "SKOTT-T110");
+    // 'this' starts at column 14 (1-based) in "fn f(x: i64, this)...".
+    assert.equal(err.span().startCol, 14);
+    assert.equal(err.span().endCol, 18);
+  }
+});
+
 test("alias: free own fn / mut fn / explicit receiver rejected (no method context)", () => {
   expectAlias("own fn Get(this): i64 { 0 }", "SKOTT-T111", 1);
   expectAlias("fn Get(in this): i64 { 0 }", "SKOTT-T110", 1);
