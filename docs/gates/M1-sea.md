@@ -67,6 +67,12 @@ not uploaded to a GitHub Release.
 Note on the pin: CI and the darwin build use `.nvmrc` Node 22.23.3;
 the linux proof above used r38's host Node 22.23.1 (same 22.23.x
 line) because the Linux SEA must be built on Ubuntu 22.04.
+`build-sea.mjs` now ENFORCES the pin (cap E02-S10): it refuses any
+resolved `node --version` other than the `.nvmrc` pin before writing
+anything, so a rebuild on r38 must first fetch the pinned Node
+22.23.3 linux-x64 binary into a temp dir (as the darwin build did)
+and pass it with `--node`; the 22.23.1 proof above predates the
+enforcement.
 
 ## AC3 — cold start under 300 ms; no typescript in the metafile
 
@@ -98,10 +104,19 @@ the supported fallback is the npm artefact — the same single ESM
 file, run by any Node ≥ 22.18:
 
 ```bash
-pnpm --filter @skott-lang/cli bundle          # emits dist/skott.js
-npm install -g "$(npm pack --prefix packages/cli --silent)"  # or, once published (E06): npm install -g @skott-lang/cli
+pnpm --filter @skott-lang/cli bundle   # emits packages/cli/dist/skott.js
+(cd packages/cli && npm pack)          # writes packages/cli/skott-lang-cli-0.1.0.tgz
+npm install -g packages/cli/skott-lang-cli-0.1.0.tgz
 skott version --json
 ```
+
+Notes: `npm pack --prefix packages/cli` does NOT pack `packages/cli`
+(`--prefix` sets the cwd prefix npm reads config from; it then packs
+the current directory's package — verified: from the repo root it
+packs `skott-lang` whole-repo, from elsewhere it ENOENTs). Pack from
+inside `packages/cli` instead (dry-run verified: lists exactly
+`package.json` + `dist/skott.js`). Once published (E06) the same
+fallback is `npm install -g @skott-lang/cli`.
 
 Publishing to npm is out of scope here (E06 release story); until
 then the tarball from `npm pack` is the installable artefact.

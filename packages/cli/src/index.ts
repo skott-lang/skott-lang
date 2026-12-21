@@ -125,6 +125,8 @@ export interface MainSeams {
   doctorSeams?: DoctorSeams;
   /** Compiler sandbox runner override (tests inject a counting double); default is policy-sandbox. */
   sandboxRunner?: SandboxRunner;
+  /** `skott run` source-build override (tests inject a failing build); default is coreBuild. */
+  runBuild?: typeof coreBuild;
   /** Progress heartbeat interval override (tests use a fake timer, never a real 30 s wait). */
   progressIntervalMs?: number;
   progressTimer?: ProgressTimerSeams;
@@ -380,7 +382,11 @@ async function runConfig(parsed: ParsedArgs, seams: MainSeams): Promise<number> 
  * sandbox) or exits 3 when no run host is configured. `--local` below
  * the floor refuses routing and exits 3. Never an MCP tool.
  */
-async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
+async function runRun(
+  parsed: ParsedArgs,
+  seams: MainSeams,
+  outcome?: { meaning?: string },
+): Promise<number> {
   const writeOut = seams.writeOut ?? ((t: string) => console.log(t));
   const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
   const root = seams.cwd ?? process.cwd();
@@ -507,7 +513,7 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
       const sources = readSources([target], root);
       const first = sources[0];
       if (first === undefined) return EXIT_CODES.usage;
-      const built = await coreBuild({
+      const built = await (seams.runBuild ?? coreBuild)({
         actor: parsed.actor,
         source: first,
         compiler: {
@@ -522,6 +528,12 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
       if (!built.ok) {
         for (const d of built.diagnostics)
           writeErr(`${d.file}:${d.span.startLine}:${d.span.startCol} ${d.code} ${d.message}`);
+        // Cap E02-S10 (class sibling of the check/build LOW): a
+        // build failure carrying SKOTT-T* transpile diagnostics is a
+        // transpile failure, not a proof failure — same exit 1, its
+        // own final --json meaning.
+        if (outcome !== undefined && built.diagnostics.some((d) => d.code.startsWith("SKOTT-T")))
+          outcome.meaning = "transpile failed";
         return EXIT_CODES.proofFailed;
       }
       const crate = basename(built.target).split(":").pop() ?? built.target;
@@ -1348,8 +1360,11 @@ export async function main(
     }
     case "config":
       return finish(await runConfig(parsed, seams));
-    case "run":
-      return finish(await runRun(parsed, seams));
+    case "run": {
+      const outcome: { meaning?: string } = {};
+      const code = await runRun(parsed, seams, outcome);
+      return finish(code, outcome.meaning);
+    }
     case "mcp": {
       // E03-S11 AC1/AC3: the MCP server lands at E03-S07 — until then
       // `skott mcp` exits with the DEFINED env-missing code (3) and a

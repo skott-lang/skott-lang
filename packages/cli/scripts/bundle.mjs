@@ -10,10 +10,12 @@
  * FAILS if any metafile input path contains `node_modules/typescript`
  * (AC3: the TypeScript compiler is never bundled/loaded).
  */
+import { execFileSync } from "node:child_process";
 import { build } from "esbuild";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { assertNoTypeScriptInput } from "./metafile-check.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const pkgRoot = join(here, "..");
@@ -26,17 +28,6 @@ const alias = Object.fromEntries(
 );
 for (const [spec, target] of Object.entries(alias)) {
   if (!existsSync(target)) throw new Error(`[bundle] alias target for ${spec} missing: ${target}`);
-}
-
-function assertNoTypeScriptInput(metafile, label) {
-  const offenders = Object.keys(metafile.inputs).filter((p) =>
-    p.split(/[\\/]/).join("/").includes("node_modules/typescript"),
-  );
-  if (offenders.length > 0) {
-    throw new Error(
-      `[bundle] AC3 violated: ${label} metafile inputs include the TypeScript compiler: ${offenders.join(", ")}`,
-    );
-  }
 }
 
 const outputs = [
@@ -66,8 +57,19 @@ for (const out of outputs) {
   writeFileSync(out.meta, `${JSON.stringify(result.metafile, null, 2)}\n`, "utf8");
   const text = readFileSync(out.outfile, "utf8");
   if (text.length === 0) throw new Error(`[bundle] empty output: ${out.outfile}`);
-  if (out.format === "cjs" && /(^|\n)\s*await\s/.test(text.split("\n").slice(0, 5).join("\n"))) {
-    throw new Error("[bundle] CJS output starts with a top-level await (SEA input must have none)");
+  if (out.format === "cjs") {
+    // Full-file guard (cap LOW: a first-5-lines scan misses a TLA
+    // appearing later): `node --check` parses the .cjs as CommonJS,
+    // where top-level await is a SyntaxError anywhere in the file.
+    try {
+      execFileSync(process.execPath, ["--check", out.outfile], { encoding: "utf8" });
+    } catch (error) {
+      const stderr =
+        error && typeof error === "object" && "stderr" in error ? String(error.stderr ?? "") : "";
+      throw new Error(
+        `[bundle] CJS output failed node --check (top-level await or syntax error; the SEA input must have none): ${out.outfile}\n${stderr}`,
+      );
+    }
   }
   console.log(`[bundle] ${out.outfile} (${out.format}, ${text.length} bytes, no typescript input)`);
 }

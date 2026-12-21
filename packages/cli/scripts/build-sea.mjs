@@ -62,6 +62,32 @@ function run(file, args, label) {
   }
 }
 
+/**
+ * The one Node pin (`.nvmrc` at the repo root, e.g. `22.23.3`). The
+ * SEA is built from a copy of the resolved Node binary, so an
+ * off-pin host Node would silently produce an off-pin executable:
+ * refuse unless `node --version` of the resolved binary equals the
+ * pin exactly (cap E02-S10: print-and-accept is not enforcement).
+ */
+function pinnedNodeVersion() {
+  const nvmrcPath = join(pkgRoot, "..", "..", ".nvmrc");
+  let raw;
+  try {
+    raw = readFileSync(nvmrcPath, "utf8");
+  } catch (error) {
+    throw new Error(
+      `[sea] cannot read the Node pin at ${nvmrcPath}: ${error instanceof Error ? error.message : String(error)}`,
+    );
+  }
+  const pin = raw.trim().replace(/^v/, "");
+  if (!/^\d+\.\d+\.\d+$/.test(pin)) {
+    throw new Error(
+      `[sea] .nvmrc pin ${JSON.stringify(raw.trim())} is not an exact x.y.z version; refusing to build an off-pin SEA`,
+    );
+  }
+  return `v${pin}`;
+}
+
 function defaultPostjectCli() {
   const candidates = [
     join(pkgRoot, "node_modules", "postject", "dist", "cli.js"),
@@ -101,6 +127,12 @@ function main() {
 
   const nodeVersion = run(nodeBin, ["--version"], "node --version").trim();
   console.log(`[sea] target=${target} node=${nodeVersion} (${nodeBin}) main=${mainCjs}`);
+  const expectedNodeVersion = pinnedNodeVersion();
+  if (nodeVersion !== expectedNodeVersion) {
+    throw new Error(
+      `[sea] Node version pin mismatch: resolved node is ${nodeVersion} (${nodeBin}) but .nvmrc pins ${expectedNodeVersion}; refusing to build an off-pin SEA — fetch the pinned Node ${expectedNodeVersion} binary (see docs/gates/M1-sea.md) and pass it with --node`,
+    );
+  }
 
   writeFileSync(
     configPath,

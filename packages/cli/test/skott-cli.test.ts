@@ -384,6 +384,59 @@ for (const [label, content, codePattern] of [
   });
 }
 
+// Cap E02-S10 round 2 (class sibling of the check/build LOW):
+// `skott run` building a source whose build failure carries
+// SKOTT-T* transpile diagnostics gets final meaning
+// "transpile failed" (exit 1); a compiler (RATTLE-*) build failure
+// keeps "proof failed". Driven through main() with the runBuild
+// seam (the run source-build producer).
+for (const [label, code, meaning] of [
+  ["SKOTT-T001", "SKOTT-T001", "transpile failed"],
+  ["RATTLE-UNCLASSIFIED", "RATTLE-UNCLASSIFIED", "proof failed"],
+] as const) {
+  test(`E02-S10 cap: run build failure (${label}) --json final meaning is "${meaning}" (exit 1)`, async () => {
+    resetUnsafeConfirmationForTests();
+    const root = project({ "main.rt": "fn main() {}\n" });
+    const diag = {
+      schemaVersion: 1 as const,
+      id: "diag-1",
+      severity: "error" as const,
+      phase: "build" as const,
+      code,
+      message: "boom",
+      file: "main.rt",
+      span: { startLine: 1, startCol: 1, endLine: 1, endCol: 2 },
+      origin: "rt" as const,
+      raw: "boom",
+      compiler: { repo: "https://github.com/anthropics/rattle", rev: REV },
+    };
+    const c = capture();
+    const exit = await main(["run", "--json", "main.rt"], {
+      platform: "linux",
+      kernelRelease: "7.0.0-29-generic",
+      cwd: root,
+      env: { SKOTT_COMPILER_TREE: fakeTree(), PATH: "/usr/bin:/bin" },
+      gate: skillsGate(),
+      runBuild: async () => ({
+        ok: false,
+        exitCode: 1,
+        target: "//tests/skott_e02s07/main:main",
+        diagnostics: [diag],
+      }),
+      localRun: async () => {
+        throw new Error("localRun must not run after a failed build");
+      },
+      ...c,
+    });
+    assert.equal(exit, 1, "build failure exits 1");
+    const lines = c.out.map((l) => JSON.parse(l) as Record<string, unknown>);
+    const final = CliResultSchema.parse(lines[lines.length - 1]);
+    assert.equal(final.command, "run");
+    assert.equal(final.exit, 1);
+    assert.equal(final.meaning, meaning);
+  });
+}
+
 test("AC2 boundary: an invalid --mode is a usage error (exit 2) before any spawn", async () => {
   resetUnsafeConfirmationForTests();
   const root = project({ "main.skott": GOOD_SKOTT });
