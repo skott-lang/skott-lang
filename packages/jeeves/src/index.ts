@@ -48,6 +48,7 @@ export {
 } from "./escalation.ts";
 export {
   DECIDE_SYSTEM_PROMPT,
+  DECIDE_SYSTEM_PROMPT_BASE,
   UNTRUSTED_DATA_SYSTEM_NOTICE,
   assembleDecideMessages,
   fenceUntrustedData,
