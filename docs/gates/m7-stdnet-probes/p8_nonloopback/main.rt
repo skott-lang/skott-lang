@@ -1,0 +1,23 @@
+// E09-S01 AC4 sandbox row (authored for SPK-STDNET, not one of the 7 probes):
+// an outbound connect to a non-loopback address (TEST-NET-1, RFC 5737)
+// must FAIL inside the network-off sandbox. Exit 0 iff the connect fails
+// within the 3 s timeout; exit 1 iff it unexpectedly succeeds.
+#![dialect(Rust)]
+
+use std::io;
+use std::net::{SocketAddr, TcpStream};
+use std::time::Duration;
+
+fn main() -> io::Result<()> {
+    let address: SocketAddr = "192.0.2.1:65000".parse().expect("literal address");
+    match TcpStream::connect_timeout(&address, Duration::from_secs(3)) {
+        Ok(_) => {
+            println!("NONLOOPBACK_SUCCEEDED_UNEXPECTEDLY");
+            std::process::exit(1);
+        }
+        Err(error) => {
+            println!("NONLOOPBACK_FAIL_AS_EXPECTED kind={:?}", error.kind());
+            Ok(())
+        }
+    }
+}

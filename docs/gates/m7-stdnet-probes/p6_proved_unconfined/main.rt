@@ -1,0 +1,32 @@
+// E09-S01 probe 6 (authored for SPK-STDNET): bind/accept/respond entirely
+// from #[unconfined] functions, built in proved mode (the default
+// rattle_binary target, i.e. the r38-gate.sh `contracts` mechanics).
+// Transport is unconfined/unproved by design; the question is only whether
+// the proved-mode build exits 0.
+#![dialect(Rust)]
+
+use std::io::{self, Read, Write};
+use std::net::{TcpListener, TcpStream};
+
+#[partial]
+#[unconfined]
+fn respond() -> io::Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let address = listener.local_addr()?;
+    let mut client = TcpStream::connect(address)?;
+    let (mut server, _peer) = listener.accept()?;
+    let mut got = [0u8; 4];
+    client.write_all(b"hey\n")?;
+    server.read_exact(&mut got)?;
+    server.write_all(b"yo!\n")?;
+    let mut back = [0u8; 4];
+    client.read_exact(&mut back)?;
+    println!("PROVED_UNCONFINED_OK {} {}", String::from_utf8_lossy(&got), String::from_utf8_lossy(&back));
+    Ok(())
+}
+
+#[partial]
+#[unconfined]
+fn main() -> io::Result<()> {
+    respond()
+}

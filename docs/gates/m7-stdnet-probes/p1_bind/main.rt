@@ -1,0 +1,12 @@
+// E09-S01 probe 1 (authored for SPK-STDNET): bind a TCP listener on loopback.
+// Exit 0 + BIND_OK iff TcpListener::bind succeeds. Ephemeral port (0).
+#![dialect(Rust)]
+
+use std::io;
+use std::net::TcpListener;
+
+fn main() -> io::Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    println!("BIND_OK {}", listener.local_addr()?);
+    Ok(())
+}

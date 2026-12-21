@@ -1,0 +1,19 @@
+// E09-S01 probe 5 (authored for SPK-STDNET): outgoing connect.
+// A listener is bound only to be connect()ed to; the assertion here is on
+// the client (outgoing) side: local_addr/peer_addr of the TcpStream.
+#![dialect(Rust)]
+
+use std::io;
+use std::net::{TcpListener, TcpStream};
+
+fn main() -> io::Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let address = listener.local_addr()?;
+    let client = TcpStream::connect(address)?;
+    println!(
+        "CONNECT_OK local={} peer={}",
+        client.local_addr()?,
+        client.peer_addr()?
+    );
+    Ok(())
+}

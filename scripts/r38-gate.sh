@@ -33,7 +33,8 @@ case "$SET" in
   corpus-dev) DIR=dev; BAR=8 ;;
   corpus-heldout) DIR=held-out; BAR=13 ;;
   contracts) DIR=contracts; BAR=10 ;;
-  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts" >&2; exit 2 ;;
+  stdnet) DIR=stdnet; BAR=0 ;;  # E09-S01 SPK-STDNET probes (own block below)
+  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet" >&2; exit 2 ;;
 esac
 
 # Fork-PR guard: never run on CI for a fork PR.
@@ -61,6 +62,13 @@ $SSH "mkdir -p $GATE_DIR/corpus-sync" || { echo "r38-gate: cannot create remote 
 rsync -a --delete --exclude out/ \
   "$ROOT/corpus/tools" "$ROOT/corpus/programs" "$ROOT/corpus/contracts" "$ROOT/corpus/originals.lock" \
   "skott@$HOST:$GATE_DIR/corpus-sync/" || { echo "r38-gate: rsync failed" >&2; exit 3; }
+
+# E09-S01: sync the authored stdnet probes too (own block; other sets unchanged).
+if [ "$SET" = stdnet ]; then
+  $SSH "mkdir -p $GATE_DIR/stdnet-sync" || { echo "r38-gate: cannot create remote stdnet dir" >&2; exit 3; }
+  rsync -a --delete "$ROOT/docs/gates/m7-stdnet-probes/" \
+    "skott@$HOST:$GATE_DIR/stdnet-sync/" || { echo "r38-gate: rsync probes failed" >&2; exit 3; }
+fi
 
 # Remote runner. Args: SET_DIR BAR GATE_ONLY
 $SSH bash -s -- "$DIR" "$BAR" "${SKOTT_GATE_ONLY:-}" <<'REMOTE'
@@ -108,6 +116,70 @@ process.exit(r.equal ? 0 : 1);
 EOF
 
 BZ="nice -n 15 taskset -c 0-23 $BAZEL --output_user_root=$GATE/bazel-root"
+
+# --- stdnet set (E09-S01/SPK-STDNET): authored probes in docs/gates/m7-stdnet-probes ---
+# Builds on r38 (proved target = the `contracts` mechanics: the default
+# rattle_binary, plus an `<name>_unproved` proved=False twin for p1-p6/p8),
+# copies binaries to $GATE/stdnet-out/ for the r141 sandbox run. p7_axiom_c
+# builds proved with axioms=["p7_axiom_c::probe_inc"] and cc_deps on the
+# authored C shim, and dumps NAME.verdict + NAME.verdict.axioms.
+if [ "$DIR" = stdnet ]; then
+  mkdir -p "$GATE/stdnet-out"
+  echo "--- system cc probe_inc.c (Path B shim toolchain check)"
+  if cc -O2 -c "$GATE/stdnet-sync/p7_axiom_c/probe_inc.c" -o "$GATE/stdnet-out/probe_inc.o" 2>"$GATE/stdnet-out/probe_inc.cc.log" </dev/null; then
+    echo "RESULT p7_cc_shim_system_toolchain pass exit=0"
+  else
+    echo "RESULT p7_cc_shim_system_toolchain fail exit=1 $(head -1 "$GATE/stdnet-out/probe_inc.cc.log" | cut -c1-160)"
+  fi
+  for src_dir in "$GATE/stdnet-sync"/p*/; do
+    name="$(basename "$src_dir")"
+    [ -f "$src_dir/main.rt" ] || continue
+    crate="tests/skott_stdnet/$name"
+    rm -rf "$crate"; mkdir -p "$crate/src"
+    cp "$src_dir/main.rt" "$crate/src/main.rt"
+    [ -d "$src_dir/proofs" ] && cp -r "$src_dir/proofs" "$crate/proofs"
+    logp="$WORK/out/stdnet_$name.prove.log"; logu="$WORK/out/stdnet_$name.build.log"
+    if [ "$name" = p7_axiom_c ]; then
+      cp "$src_dir/probe_inc.c" "$crate/probe_inc.c"
+      cat > "$crate/BUILD.bazel" <<EOF
+load("@rules_cc//cc:cc_library.bzl", "cc_library")
+load("//bazel:rules.bzl", "rattle_binary")
+
+cc_library(name = "probe_inc_c", srcs = ["probe_inc.c"])
+
+rattle_binary(
+    name = "p7_axiom_c",
+    axioms = ["p7_axiom_c::probe_inc"],
+    cc_deps = [":probe_inc_c"],
+    deps = ["//library/std"],
+)
+EOF
+    else
+      cat > "$crate/BUILD.bazel" <<EOF
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(name = "$name", deps = ["//library/std"])
+
+rattle_binary(name = "${name}_unproved", proved = False, deps = ["//library/std"])
+EOF
+    fi
+    prv="fail"; bld="-"
+    if $BZ build "//$crate:$name" >"$logp" 2>&1 </dev/null; then prv="pass"; else prv="fail"; fi
+    if [ "$name" != p7_axiom_c ]; then
+      if $BZ build "//$crate:${name}_unproved" >"$logu" 2>&1 </dev/null; then bld="pass"; else bld="fail"; fi
+    fi
+    bin="$SRC/rattle/bazel-bin/$crate/$name"
+    if [ -f "$bin" ]; then cp "$bin" "$GATE/stdnet-out/$name"; fi
+    err=""
+    if [ "$prv" = fail ]; then err="$(grep -m1 -E 'ERROR:|error:' "$logp" | sed 's/\t/ /g; s/  */ /g' | cut -c1-200)"; fi
+    printf 'RESULT\t%s\tproved=%s\tunproved=%s\t%s\n' "$name" "$prv" "$bld" "$err"
+    # NOTE: $bin.verdict is the verified EXECUTABLE (binary); only
+    # $bin.verdict.axioms is text, so only that is dumped here.
+    if [ -f "$bin.verdict.axioms" ]; then echo "--- $name.verdict.axioms"; cat "$bin.verdict.axioms"; fi
+  done
+  echo "SUMMARY stdnet done (binaries in $GATE/stdnet-out)"
+  exit 0
+fi
 
 # --- contracts set (E02-S01): hand-written .rt crates under corpus/contracts ---
 if [ "$DIR" = contracts ]; then

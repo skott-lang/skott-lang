@@ -1,0 +1,17 @@
+// E09-S01 probe 2 (authored for SPK-STDNET): listen.
+// The std exposes no separate listen() call: TcpListener::bind does
+// socket+reuse+bind+listen internally (library/std/src/net/tcp.rt bind_to).
+// A client connect completing against the backlog before any accept()
+// is the observable proof that the socket is listening.
+#![dialect(Rust)]
+
+use std::io;
+use std::net::{TcpListener, TcpStream};
+
+fn main() -> io::Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let address = listener.local_addr()?;
+    let _client = TcpStream::connect(address)?;
+    println!("LISTEN_OK connect-before-accept succeeded to {address}");
+    Ok(())
+}

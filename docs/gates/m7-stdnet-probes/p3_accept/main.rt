@@ -1,0 +1,14 @@
+// E09-S01 probe 3 (authored for SPK-STDNET): accept one queued connection.
+#![dialect(Rust)]
+
+use std::io;
+use std::net::{TcpListener, TcpStream};
+
+fn main() -> io::Result<()> {
+    let listener = TcpListener::bind(("127.0.0.1", 0))?;
+    let address = listener.local_addr()?;
+    let _client = TcpStream::connect(address)?;
+    let (_server, peer) = listener.accept()?;
+    println!("ACCEPT_OK peer={peer}");
+    Ok(())
+}

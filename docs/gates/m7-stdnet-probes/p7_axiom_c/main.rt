@@ -1,0 +1,22 @@
+// E09-S01 probe 7 (authored for SPK-STDNET): proved-mode build of a program
+// importing ONE axiom-declared C function (probe_inc, in probe_inc.c).
+// The axiom: for x < 2^32-1, probe_inc(x) == x+1. The C shim is a pure
+// total function on u32 with no state, threads, pointers or IO, so the
+// axiom holds on any threads at once (THREAT_MODEL_DETAILS "With foreign
+// code"). main is #[total] and proves result == 42 from the axiom.
+#![total]
+
+unsafe extern "C" {
+    #[total]
+    #[link_name = "probe_inc"]
+    safe fn probe_inc(x: u32) -> u32
+        requires { x < 4294967295 }
+        ensures { result ≡ x + 1 };
+}
+
+#[total]
+fn main() -> u8
+    ensures { result ≡ 42 }
+{
+    if probe_inc(41) == 42 { 42 } else { 1 }
+}
