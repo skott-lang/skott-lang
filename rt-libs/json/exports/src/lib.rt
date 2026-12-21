@@ -34,6 +34,12 @@ fn write_error(out: *mut SkottJsonError, e: JsonError) {
 
 /// Validate raw bytes. Returns 0 on ok, else the stable error code;
 /// `out` (if non-null) receives `{code, offset}`.
+// This crate's unproved status lives at the Bazel level
+// (`proved = False` in `BUILD.bazel`). It cannot be restated as a
+// source marker: Rattle rejects `#[proved=False]` with "unknown
+// attribute" (recorded round 5 on r38), and the audit tool masks
+// comments, so `skott_audit_proof` currently reports no finding
+// for this crate at all — see docs/gates/M5-json-core.md AC5.
 #[unsafe(no_mangle)]
 pub extern "C" fn skott_json_validate(
     ptr: *const u8,
