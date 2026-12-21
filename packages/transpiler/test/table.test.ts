@@ -5,7 +5,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRODUCTIONS } from "../src/parser.ts";
 import { renderGrammarTable } from "../src/table.ts";
@@ -74,6 +75,20 @@ test("table: gen-table --check exits 1 when the doc is missing", () => {
   });
   assert.equal(res.status, 1, `expected exit 1, got ${res.status}: ${res.stdout}`);
   assert.match(res.stderr, /is missing/);
+});
+
+test("table: gen-table --check exits 1 when the doc is stale", () => {
+  const dir = mkdtempSync(join(tmpdir(), "gen-table-stale-"));
+  const stalePath = join(dir, "grammar-coverage.md");
+  writeFileSync(stalePath, "stale\n");
+  const res = spawnSync("node", ["scripts/gen-table.ts", "--check"], {
+    cwd: join(repoRoot, "packages", "transpiler"),
+    encoding: "utf8",
+    timeout: 60_000,
+    env: { ...process.env, SKOTT_GRAMMAR_COVERAGE_PATH: stalePath },
+  });
+  assert.equal(res.status, 1, `expected exit 1, got ${res.status}: ${res.stdout}`);
+  assert.match(res.stderr, /is stale/);
 });
 
 test("table: gen-table --check agrees (CI regenerate + diff)", () => {

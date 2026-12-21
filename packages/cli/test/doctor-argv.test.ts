@@ -13,10 +13,15 @@ import { parseArgv, unsafeScopeError, UsageError } from "../src/argv.ts";
 import { coreCheck, coreSetup } from "../src/core.ts";
 import { renderDoctor } from "../src/doctor.ts";
 import { buildRsyncArgs, buildSshArgs, wrapRemoteLimits } from "../src/remote.ts";
-import { readCompilerPin, readRemoteCpuset } from "../src/pin.ts";
+import { readCompilerPin, readRemoteCpuset, SUPPORTED_EDITION } from "../src/pin.ts";
+import { SUPPORTED_EDITION as TRANSPILER_SUPPORTED_EDITION } from "@skott-lang/transpiler";
 import { main } from "../src/index.ts";
 
 const REV = "3237c1496bb7566637d2bacf51c67d8c984d4e56";
+
+test("edition: cli SUPPORTED_EDITION is the transpiler constant (single source)", () => {
+  assert.equal(SUPPORTED_EDITION, TRANSPILER_SUPPORTED_EDITION);
+});
 
 test("argv parser: actor defaults to cli inside the parser only (AC5c)", () => {
   const parsed = parseArgv(["check", "main.rt"]);

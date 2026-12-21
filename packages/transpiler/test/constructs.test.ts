@@ -170,6 +170,20 @@ test("construct: synthesised alias name colliding with a declared type is skippe
   assert.doesNotMatch(code, /&Grid/);
 });
 
+test("construct: second synthesis claiming an already-claimed alias name is skipped", () => {
+  const src = [
+    "fn A(grid: in Vec<Vec<char>>): i64 { 0 }",
+    "fn B(grid: in Vec<Vec<char>>): i64 { 0 }",
+    "fn C(grid: in Vec<Vec<char>>): i64 { 0 }",
+    "fn D(grid: in Vec<Vec<i64>>): i64 { 0 }",
+    "fn E(grid: in Vec<Vec<i64>>): i64 { 0 }",
+    "fn F(grid: in Vec<Vec<i64>>): i64 { 0 }",
+  ].join("\n");
+  const code = rt(src);
+  assert.equal(code.match(/type Grid/g)?.length, 1, code);
+  assert.match(code, /fn d\(grid: &Vec<Vec<i64>>\)/);
+});
+
 test("construct: iterator factory rename colliding with an existing fn is skipped", () => {
   const src = [
     "record Collatz { Current: Option<u64> }",
