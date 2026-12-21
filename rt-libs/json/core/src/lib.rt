@@ -1,0 +1,759 @@
+//! E07-S02 proved JSON core (RFC 8259 validation + parse handle).
+//!
+//! Authored for Skott; not copied from any upstream Rattle test.
+//! The validator is a single-loop byte scanner: every iteration
+//! consumes exactly one byte or returns an error, so termination
+//! follows the measure `length bytes - i`. Nesting is tracked in an
+//! explicit stack capped at MAX_DEPTH; exceeding the cap is the
+//! `depth` error, never a crash. Numbers are validated as grammar
+//! only and kept as text spans (see `README.md`).
+
+#![targets("x86_64-linux")]
+
+ghost { from Rattle.skott_json_core.types use JsonError };
+
+/// Stable error code: no error.
+pub const OK: u32 = 0;
+/// Stable error code: input ended where more bytes were required.
+pub const UNEXPECTED_END: u32 = 1;
+/// Stable error code: a byte that cannot appear in this position.
+pub const BAD_TOKEN: u32 = 2;
+/// Stable error code: a raw control byte (< 0x20) inside a string.
+pub const BAD_STRING: u32 = 3;
+/// Stable error code: nesting beyond MAX_DEPTH.
+pub const DEPTH: u32 = 4;
+/// Stable error code: an invalid escape or \u hex digit in a string.
+pub const BAD_ESCAPE: u32 = 5;
+/// Stable error code: invalid UTF-8 inside a string.
+pub const BAD_UTF8: u32 = 6;
+/// Stable error code: a malformed number.
+pub const BAD_NUMBER: u32 = 7;
+/// Stable error code: a malformed true/false/null literal.
+pub const BAD_LITERAL: u32 = 8;
+
+/// Maximum nesting depth of arrays/objects. Inputs nested deeper
+/// are rejected with the DEPTH error.
+pub const MAX_DEPTH: usize = 128;
+
+/// The first validation error: a stable code plus a byte offset.
+#[derive(Clone, Copy)]
+pub struct JsonError {
+    pub code: u32,
+    pub offset: u64,
+}
+
+/// The kind of a JSON value, as reported by the typed accessors.
+#[derive(Clone, Copy)]
+pub enum ValueKind {
+    Null,
+    Bool,
+    Number,
+    String,
+    Array,
+    Object,
+    Invalid,
+}
+
+/// A parsed document: the exact bytes `validate` accepted.
+/// Constructed only by `parse`, so accessors may assume the bytes
+/// are valid JSON (they still never index unchecked).
+#[derive(Drop)]
+pub struct Document {
+    data: Vec<u8>,
+}
+
+// ---- scanner modes (internal) ----
+
+const M_VALUE: u8 = 0;
+const M_VALUE_OR_END: u8 = 1;
+const M_KEY_OR_END: u8 = 2;
+const M_KEY: u8 = 3;
+const M_COLON: u8 = 4;
+const M_SEP: u8 = 5;
+const M_DONE: u8 = 6;
+const M_STRING: u8 = 7;
+const M_NUMBER: u8 = 8;
+const M_LITERAL: u8 = 9;
+
+#[total]
+fn err(code: u32, offset: usize) -> Result<(), JsonError>
+    ensures { (e : JsonError) → result ≡ Err e → e.offset ≤ offset × e.code ≡ code }
+{
+    Err(JsonError { code, offset: offset as u64 })
+}
+
+#[total]
+fn is_ws(b: u8) -> bool {
+    b == b' ' || b == b'\t' || b == b'\n' || b == b'\r'
+}
+
+#[total]
+fn is_digit(b: u8) -> bool {
+    b >= b'0' && b <= b'9'
+}
+
+#[total]
+fn is_hex(b: u8) -> bool {
+    (b >= b'0' && b <= b'9') || (b >= b'a' && b <= b'f') || (b >= b'A' && b <= b'F')
+}
+
+/// Does byte `b` continue a number in sub-state `s`?
+#[total]
+fn num_continues(s: u8, b: u8) -> bool {
+    if s == 0 {
+        is_digit(b)
+    } else if s == 1 {
+        b == b'.' || b == b'e' || b == b'E'
+    } else if s == 2 {
+        is_digit(b) || b == b'.' || b == b'e' || b == b'E'
+    } else if s == 3 {
+        is_digit(b)
+    } else if s == 4 {
+        is_digit(b) || b == b'e' || b == b'E'
+    } else if s == 5 {
+        is_digit(b) || b == b'+' || b == b'-'
+    } else if s == 6 {
+        is_digit(b)
+    } else {
+        is_digit(b)
+    }
+}
+
+/// May a number in sub-state `s` legally end here?
+#[total]
+fn num_can_end(s: u8) -> bool {
+    s == 1 || s == 2 || s == 4 || s == 7
+}
+
+/// The next sub-state after consuming a continuing byte.
+#[total]
+fn num_next(s: u8, b: u8) -> u8 {
+    if s == 0 {
+        if b == b'0' { 1 } else { 2 }
+    } else if s == 1 {
+        if b == b'.' { 3 } else { 5 }
+    } else if s == 2 {
+        if b == b'.' { 3 } else if b == b'e' || b == b'E' { 5 } else { 2 }
+    } else if s == 3 {
+        4
+    } else if s == 4 {
+        if b == b'e' || b == b'E' { 5 } else { 4 }
+    } else if s == 5 {
+        if b == b'+' || b == b'-' { 6 } else { 7 }
+    } else if s == 6 {
+        7
+    } else {
+        7
+    }
+}
+
+#[total]
+fn lit_len(kind: u8) -> u8 {
+    if kind == 0 { 4 } else if kind == 1 { 5 } else { 4 }
+}
+
+#[total]
+fn lit_char(kind: u8, pos: u8) -> u8 {
+    if kind == 0 {
+        if pos == 1 { b'r' } else if pos == 2 { b'u' } else { b'e' }
+    } else if kind == 1 {
+        if pos == 1 { b'a' } else if pos == 2 { b'l' } else if pos == 3 { b's' } else { b'e' }
+    } else {
+        if pos == 1 { b'u' } else { b'l' }
+    }
+}
+
+/// The mode after a completed value, given whether a container is open.
+#[total]
+fn after_value(container_open: bool) -> u8 {
+    if container_open { M_SEP } else { M_DONE }
+}
+
+/// Validate RFC 8259 JSON bytes. Returns Ok(()) or the first error
+/// as `{code, offset}`; `offset` is the index of the offending byte,
+/// or `bytes.len()` for UNEXPECTED_END.
+#[total]
+pub fn validate(bytes: &[u8]) -> Result<(), JsonError>
+    ensures bounded { (e : JsonError) → result ≡ Err e → e.offset ≤ length bytes.now }
+    ensures code { (e : JsonError) → result ≡ Err e → e.code ≤ 8 }
+{
+    let len = bytes.len();
+    let mut i: usize = 0;
+    let mut mode: u8 = M_VALUE;
+    let mut stack: Vec<u8> = Vec::new();
+    let mut string_is_key = false;
+    let mut esc: u8 = 0;  // 0 normal, 1 after backslash, 2..5 in \u hex, 6 done (reset to 0)
+    let mut utf_left: u8 = 0;
+    let mut utf_lo: u8 = 0x80;
+    let mut utf_hi: u8 = 0xBF;
+    let mut num_state: u8 = 0;
+    let mut lit_kind: u8 = 0;
+    let mut lit_pos: u8 = 0;
+
+    while i < len {
+        let b = bytes[i];
+
+        // A number ends at the first byte that cannot continue it;
+        // that byte is then processed in the after-value mode
+        // within this same iteration (so `i` still advances once).
+        if mode == M_NUMBER {
+            if num_continues(num_state, b) {
+                num_state = num_next(num_state, b);
+                i += 1;
+                continue;
+            }
+            if !num_can_end(num_state) {
+                return err(BAD_NUMBER, i);
+            }
+            mode = after_value(!stack.is_empty());
+        }
+
+        if mode == M_STRING {
+            if esc == 1 {
+                esc = 0;
+                if b == b'"' || b == b'\\' || b == b'/' || b == b'b' || b == b'f' || b == b'n'
+                    || b == b'r' || b == b't'
+                {
+                    i += 1;
+                } else if b == b'u' {
+                    esc = 2;
+                    i += 1;
+                } else {
+                    return err(BAD_ESCAPE, i);
+                }
+            } else if esc >= 2 && esc <= 5 {
+                if is_hex(b) {
+                    esc += 1;
+                    if esc == 6 {
+                        esc = 0;
+                    }
+                    i += 1;
+                } else {
+                    return err(BAD_ESCAPE, i);
+                }
+            } else if utf_left > 0 {
+                if b < utf_lo || b > utf_hi {
+                    return err(BAD_UTF8, i);
+                }
+                utf_left -= 1;
+                utf_lo = 0x80;
+                utf_hi = 0xBF;
+                i += 1;
+            } else if b == b'"' {
+                i += 1;
+                mode = if string_is_key { M_COLON } else { after_value(!stack.is_empty()) };
+            } else if b == b'\\' {
+                esc = 1;
+                i += 1;
+            } else if b < 0x20 {
+                return err(BAD_STRING, i);
+            } else if b < 0x80 {
+                i += 1;
+            } else if b >= 0xC2 && b <= 0xDF {
+                utf_left = 1;
+                utf_lo = 0x80;
+                utf_hi = 0xBF;
+                i += 1;
+            } else if b == 0xE0 {
+                utf_left = 2;
+                utf_lo = 0xA0;
+                utf_hi = 0xBF;
+                i += 1;
+            } else if (b >= 0xE1 && b <= 0xEC) || b == 0xEE || b == 0xEF {
+                utf_left = 2;
+                utf_lo = 0x80;
+                utf_hi = 0xBF;
+                i += 1;
+            } else if b == 0xED {
+                utf_left = 2;
+                utf_lo = 0x80;
+                utf_hi = 0x9F;
+                i += 1;
+            } else if b == 0xF0 {
+                utf_left = 3;
+                utf_lo = 0x90;
+                utf_hi = 0xBF;
+                i += 1;
+            } else if b >= 0xF1 && b <= 0xF3 {
+                utf_left = 3;
+                utf_lo = 0x80;
+                utf_hi = 0xBF;
+                i += 1;
+            } else if b == 0xF4 {
+                utf_left = 3;
+                utf_lo = 0x80;
+                utf_hi = 0x8F;
+                i += 1;
+            } else {
+                return err(BAD_UTF8, i);
+            }
+        } else if mode == M_LITERAL {
+            if b == lit_char(lit_kind, lit_pos) {
+                if lit_pos >= 5 {
+                    return err(BAD_LITERAL, i);
+                }
+                lit_pos += 1;
+                i += 1;
+                if lit_pos == lit_len(lit_kind) {
+                    mode = after_value(!stack.is_empty());
+                }
+            } else {
+                return err(BAD_LITERAL, i);
+            }
+        } else if mode == M_VALUE || mode == M_VALUE_OR_END {
+            if is_ws(b) {
+                i += 1;
+            } else if b == b'[' {
+                if stack.len() >= MAX_DEPTH {
+                    return err(DEPTH, i);
+                }
+                stack.push(b'[');
+                mode = M_VALUE_OR_END;
+                i += 1;
+            } else if b == b']' && mode == M_VALUE_OR_END {
+                stack.pop();
+                i += 1;
+                mode = after_value(!stack.is_empty());
+            } else if b == b'{' {
+                if stack.len() >= MAX_DEPTH {
+                    return err(DEPTH, i);
+                }
+                stack.push(b'{');
+                mode = M_KEY_OR_END;
+                i += 1;
+            } else if b == b'"' {
+                string_is_key = false;
+                esc = 0;
+                utf_left = 0;
+                mode = M_STRING;
+                i += 1;
+            } else if b == b'-' {
+                num_state = 0;
+                mode = M_NUMBER;
+                i += 1;
+            } else if is_digit(b) {
+                num_state = if b == b'0' { 1 } else { 2 };
+                mode = M_NUMBER;
+                i += 1;
+            } else if b == b't' {
+                lit_kind = 0;
+                lit_pos = 1;
+                mode = M_LITERAL;
+                i += 1;
+            } else if b == b'f' {
+                lit_kind = 1;
+                lit_pos = 1;
+                mode = M_LITERAL;
+                i += 1;
+            } else if b == b'n' {
+                lit_kind = 2;
+                lit_pos = 1;
+                mode = M_LITERAL;
+                i += 1;
+            } else {
+                return err(BAD_TOKEN, i);
+            }
+        } else if mode == M_KEY_OR_END || mode == M_KEY {
+            if is_ws(b) {
+                i += 1;
+            } else if b == b'"' {
+                string_is_key = true;
+                esc = 0;
+                utf_left = 0;
+                mode = M_STRING;
+                i += 1;
+            } else if b == b'}' && mode == M_KEY_OR_END {
+                stack.pop();
+                i += 1;
+                mode = after_value(!stack.is_empty());
+            } else {
+                return err(BAD_TOKEN, i);
+            }
+        } else if mode == M_COLON {
+            if is_ws(b) {
+                i += 1;
+            } else if b == b':' {
+                mode = M_VALUE;
+                i += 1;
+            } else {
+                return err(BAD_TOKEN, i);
+            }
+        } else if mode == M_SEP {
+            if is_ws(b) {
+                i += 1;
+            } else if b == b',' {
+                let top = match stack.last() {
+                    Some(t) => *t,
+                    None => 0,
+                };
+                mode = if top == b'{' { M_KEY } else { M_VALUE };
+                i += 1;
+            } else if b == b']' && stack.last() == Some(&b'[') {
+                stack.pop();
+                i += 1;
+                mode = after_value(!stack.is_empty());
+            } else if b == b'}' && stack.last() == Some(&b'{') {
+                stack.pop();
+                i += 1;
+                mode = after_value(!stack.is_empty());
+            } else {
+                return err(BAD_TOKEN, i);
+            }
+        } else {
+            // M_DONE: only whitespace may follow the top-level value.
+            if is_ws(b) {
+                i += 1;
+            } else {
+                return err(BAD_TOKEN, i);
+            }
+        }
+    }
+
+    if mode == M_DONE {
+        Ok(())
+    } else if mode == M_NUMBER && num_can_end(num_state) && stack.is_empty() {
+        Ok(())
+    } else if mode == M_NUMBER {
+        err(BAD_NUMBER, len)
+    } else {
+        err(UNEXPECTED_END, len)
+    }
+}
+
+/// Parse JSON bytes into a `Document` handle. Accepts exactly the
+/// inputs `validate` accepts: `parse` runs `validate` first and
+/// only then copies the bytes.
+#[total]
+pub fn parse(bytes: &[u8]) -> Result<Document, JsonError>
+    ensures bounded { (e : JsonError) → result ≡ Err e → e.offset ≤ length bytes.now }
+    ensures code { (e : JsonError) → result ≡ Err e → e.code ≤ 8 }
+{
+    match validate(bytes) {
+        Ok(()) => Ok(Document { data: bytes.to_vec() }),
+        Err(e) => Err(e),
+    }
+}
+
+impl Document {
+    /// The bytes of this document (exactly what `parse` accepted).
+    #[total]
+    pub fn as_bytes(&self) -> &[u8] {
+        &self.data
+    }
+
+    /// Index of the first non-whitespace byte, or `len` if none.
+    #[total]
+    fn first_value(&self) -> usize
+        ensures { result ≤ length self.now.data }
+    {
+        let mut i: usize = 0;
+        while i < self.data.len() {
+            if !is_ws(self.data[i]) {
+                return i;
+            }
+            i += 1;
+        }
+        i
+    }
+
+    /// The type of the top-level value.
+    #[total]
+    pub fn value_type(&self) -> ValueKind {
+        let i = self.first_value();
+        match self.data.get(i) {
+            Some(b'"') => ValueKind::String,
+            Some(b'[') => ValueKind::Array,
+            Some(b'{') => ValueKind::Object,
+            Some(b't') | Some(b'f') => ValueKind::Bool,
+            Some(b'n') => ValueKind::Null,
+            Some(b'-') => ValueKind::Number,
+            Some(b) => {
+                if is_digit(*b) { ValueKind::Number } else { ValueKind::Invalid }
+            }
+            None => ValueKind::Invalid,
+        }
+    }
+
+    /// Byte span of the raw inner bytes of a top-level string
+    /// (between the quotes, escapes undecoded), if the top-level
+    /// value is a string.
+    #[total]
+    pub fn string_span(&self) -> Option<(usize, usize)> {
+        let start = self.first_value();
+        if self.data.get(start) != Some(&b'"') {
+            return None;
+        }
+        let mut i = start + 1;
+        while i < self.data.len() {
+            let b = self.data[i];
+            if b == b'\\' {
+                if i + 1 < self.data.len() { i += 2; } else { i += 1; }
+            } else if b == b'"' {
+                return Some((start + 1, i));
+            } else {
+                i += 1;
+            }
+        }
+        None
+    }
+
+    /// Byte span of a top-level number token (its exact text), if
+    /// the top-level value is a number.
+    #[total]
+    pub fn number_span(&self) -> Option<(usize, usize)> {
+        let start = self.first_value();
+        match self.data.get(start) {
+            Some(b'-') => {}
+            Some(b) => {
+                if !is_digit(*b) {
+                    return None;
+                }
+            }
+            None => return None,
+        }
+        let mut i = start;
+        while i < self.data.len() {
+            let b = self.data[i];
+            if is_digit(b) || b == b'-' || b == b'+' || b == b'.' || b == b'e' || b == b'E' {
+                i += 1;
+            } else {
+                return Some((start, i));
+            }
+        }
+        Some((start, i))
+    }
+
+    /// Number of top-level array elements (0 if not an array).
+    #[total]
+    pub fn array_len(&self) -> usize {
+        let start = self.first_value();
+        if self.data.get(start) != Some(&b'[') {
+            return 0;
+        }
+        let mut i = skip_ws(&self.data, start + 1);
+        if self.data.get(i) == Some(&b']') {
+            return 0;
+        }
+        let mut count: usize = 0;
+        'elem: while i < self.data.len() {
+            match skip_value(&self.data, i) {
+                Some(end) => {
+                    count += 1;
+                    let j = skip_ws(&self.data, end);
+                    if self.data.get(j) == Some(&b',') {
+                        i = skip_ws(&self.data, j + 1);
+                    } else {
+                        return count;
+                    }
+                }
+                None => return count,
+            }
+        }
+        count
+    }
+
+    /// Raw span `(start, end)` of the `idx`-th top-level array
+    /// element, if present.
+    #[total]
+    pub fn array_item(&self, idx: usize) -> Option<(usize, usize)> {
+        let start = self.first_value();
+        if self.data.get(start) != Some(&b'[') {
+            return None;
+        }
+        let mut i = skip_ws(&self.data, start + 1);
+        if self.data.get(i) == Some(&b']') {
+            return None;
+        }
+        let mut n: usize = 0;
+        'elem: while i < self.data.len() {
+            match skip_value(&self.data, i) {
+                Some(end) => {
+                    if n == idx {
+                        return Some((i, end));
+                    }
+                    n += 1;
+                    let j = skip_ws(&self.data, end);
+                    if self.data.get(j) == Some(&b',') {
+                        i = skip_ws(&self.data, j + 1);
+                    } else {
+                        return None;
+                    }
+                }
+                None => return None,
+            }
+        }
+        None
+    }
+
+    /// Raw span of the value for `key` in a top-level object, if
+    /// present. Keys are compared as raw inner bytes (escapes in
+    /// the stored key are not decoded); `key` is raw inner bytes.
+    #[total]
+    pub fn object_get(&self, key: &[u8]) -> Option<(usize, usize)> {
+        let start = self.first_value();
+        if self.data.get(start) != Some(&b'{') {
+            return None;
+        }
+        let mut i = skip_ws(&self.data, start + 1);
+        if self.data.get(i) == Some(&b'}') {
+            return None;
+        }
+        'pair: while i < self.data.len() {
+            match string_end_at(&self.data, i) {
+                Some(ke) => {
+                    let ks = i + 1;
+                    let colon = skip_ws(&self.data, ke + 1);
+                    if self.data.get(colon) != Some(&b':') {
+                        return None;
+                    }
+                    let vstart = skip_ws(&self.data, colon + 1);
+                    match skip_value(&self.data, vstart) {
+                        Some(vend) => {
+                            if span_eq(&self.data, ks, ke, key) {
+                                return Some((vstart, vend));
+                            }
+                            let j = skip_ws(&self.data, vend);
+                            if self.data.get(j) == Some(&b',') {
+                                i = skip_ws(&self.data, j + 1);
+                            } else {
+                                return None;
+                            }
+                        }
+                        None => return None,
+                    }
+                }
+                None => return None,
+            }
+        }
+        None
+    }
+}
+
+/// First index >= start that is not JSON whitespace.
+#[total]
+fn skip_ws(data: &[u8], start: usize) -> usize
+    requires { start ≤ length data.now }
+    ensures { start ≤ result × result ≤ length data.now }
+{
+    let mut i = start;
+    while i < data.len() {
+        if !is_ws(data[i]) {
+            return i;
+        }
+        i += 1;
+    }
+    i
+}
+
+/// Index of the closing quote of the string whose opening quote
+/// is at `start` (escapes skipped), if it closes.
+#[total]
+fn string_end_at(data: &[u8], start: usize) -> Option<usize>
+    ensures { (e : ℕ) → result ≡ Some e → start < e × e < length data.now }
+{
+    if data.get(start) != Some(&b'"') {
+        return None;
+    }
+    let mut i = start + 1;
+    'scan: while i < data.len() {
+        let b = data[i];
+        if b == b'\\' {
+            if i + 1 < data.len() { i += 2; } else { i += 1; }
+        } else if b == b'"' {
+            return Some(i);
+        } else {
+            i += 1;
+        }
+    }
+    None
+}
+
+/// True iff `data[s..e]` equals `key` byte for byte.
+#[total]
+fn span_eq(data: &[u8], s: usize, e: usize, key: &[u8]) -> bool
+    requires { s ≤ e × e ≤ length data.now }
+{
+    if e - s != key.len() {
+        return false;
+    }
+    let mut k: usize = 0;
+    while k < key.len() {
+        match data.get(s + k) {
+            Some(b) => {
+                if *b != key[k] {
+                    return false;
+                }
+            }
+            None => return false,
+        }
+        k += 1;
+    }
+    true
+}
+
+/// End index (exclusive) of the value starting at `start`
+/// (a non-whitespace index), assuming it is well-formed;
+/// bounds-checked throughout, None if it runs off the end.
+#[total]
+fn skip_value(data: &[u8], start: usize) -> Option<usize>
+    ensures { (e : ℕ) → result ≡ Some e → start < e × e ≤ length data.now }
+{
+    match data.get(start) {
+        Some(b'"') => match string_end_at(data, start) {
+            Some(end) => Some(end + 1),
+            None => None,
+        },
+        Some(b'[') | Some(b'{') => {
+            let mut stack: Vec<u8> = Vec::new();
+            let mut i = start;
+            let mut in_string = false;
+            let mut esc = false;
+            'cont: while i < data.len() {
+                let b = data[i];
+                if in_string {
+                    if esc {
+                        esc = false;
+                    } else if b == b'\\' {
+                        esc = true;
+                    } else if b == b'"' {
+                        in_string = false;
+                    }
+                    i += 1;
+                } else if b == b'"' {
+                    in_string = true;
+                    i += 1;
+                } else if b == b'[' || b == b'{' {
+                    if stack.len() >= MAX_DEPTH {
+                        return None;
+                    }
+                    stack.push(b);
+                    i += 1;
+                } else if b == b']' || b == b'}' {
+                    stack.pop();
+                    i += 1;
+                    if stack.is_empty() {
+                        return Some(i);
+                    }
+                } else {
+                    i += 1;
+                }
+            }
+            None
+        }
+        Some(_) => {
+            let mut i = start + 1;
+            'scalar: while i < data.len() {
+                let b = data[i];
+                if is_digit(b) || b == b'-' || b == b'+' || b == b'.' || b == b'e' || b == b'E'
+                    || (b >= b'a' && b <= b'z')
+                {
+                    i += 1;
+                } else {
+                    return Some(i);
+                }
+            }
+            Some(i)
+        }
+        None => None,
+    }
+}

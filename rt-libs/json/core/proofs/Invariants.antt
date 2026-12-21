@@ -1,0 +1,77 @@
+from RattleGenerated.Prelude use ThisTarget, length, ◌≡◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.skott_json_core.crate.given use
+  validate-given, skip_ws-given, string_end_at-given, span_eq-given, skip_value-given,
+  impl-Document-first_value-given, impl-Document-string_span-given,
+  impl-Document-number_span-given, impl-Document-array_len-given,
+  impl-Document-array_item-given, impl-Document-object_get-given
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌-◌
+
+abbrev pub validate {𝓁} : validate-given {𝓁, _}
+validate = record {
+  loop-i = λ now. now.i ≤ length now.bytes.now × length now.stack ≤ 128;
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub skip_ws {𝓁} : skip_ws-given {𝓁, _}
+skip_ws = record {
+  loop-i = λ now. now.start ≤ now.i × now.i ≤ length now.data.now;
+  loop-i-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub string_end_at {𝓁} : string_end_at-given {𝓁, _}
+string_end_at = record {
+  scan = λ now. now.i ≤ length now.data.now × now.start < now.i;
+  scan-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub span_eq {𝓁} : span_eq-given {𝓁, _}
+span_eq = record {
+  loop-k = λ now. now.k ≤ length now.key.now;
+  loop-k-measure = λ now. length now.key - now.k;
+}
+
+abbrev pub skip_value {𝓁} : skip_value-given {𝓁, _}
+skip_value = record {
+  cont = λ now. now.i ≤ length now.data.now × length now.stack ≤ 128 × now.start ≤ now.i;
+  cont-measure = λ now. length now.data - now.i;
+  scalar = λ now. now.i ≤ length now.data.now × now.start < now.i;
+  scalar-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub impl-Document-first_value {𝓁} : impl-Document-first_value-given {𝓁, _}
+impl-Document-first_value = record {
+  loop-i = λ now. now.i ≤ length now.self.now.data;
+  loop-i-measure = λ now. length now.self.data - now.i;
+}
+
+abbrev pub impl-Document-string_span {𝓁} : impl-Document-string_span-given {𝓁, _}
+impl-Document-string_span = record {
+  loop-i = λ now. now.i ≤ length now.self.now.data × now.start ≤ length now.self.now.data;
+  loop-i-measure = λ now. length now.self.data - now.i;
+}
+
+abbrev pub impl-Document-number_span {𝓁} : impl-Document-number_span-given {𝓁, _}
+impl-Document-number_span = record {
+  loop-i = λ now. now.i ≤ length now.self.now.data × now.start ≤ length now.self.now.data;
+  loop-i-measure = λ now. length now.self.data - now.i;
+}
+
+abbrev pub impl-Document-array_len {𝓁} : impl-Document-array_len-given {𝓁, _}
+impl-Document-array_len = record {
+  elem = λ now. now.i ≤ length now.self.now.data × now.count ≤ now.i;
+  elem-measure = λ now. length now.self.data - now.i;
+}
+
+abbrev pub impl-Document-array_item {𝓁} : impl-Document-array_item-given {𝓁, _}
+impl-Document-array_item = record {
+  elem = λ now. now.i ≤ length now.self.now.data × now.n ≤ now.i;
+  elem-measure = λ now. length now.self.data - now.i;
+}
+
+abbrev pub impl-Document-object_get {𝓁} : impl-Document-object_get-given {𝓁, _}
+impl-Document-object_get = record {
+  pair = λ now. now.i ≤ length now.self.now.data;
+  pair-measure = λ now. length now.self.data - now.i;
+}
