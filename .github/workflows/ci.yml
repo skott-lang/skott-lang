@@ -1,0 +1,114 @@
+# Light CI (E01-S03): lint, unit and pack on Linux and macOS, plus the
+# golden-transpile fetch job. Hosted runners only; no job receives a
+# credential and no job builds a compiler (AC2). Actions are pinned by
+# full commit SHA. The golden job fetches the pinned corpus originals
+# by sha256-verified network read into the local cache (AC5).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  lint:
+    name: lint (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.5.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc -b
+      - run: node scripts/check-deps.ts
+      - name: Prettier check
+        run: >-
+          pnpm exec prettier --check
+          'packages/*/src/**/*.ts' 'packages/*/test/**/*.ts' 'scripts/*.ts'
+          'package.json' 'packages/*/package.json'
+          'tsconfig.json' 'packages/*/tsconfig.json' '.prettierrc.json'
+
+  unit:
+    name: unit (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.5.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      # Cross-package imports resolve through dist/, so build first.
+      - run: pnpm exec tsc -b
+      - run: pnpm -r test
+
+  pack:
+    name: pack (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.5.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsc -b
+      - name: Bundle the CLI to one JS file
+        run: >-
+          pnpm exec esbuild packages/cli/src/index.ts --bundle
+          --platform=node --target=node22 --format=esm
+          --outfile=pack-out/skott.js
+      - name: Smoke the bundle
+        run: |
+          test -s pack-out/skott.js
+          node pack-out/skott.js version
+
+  golden-transpile:
+    name: golden-transpile (ubuntu-latest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.5.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      # sha256-verified fetch of the pinned originals (corpus/originals.lock)
+      # into ~/.cache/skott/originals/<rev>/ — network read only.
+      - name: Fetch pinned originals (sha256-verified)
+        run: bash scripts/fetch-originals.sh
+      - run: pnpm exec tsc -b
+      - name: Transpiler goldens against the fetched originals
+        run: >-
+          node --test
+          packages/transpiler/test/golden.test.ts
+          packages/transpiler/test/heldout.test.ts

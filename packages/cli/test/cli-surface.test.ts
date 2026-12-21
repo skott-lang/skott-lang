@@ -4,8 +4,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
 import { VersionInfoSchema } from "../../protocol/src/index.ts";
-import { defaultGateSeams, resetUnsafeConfirmationForTests, type GateSeams } from "../../policy-sandbox/src/index.ts";
-import { looksLikeSecretValue, readHostRole, runConfigCommand, shannonEntropy } from "../src/config.ts";
+import {
+  defaultGateSeams,
+  resetUnsafeConfirmationForTests,
+  type GateSeams,
+} from "../../policy-sandbox/src/index.ts";
+import {
+  looksLikeSecretValue,
+  readHostRole,
+  runConfigCommand,
+  shannonEntropy,
+} from "../src/config.ts";
 import { runDoctorCommand } from "../src/doctor.ts";
 import { EXIT_CODES, mapProgrammeExit } from "../src/exit-codes.ts";
 import { main } from "../src/index.ts";
@@ -34,7 +43,8 @@ function project(over: { toml?: string; files?: Record<string, string> } = {}): 
   const root = mkdtempSync(join(tmpdir(), "skott-surface-"));
   writeFileSync(
     join(root, "skott.toml"),
-    over.toml ?? `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n`,
+    over.toml ??
+      `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n`,
   );
   for (const [name, content] of Object.entries(over.files ?? { "main.rt": "fn main() {}" })) {
     writeFileSync(join(root, name), content);
@@ -64,10 +74,27 @@ interface TableRow {
 }
 
 const HEALTHY_PROBE = {
-  ok: true, okBuild: true, okRun: true, runSmoke: true, userns: true, apparmor: "0",
-  bwrapVersion: "bubblewrap 0.9.0", bwrapPath: "/usr/bin/bwrap",
-  features: { unshareUser: true, capDrop: true, clearenv: true, dieWithParent: true, newSession: true, unshareNet: true, unsharePid: true, unshareIpc: true },
-  kernel: "7.0.0-test", bazelInBwrap: true, platform: "linux",
+  ok: true,
+  okBuild: true,
+  okRun: true,
+  runSmoke: true,
+  userns: true,
+  apparmor: "0",
+  bwrapVersion: "bubblewrap 0.9.0",
+  bwrapPath: "/usr/bin/bwrap",
+  features: {
+    unshareUser: true,
+    capDrop: true,
+    clearenv: true,
+    dieWithParent: true,
+    newSession: true,
+    unshareNet: true,
+    unsharePid: true,
+    unshareIpc: true,
+  },
+  kernel: "7.0.0-test",
+  bazelInBwrap: true,
+  platform: "linux",
 };
 
 function doctorSeams(over: Record<string, unknown> = {}) {
@@ -86,7 +113,8 @@ function doctorSeams(over: Record<string, unknown> = {}) {
 
 async function tableRows(): Promise<TableRow[]> {
   const rows: TableRow[] = [];
-  const add = (command: string, code: number, scenario: string, run: () => Promise<number>) => rows.push({ command, code, scenario, run });
+  const add = (command: string, code: number, scenario: string, run: () => Promise<number>) =>
+    rows.push({ command, code, scenario, run });
 
   // check + build share the same dispatch; exercise both names.
   for (const cmd of ["check", "build"] as const) {
@@ -94,58 +122,133 @@ async function tableRows(): Promise<TableRow[]> {
       resetUnsafeConfirmationForTests();
       const root = project();
       const c = capture();
-      return main([cmd, "--dry-run", "main.rt"], { platform: "linux", cwd: root, env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" }, gate: fakeGate({ sandboxAvailable: () => true }), ...c });
+      return main([cmd, "--dry-run", "main.rt"], {
+        platform: "linux",
+        cwd: root,
+        env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" },
+        gate: fakeGate({ sandboxAvailable: () => true }),
+        ...c,
+      });
     });
     add(cmd, 1, "proof failed (remote session result exit 1)", async () => {
       const root = project();
       const c = capture();
-      return main([cmd, "--remote", "skott@192.168.1.40", "main.rt"], { cwd: root, gate: fakeGate(), remoteSession: async () => 1, ...c });
+      return main([cmd, "--remote", "skott@192.168.1.40", "main.rt"], {
+        cwd: root,
+        gate: fakeGate(),
+        remoteSession: async () => 1,
+        ...c,
+      });
     });
-    add(cmd, 2, "usage: unknown flag", async () => main(["--bogus"], { cwd: project(), gate: fakeGate(), writeOut: () => {}, writeErr: () => {} }));
+    add(cmd, 2, "usage: unknown flag", async () =>
+      main(["--bogus"], {
+        cwd: project(),
+        gate: fakeGate(),
+        writeOut: () => {},
+        writeErr: () => {},
+      }),
+    );
     add(cmd, 2, "usage: remote version/pin handshake mismatch", async () =>
       runRemoteSession({
-        host: "skott@192.168.1.40", remoteDirBase: "/data/skott-run", projectRoot: "/tmp/proj", command: cmd, args: ["main.rt"],
-        localVersion: LOCAL_VERSION, writeOut: () => {}, writeErr: () => {}, pollMs: 1,
-        seams: { sshRun: async (): Promise<RemoteRunResult> => ({ exitCode: 0, stdout: '{"version":"0.9.0","schemaVersion":1}', stderr: "" }), rsyncRun: async () => { throw new Error("must not rsync"); } },
+        host: "skott@192.168.1.40",
+        remoteDirBase: "/data/skott-run",
+        projectRoot: "/tmp/proj",
+        command: cmd,
+        args: ["main.rt"],
+        localVersion: LOCAL_VERSION,
+        writeOut: () => {},
+        writeErr: () => {},
+        pollMs: 1,
+        seams: {
+          sshRun: async (): Promise<RemoteRunResult> => ({
+            exitCode: 0,
+            stdout: '{"version":"0.9.0","schemaVersion":1}',
+            stderr: "",
+          }),
+          rsyncRun: async () => {
+            throw new Error("must not rsync");
+          },
+        },
       }),
     );
     add(cmd, 2, "usage: unsupported [language].edition", async () => {
-      const root = project({ toml: `[language]\nedition = "9.9"\n[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n` });
+      const root = project({
+        toml: `[language]\nedition = "9.9"\n[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n`,
+      });
       const c = capture();
-      const code = await main([cmd, "main.rt"], { platform: "linux", cwd: root, env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" }, gate: fakeGate({ sandboxAvailable: () => true }), ...c });
+      const code = await main([cmd, "main.rt"], {
+        platform: "linux",
+        cwd: root,
+        env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" },
+        gate: fakeGate({ sandboxAvailable: () => true }),
+        ...c,
+      });
       assert.match(c.err.join("\n"), /edition/);
       return code;
     });
     add(cmd, 3, "environment missing: no compiler tree / no sandbox", async () => {
       const root = project();
       const c = capture();
-      return main([cmd, "main.rt"], { platform: "linux", cwd: root, env: {}, gate: fakeGate(), ...c });
+      return main([cmd, "main.rt"], {
+        platform: "linux",
+        cwd: root,
+        env: {},
+        gate: fakeGate(),
+        ...c,
+      });
     });
     add(cmd, 4, "policy refused: --unsafe-no-sandbox --remote", async () => {
       resetUnsafeConfirmationForTests();
       const root = project();
       const c = capture();
-      return main([cmd, "--unsafe-no-sandbox", "--remote", "skott@192.168.1.40", "main.rt"], { cwd: root, gate: fakeGate(), ...c });
+      return main([cmd, "--unsafe-no-sandbox", "--remote", "skott@192.168.1.40", "main.rt"], {
+        cwd: root,
+        gate: fakeGate(),
+        ...c,
+      });
     });
   }
 
   // run
-  const localArtefact = () => project({ files: { prog: "#!/bin/sh\necho hi\n", "main.rt": "fn main() {}" } });
+  const localArtefact = () =>
+    project({ files: { prog: "#!/bin/sh\necho hi\n", "main.rt": "fn main() {}" } });
   add("run", 0, "local artefact executes (kernel 7.0, sandbox seam)", async () => {
     const root = localArtefact();
     const c = capture();
-    return main(["run", "prog"], { platform: "linux", kernelRelease: "7.0.0-29-generic", cwd: root, gate: fakeGate({ sandboxAvailable: () => true }), localRun: async () => ({ exitCode: 0, stdout: "hi\n", stderr: "" }), ...c });
+    return main(["run", "prog"], {
+      platform: "linux",
+      kernelRelease: "7.0.0-29-generic",
+      cwd: root,
+      gate: fakeGate({ sandboxAvailable: () => true }),
+      localRun: async () => ({ exitCode: 0, stdout: "hi\n", stderr: "" }),
+      ...c,
+    });
   });
   add("run", 1, "executed programme fails (exit 7 -> proof failed)", async () => {
     const root = localArtefact();
     const c = capture();
-    return main(["run", "prog"], { platform: "linux", kernelRelease: "7.0.0-29-generic", cwd: root, gate: fakeGate({ sandboxAvailable: () => true }), localRun: async () => ({ exitCode: 7, stdout: "", stderr: "boom\n" }), ...c });
+    return main(["run", "prog"], {
+      platform: "linux",
+      kernelRelease: "7.0.0-29-generic",
+      cwd: root,
+      gate: fakeGate({ sandboxAvailable: () => true }),
+      localRun: async () => ({ exitCode: 7, stdout: "", stderr: "boom\n" }),
+      ...c,
+    });
   });
-  add("run", 2, "usage: no target", async () => main(["run"], { cwd: project(), gate: fakeGate(), writeOut: () => {}, writeErr: () => {} }));
+  add("run", 2, "usage: no target", async () =>
+    main(["run"], { cwd: project(), gate: fakeGate(), writeOut: () => {}, writeErr: () => {} }),
+  );
   add("run", 3, "environment missing: kernel 5.15 below floor, no run host", async () => {
     const root = localArtefact();
     const c = capture();
-    const code = await main(["run", "prog"], { platform: "linux", kernelRelease: "5.15.0-208-generic", cwd: root, gate: fakeGate(), ...c });
+    const code = await main(["run", "prog"], {
+      platform: "linux",
+      kernelRelease: "5.15.0-208-generic",
+      cwd: root,
+      gate: fakeGate(),
+      ...c,
+    });
     assert.match(c.err.join("\n"), /runHost|6\.18/);
     return code;
   });
@@ -157,9 +260,23 @@ async function tableRows(): Promise<TableRow[]> {
 
   // doctor
   add("doctor", 0, "all probes ok", async () => runDoctorCommand(doctorSeams() as never, () => {}));
-  rows.push({ command: "doctor", code: 1, scenario: "proof step", na: "doctor is a read-only preflight with no proof step; exit 1 is never emitted (0 ok / 3 any fail)" });
-  add("doctor", 2, "usage: unknown flag", async () => main(["doctor", "--bogus"], { cwd: project(), gate: fakeGate(), writeOut: () => {}, writeErr: () => {} }));
-  add("doctor", 3, "environment missing: RAM probe fails", async () => runDoctorCommand(doctorSeams({ totalMemBytes: () => 1024 ** 3 }) as never, () => {}));
+  rows.push({
+    command: "doctor",
+    code: 1,
+    scenario: "proof step",
+    na: "doctor is a read-only preflight with no proof step; exit 1 is never emitted (0 ok / 3 any fail)",
+  });
+  add("doctor", 2, "usage: unknown flag", async () =>
+    main(["doctor", "--bogus"], {
+      cwd: project(),
+      gate: fakeGate(),
+      writeOut: () => {},
+      writeErr: () => {},
+    }),
+  );
+  add("doctor", 3, "environment missing: RAM probe fails", async () =>
+    runDoctorCommand(doctorSeams({ totalMemBytes: () => 1024 ** 3 }) as never, () => {}),
+  );
   add("doctor", 4, "policy refused: --unsafe-no-sandbox never covers doctor", async () => {
     const root = project();
     const c = capture();
@@ -168,9 +285,26 @@ async function tableRows(): Promise<TableRow[]> {
 
   // mcp — not built until E03-S07: defined code + plain line today;
   // the 0/1 cells activate when S07 replaces this row.
-  rows.push({ command: "mcp", code: 0, scenario: "success", na: "not available until E03-S07 replaces the not-available-yet row" });
-  rows.push({ command: "mcp", code: 1, scenario: "proof failed", na: "not available until E03-S07; MCP tool errors ride ErrorObject, not exit 1" });
-  add("mcp", 2, "usage: unknown flag", async () => main(["mcp", "--bogus"], { cwd: project(), gate: fakeGate(), writeOut: () => {}, writeErr: () => {} }));
+  rows.push({
+    command: "mcp",
+    code: 0,
+    scenario: "success",
+    na: "not available until E03-S07 replaces the not-available-yet row",
+  });
+  rows.push({
+    command: "mcp",
+    code: 1,
+    scenario: "proof failed",
+    na: "not available until E03-S07; MCP tool errors ride ErrorObject, not exit 1",
+  });
+  add("mcp", 2, "usage: unknown flag", async () =>
+    main(["mcp", "--bogus"], {
+      cwd: project(),
+      gate: fakeGate(),
+      writeOut: () => {},
+      writeErr: () => {},
+    }),
+  );
   add("mcp", 3, "not available yet (E03-S07)", async () => {
     const root = project();
     const c = capture();
@@ -187,7 +321,10 @@ async function tableRows(): Promise<TableRow[]> {
 }
 
 test("exit codes: the table is exactly 0 ok / 1 proof / 2 usage / 3 env / 4 policy (AC1)", () => {
-  assert.deepEqual({ ...EXIT_CODES }, { ok: 0, proofFailed: 1, usage: 2, envMissing: 3, policyRefused: 4 });
+  assert.deepEqual(
+    { ...EXIT_CODES },
+    { ok: 0, proofFailed: 1, usage: 2, envMissing: 3, policyRefused: 4 },
+  );
 });
 
 test("exit-code table: one case per code per command (check/build/run/doctor/mcp), n/a documented (AC1)", async () => {
@@ -207,13 +344,20 @@ test("exit-code table: one case per code per command (check/build/run/doctor/mcp
 
 test("check --local: config [remote].host does not re-dispatch remotely (nested-build guard)", async () => {
   resetUnsafeConfirmationForTests();
-  const root = project({ toml: `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n[remote]\nhost = "skott@192.168.1.40"\n` });
+  const root = project({
+    toml: `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n[remote]\nhost = "skott@192.168.1.40"\n`,
+  });
   const c = capture();
   let sessions = 0;
   const code = await main(["check", "--local", "--dry-run", "main.rt"], {
-    platform: "linux", cwd: root, env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" },
+    platform: "linux",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" },
     gate: fakeGate({ sandboxAvailable: () => true }),
-    remoteSession: async () => { sessions++; return 1; },
+    remoteSession: async () => {
+      sessions++;
+      return 1;
+    },
     ...c,
   });
   assert.equal(code, 0, "--local executes the local dry-run path");
@@ -230,7 +374,10 @@ function assertAllJsonLines(lines: string[], what: string): Record<string, unkno
   assert.ok(lines.length > 0, `${what}: no stdout lines`);
   return lines.map((l) => {
     const v = JSON.parse(l) as unknown;
-    assert.ok(typeof v === "object" && v !== null, `${what}: stdout line is not a JSON object: ${l.slice(0, 80)}`);
+    assert.ok(
+      typeof v === "object" && v !== null,
+      `${what}: stdout line is not a JSON object: ${l.slice(0, 80)}`,
+    );
     return v as Record<string, unknown>;
   });
 }
@@ -252,7 +399,10 @@ test("--json: doctor events + final object on stdout, human render on stderr (AC
   const last = parsed[parsed.length - 1];
   assert.equal(last?.command, "doctor");
   assert.equal(last?.exit, code);
-  assert.ok(parsed.slice(0, -1).every((l) => l.event === "doctor-check"), "events precede the final object");
+  assert.ok(
+    parsed.slice(0, -1).every((l) => l.event === "doctor-check"),
+    "events precede the final object",
+  );
   assert.match(c.err.join("\n"), /RAM:/, "human render went to stderr");
   assert.ok(!c.out.join("\n").includes("RAM:"), "no human lines on stdout");
 });
@@ -261,7 +411,13 @@ test("--json: check --dry-run argv event + final object (AC2)", async () => {
   resetUnsafeConfirmationForTests();
   const root = project();
   const c = capture();
-  const code = await main(["check", "--json", "--dry-run", "main.rt"], { platform: "linux", cwd: root, env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" }, gate: fakeGate({ sandboxAvailable: () => true }), ...c });
+  const code = await main(["check", "--json", "--dry-run", "main.rt"], {
+    platform: "linux",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" },
+    gate: fakeGate({ sandboxAvailable: () => true }),
+    ...c,
+  });
   assert.equal(code, 0);
   const parsed = c.out.map((l) => JSON.parse(l) as unknown);
   assert.ok(Array.isArray(parsed[0]), "dry-run argv array line");
@@ -273,7 +429,14 @@ test("--json: check --dry-run argv event + final object (AC2)", async () => {
 test("--json: config get event + final object on stdout, human lines on stderr (AC2)", async () => {
   const home = mkdtempSync(join(tmpdir(), "skott-home-json-"));
   const env = { HOME: home };
-  assert.equal(await main(["config", "set", "ssh.alias", "skott@192.168.1.40"], { env, writeOut: () => {}, writeErr: () => {} }), 0);
+  assert.equal(
+    await main(["config", "set", "ssh.alias", "skott@192.168.1.40"], {
+      env,
+      writeOut: () => {},
+      writeErr: () => {},
+    }),
+    0,
+  );
   const c = capture();
   const code = await main(["config", "get", "--json"], { env, ...c });
   assert.equal(code, 0);
@@ -291,7 +454,13 @@ test("--json: config get event + final object on stdout, human lines on stderr (
 test("config: set/get round-trips ssh alias, jeeves endpoint/model, escalation provider (AC4)", async () => {
   const home = mkdtempSync(join(tmpdir(), "skott-home-cfg-"));
   const env = { HOME: home };
-  for (const [k, v] of [["ssh.alias", "skott@192.168.1.40"], ["jeeves.endpoint", "https://api.example.com/v1"], ["jeeves.model", "claude-sonnet-4-5-20250929"], ["escalation.provider", "anthropic"], ["jeeves.apiKeyEnv", "ANTHROPIC_API_KEY"]] as const) {
+  for (const [k, v] of [
+    ["ssh.alias", "skott@192.168.1.40"],
+    ["jeeves.endpoint", "https://api.example.com/v1"],
+    ["jeeves.model", "claude-sonnet-4-5-20250929"],
+    ["escalation.provider", "anthropic"],
+    ["jeeves.apiKeyEnv", "ANTHROPIC_API_KEY"],
+  ] as const) {
     const c = capture();
     assert.equal(await main(["config", "set", k, v], { env, ...c }), 0, k);
   }
@@ -306,7 +475,14 @@ test("config: set/get round-trips ssh alias, jeeves endpoint/model, escalation p
 test("config: plaintext key rejected by apiKey-like NAME, value never echoed or written (AC4)", async () => {
   const home = mkdtempSync(join(tmpdir(), "skott-home-name-"));
   const env = { HOME: home };
-  assert.equal(await main(["config", "set", "ssh.alias", "r38"], { env, writeOut: () => {}, writeErr: () => {} }), 0);
+  assert.equal(
+    await main(["config", "set", "ssh.alias", "r38"], {
+      env,
+      writeOut: () => {},
+      writeErr: () => {},
+    }),
+    0,
+  );
   const before = readFileSync(join(home, ".config", "skott", "config.toml"), "utf8");
   const secret = "sensitive-value-123";
   for (const key of ["jeeves.apiKey", "jeeves.api_key", "escalation.token", "ssh.password"]) {
@@ -314,9 +490,16 @@ test("config: plaintext key rejected by apiKey-like NAME, value never echoed or 
     const code = await main(["config", "set", key, secret], { env, ...c });
     assert.equal(code, 2, key);
     assert.match(c.err.join("\n") + c.out.join("\n"), /env-var NAME/);
-    assert.ok(!c.err.join("\n").includes(secret) && !c.out.join("\n").includes(secret), `${key}: rejected value must never be echoed`);
+    assert.ok(
+      !c.err.join("\n").includes(secret) && !c.out.join("\n").includes(secret),
+      `${key}: rejected value must never be echoed`,
+    );
   }
-  assert.equal(readFileSync(join(home, ".config", "skott", "config.toml"), "utf8"), before, "nothing written");
+  assert.equal(
+    readFileSync(join(home, ".config", "skott", "config.toml"), "utf8"),
+    before,
+    "nothing written",
+  );
 });
 
 test("config: long random-looking value rejected by SHAPE under a neutral name (AC4)", async () => {
@@ -327,7 +510,10 @@ test("config: long random-looking value rejected by SHAPE under a neutral name (
   const code = await main(["config", "set", "jeeves.model", secret], { env, ...c });
   assert.equal(code, 2);
   assert.match(c.err.join("\n") + c.out.join("\n"), /plaintext secret|random-looking/);
-  assert.ok(!c.err.join("\n").includes(secret) && !c.out.join("\n").includes(secret), "rejected value never echoed");
+  assert.ok(
+    !c.err.join("\n").includes(secret) && !c.out.join("\n").includes(secret),
+    "rejected value never echoed",
+  );
   assert.equal(existsSync(join(home, ".config", "skott", "config.toml")), false, "nothing written");
   // known prefixes rejected by shape too
   assert.ok(looksLikeSecretValue("sk-proj-abcdefghijklmnopqrstuv"));
@@ -352,18 +538,41 @@ test("exit table: mapProgrammeExit maps every programme exit into {0..4} (AC1 HI
 
 test("config: slash-bearing random secret is rejected by SHAPE — '/' anywhere is no exemption (AC4 MEDIUM)", async () => {
   const slashy = "xK9f2Qw8PzR4mNv7/TyH3sJ6dKq9Bm4Zx";
-  assert.ok(slashy.length >= 32 && shannonEntropy(slashy) >= 3.8, "fixture sanity: long + high entropy");
+  assert.ok(
+    slashy.length >= 32 && shannonEntropy(slashy) >= 3.8,
+    "fixture sanity: long + high entropy",
+  );
   assert.equal(looksLikeSecretValue(slashy), true, "slashy random secret must be flagged");
-  assert.equal(looksLikeSecretValue(`${slashy}/extra9Qw"`), true, "trailing slash segment must not exempt either");
+  assert.equal(
+    looksLikeSecretValue(`${slashy}/extra9Qw"`),
+    true,
+    "trailing slash segment must not exempt either",
+  );
   const home = mkdtempSync(join(tmpdir(), "skott-home-slashy-"));
   const c = capture();
   const code = await main(["config", "set", "jeeves.model", slashy], { env: { HOME: home }, ...c });
   assert.equal(code, 2);
-  assert.ok(!c.err.join("\n").includes(slashy) && !c.out.join("\n").includes(slashy), "rejected value never echoed");
+  assert.ok(
+    !c.err.join("\n").includes(slashy) && !c.out.join("\n").includes(slashy),
+    "rejected value never echoed",
+  );
   assert.equal(existsSync(join(home, ".config", "skott", "config.toml")), false, "nothing written");
   // Endpoint key: shape leg is exempt there (URL validated separately), same shape elsewhere is not.
-  assert.equal(looksLikeSecretValue("https://xK9f2Qw8PzR4mNv7TyH3sJ6dKq9Bm4Zx.example.com/v1", "jeeves.endpoint"), false, "endpoint URL exempt by key");
-  assert.equal(runConfigCommand({ paths: ["set", "jeeves.endpoint", "https://api.example.com/v1"], homeDir: home }).exit, 0);
+  assert.equal(
+    looksLikeSecretValue(
+      "https://xK9f2Qw8PzR4mNv7TyH3sJ6dKq9Bm4Zx.example.com/v1",
+      "jeeves.endpoint",
+    ),
+    false,
+    "endpoint URL exempt by key",
+  );
+  assert.equal(
+    runConfigCommand({
+      paths: ["set", "jeeves.endpoint", "https://api.example.com/v1"],
+      homeDir: home,
+    }).exit,
+    0,
+  );
 });
 
 test("config: shape rule passes a path, a URL and model names (no false positives) (AC4)", () => {
@@ -373,19 +582,38 @@ test("config: shape rule passes a path, a URL and model names (no false positive
   assert.equal(looksLikeSecretValue("gpt-4o-mini-2024-07-18"), false, "model name");
   assert.ok(shannonEntropy("xK9f2Qw8PzR4mNv7TyH3sJ6dKq9") >= 4.5, "entropy fixture sanity");
   const home = mkdtempSync(join(tmpdir(), "skott-home-ok-"));
-  assert.equal(runConfigCommand({ paths: ["set", "jeeves.endpoint", "https://api.openai.com/v1"], homeDir: home }).exit, 0);
-  assert.equal(runConfigCommand({ paths: ["set", "jeeves.model", "claude-sonnet-4-5-20250929"], homeDir: home }).exit, 0);
+  assert.equal(
+    runConfigCommand({
+      paths: ["set", "jeeves.endpoint", "https://api.openai.com/v1"],
+      homeDir: home,
+    }).exit,
+    0,
+  );
+  assert.equal(
+    runConfigCommand({
+      paths: ["set", "jeeves.model", "claude-sonnet-4-5-20250929"],
+      homeDir: home,
+    }).exit,
+    0,
+  );
 });
 
 test("run: unsupported [language].edition exits 2 on local source path before building (AC1 LOW)", async () => {
-  const root = project({ toml: `[language]\nedition = "9.9"\n[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n` });
+  const root = project({
+    toml: `[language]\nedition = "9.9"\n[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n`,
+  });
   const c = capture();
   let localRunCalls = 0;
   const code = await main(["run", "main.rt"], {
-    platform: "linux", kernelRelease: "7.0.0-29-generic", cwd: root,
+    platform: "linux",
+    kernelRelease: "7.0.0-29-generic",
+    cwd: root,
     env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" },
     gate: fakeGate({ sandboxAvailable: () => true }),
-    localRun: async () => { localRunCalls++; return { exitCode: 0, stdout: "", stderr: "" }; },
+    localRun: async () => {
+      localRunCalls++;
+      return { exitCode: 0, stdout: "", stderr: "" };
+    },
     ...c,
   });
   assert.equal(code, 2);
@@ -400,7 +628,10 @@ test("config: set refuses on unreadable existing config instead of overwriting i
   const result = runConfigCommand({ paths: ["set", "ssh.alias", "r38"], homeDir: home });
   assert.equal(result.exit, 3);
   assert.match(result.lines.join("\n"), /cannot read|unreadable/i);
-  assert.ok(existsSync(join(home, ".config", "skott", "config.toml")), "existing entry untouched (still a directory, no fresh overwrite)");
+  assert.ok(
+    existsSync(join(home, ".config", "skott", "config.toml")),
+    "existing entry untouched (still a directory, no fresh overwrite)",
+  );
 });
 
 test("config: host.role round-trips build|run, bogus refused, readHostRole defaults build (AC5 role-aware doctor)", () => {
@@ -408,7 +639,10 @@ test("config: host.role round-trips build|run, bogus refused, readHostRole defau
   assert.equal(readHostRole(home), "build", "missing config defaults to build (stricter)");
   assert.equal(runConfigCommand({ paths: ["set", "host.role", "run"], homeDir: home }).exit, 0);
   assert.equal(readHostRole(home), "run");
-  assert.match(readFileSync(join(home, ".config", "skott", "config.toml"), "utf8"), /\[host\]\nrole = "run"/);
+  assert.match(
+    readFileSync(join(home, ".config", "skott", "config.toml"), "utf8"),
+    /\[host\]\nrole = "run"/,
+  );
   assert.equal(runConfigCommand({ paths: ["set", "host.role", "bogus"], homeDir: home }).exit, 2);
   assert.equal(readHostRole(home), "run", "rejected set writes nothing");
   assert.equal(runConfigCommand({ paths: ["set", "host.role", "build"], homeDir: home }).exit, 0);
@@ -418,11 +652,17 @@ test("config: host.role round-trips build|run, bogus refused, readHostRole defau
 test("doctor: run floor informational on build host, gating on run host (build-host r38 regression)", async () => {
   const belowFloor = { ...HEALTHY_PROBE, kernel: "5.15.0-208-generic" };
   const buildOut: string[] = [];
-  const buildCode = await runDoctorCommand(doctorSeams({ sandboxProbe: () => belowFloor, runHostConfigured: true }) as never, (t) => buildOut.push(t));
+  const buildCode = await runDoctorCommand(
+    doctorSeams({ sandboxProbe: () => belowFloor, runHostConfigured: true }) as never,
+    (t) => buildOut.push(t),
+  );
   assert.equal(buildCode, 0, "build host below the floor: doctor all ok (E02-S07 AC2)");
   assert.match(buildOut.join("\n"), /run floor.*5\.15\.0-208-generic.*run routes to the run host/);
   const runOut: string[] = [];
-  const runCode = await runDoctorCommand(doctorSeams({ hostRole: "run", sandboxProbe: () => belowFloor }) as never, (t) => runOut.push(t));
+  const runCode = await runDoctorCommand(
+    doctorSeams({ hostRole: "run", sandboxProbe: () => belowFloor }) as never,
+    (t) => runOut.push(t),
+  );
   assert.equal(runCode, 3, "run host below the floor: fails closed");
   assert.match(runOut.join("\n"), /fail\s+run floor/);
   // Production-path probe: ./skott.toml [remote].runHost, validated, silent when absent.
@@ -438,7 +678,10 @@ test("doctor: run floor informational on build host, gating on run host (build-h
 test("config: apiKeyEnv must be an env-var NAME; unknown keys and missing config exit defined codes (AC4)", async () => {
   const home = mkdtempSync(join(tmpdir(), "skott-home-env-"));
   const env = { HOME: home };
-  const bad = runConfigCommand({ paths: ["set", "jeeves.apiKeyEnv", "xK9f2Qw8PzR4mNv7TyH3sJ6dKq9"], homeDir: home });
+  const bad = runConfigCommand({
+    paths: ["set", "jeeves.apiKeyEnv", "xK9f2Qw8PzR4mNv7TyH3sJ6dKq9"],
+    homeDir: home,
+  });
   assert.equal(bad.exit, 2);
   assert.ok(!bad.lines.join("\n").includes("xK9f2Qw8PzR4mNv7TyH3sJ6dKq9"));
   assert.equal(runConfigCommand({ paths: ["set", "bogus.key", "v"], homeDir: home }).exit, 2);

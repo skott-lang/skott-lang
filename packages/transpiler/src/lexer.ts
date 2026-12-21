@@ -4,6 +4,8 @@ export interface Token {
   t: "id" | "num" | "str" | "char" | "life" | "punct" | "eof";
   v: string;
   line: number;
+  /** 1-based UTF-16 column of the token's first character on its line. */
+  col: number;
 }
 
 export class LexError extends Error {
@@ -15,8 +17,26 @@ export class LexError extends Error {
 }
 
 const PUNCTS = [
-  "..=", "<<=", ">>=", "::", "->", "=>", "..", "==", "!=", "<=", ">=",
-  "&&", "||", "+=", "-=", "*=", "/=", "%=", "<<", ">>",
+  "..=",
+  "<<=",
+  ">>=",
+  "::",
+  "->",
+  "=>",
+  "..",
+  "==",
+  "!=",
+  "<=",
+  ">=",
+  "&&",
+  "||",
+  "+=",
+  "-=",
+  "*=",
+  "/=",
+  "%=",
+  "<<",
+  ">>",
 ];
 const SINGLES = new Set("(){}[];,.:+-*/%<>=!&|#@?~^$".split(""));
 
@@ -24,12 +44,24 @@ export function lex(src: string): Token[] {
   const toks: Token[] = [];
   let i = 0;
   let line = 1;
-  const push = (t: Token["t"], v: string, l: number) => toks.push({ t, v, line: l });
+  // Line-start offsets so each token carries a 1-based column (for spans).
+  const lineStarts: number[] = [0];
+  for (let k = 0; k < src.length; k++) if (src[k] === "\n") lineStarts.push(k + 1);
+  const colOf = (idx: number, l: number): number => idx - (lineStarts[l - 1] ?? 0) + 1;
+  const push = (t: Token["t"], v: string, l: number, idx: number) =>
+    toks.push({ t, v, line: l, col: colOf(idx, l) });
 
   while (i < src.length) {
     const c = src[i]!;
-    if (c === "\n") { line++; i++; continue; }
-    if (c === " " || c === "\t" || c === "\r") { i++; continue; }
+    if (c === "\n") {
+      line++;
+      i++;
+      continue;
+    }
+    if (c === " " || c === "\t" || c === "\r") {
+      i++;
+      continue;
+    }
     if (c === "/" && src[i + 1] === "/") {
       while (i < src.length && src[i] !== "\n") i++;
       continue;
@@ -40,8 +72,16 @@ export function lex(src: string): Token[] {
       let depth = 1;
       while (i < src.length && depth > 0) {
         if (src[i] === "\n") line++;
-        if (src[i] === "/" && src[i + 1] === "*") { depth++; i += 2; continue; }
-        if (src[i] === "*" && src[i + 1] === "/") { depth--; i += 2; continue; }
+        if (src[i] === "/" && src[i + 1] === "*") {
+          depth++;
+          i += 2;
+          continue;
+        }
+        if (src[i] === "*" && src[i + 1] === "/") {
+          depth--;
+          i += 2;
+          continue;
+        }
         i++;
       }
       if (depth > 0) throw new LexError("unterminated block comment", start);
@@ -61,13 +101,18 @@ export function lex(src: string): Token[] {
           j += 2;
           continue;
         }
-        if (ch === '"') { v += ch; j++; closed = true; break; }
+        if (ch === '"') {
+          v += ch;
+          j++;
+          closed = true;
+          break;
+        }
         if (ch === "\n") line++;
         v += ch;
         j++;
       }
       if (!closed) throw new LexError("unterminated string", startLine);
-      push("str", v, startLine);
+      push("str", v, startLine, i);
       i = j;
       continue;
     }
@@ -93,15 +138,19 @@ export function lex(src: string): Token[] {
         j++;
       }
       if (isChar) {
-        push("char", src.slice(i, j + 1), startLine);
+        push("char", src.slice(i, j + 1), startLine, i);
         i = j + 1;
         continue;
       }
       let j2 = i + 1;
-      if (src[j2] === "_") { push("life", "'_", startLine); i = j2 + 1; continue; }
+      if (src[j2] === "_") {
+        push("life", "'_", startLine, i);
+        i = j2 + 1;
+        continue;
+      }
       while (j2 < src.length && /[A-Za-z0-9_]/.test(src[j2] ?? "")) j2++;
       if (j2 === i + 1) throw new LexError("lone apostrophe", startLine);
-      push("life", src.slice(i, j2), startLine);
+      push("life", src.slice(i, j2), startLine, i);
       i = j2;
       continue;
     }
@@ -123,26 +172,37 @@ export function lex(src: string): Token[] {
       }
       // Integer suffixes (usize, u32, i64, f64...) stay part of the token.
       while (j < src.length && /[A-Za-z0-9_]/.test(src[j] ?? "")) j++;
-      push("num", src.slice(i, j), startLine);
+      push("num", src.slice(i, j), startLine, i);
       i = j;
       continue;
     }
     if (/[A-Za-z_]/.test(c)) {
       let j = i;
       while (j < src.length && /[A-Za-z0-9_]/.test(src[j] ?? "")) j++;
-      push("id", src.slice(i, j), startLine);
+      push("id", src.slice(i, j), startLine, i);
       i = j;
       continue;
     }
     let matched = "";
     for (const p of PUNCTS) {
-      if (src.startsWith(p, i)) { matched = p; break; }
+      if (src.startsWith(p, i)) {
+        matched = p;
+        break;
+      }
     }
-    if (matched) { push("punct", matched, startLine); i += matched.length; continue; }
-    if (SINGLES.has(c)) { push("punct", c, startLine); i++; continue; }
+    if (matched) {
+      push("punct", matched, startLine, i);
+      i += matched.length;
+      continue;
+    }
+    if (SINGLES.has(c)) {
+      push("punct", c, startLine, i);
+      i++;
+      continue;
+    }
     throw new LexError(`unexpected character ${JSON.stringify(c)}`, startLine);
   }
-  toks.push({ t: "eof", v: "", line });
+  toks.push({ t: "eof", v: "", line, col: colOf(src.length, line) });
   return toks;
 }
 
@@ -172,7 +232,10 @@ export function tokensEqual(a: string, b: string): { equal: boolean; detail: str
     const x = ta[k];
     const y = tb[k];
     if (!x || !y) {
-      return { equal: false, detail: `token count differs at ${k}: emitted=${x ? x.v : "<end>"} expected=${y ? y.v : "<end>"}` };
+      return {
+        equal: false,
+        detail: `token count differs at ${k}: emitted=${x ? x.v : "<end>"} expected=${y ? y.v : "<end>"}`,
+      };
     }
     if (x.t !== y.t || x.v !== y.v) {
       return {

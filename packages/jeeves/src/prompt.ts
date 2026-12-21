@@ -87,7 +87,9 @@ export function fenceUntrustedData(chunk: UntrustedDataChunk, nonce: string): st
     throw new TypeError("fenceUntrustedData: chunk must be an object {kind, text}");
   }
   if (typeof chunk.kind !== "string" || !KIND_RE.test(chunk.kind)) {
-    throw new TypeError("fenceUntrustedData: kind must be a lowercase slug (diagnostic|source|tool-output|…)");
+    throw new TypeError(
+      "fenceUntrustedData: kind must be a lowercase slug (diagnostic|source|tool-output|…)",
+    );
   }
   if (typeof chunk.text !== "string") {
     throw new TypeError("fenceUntrustedData: text must be a string");
@@ -113,7 +115,9 @@ export interface AssembleDecideMessagesInput {
  */
 export function assembleDecideMessages(input: AssembleDecideMessagesInput): LlmMessage[] {
   if (input === null || typeof input !== "object") {
-    throw new TypeError("assembleDecideMessages: input must be an object {ask, untrusted?, nonce?}");
+    throw new TypeError(
+      "assembleDecideMessages: input must be an object {ask, untrusted?, nonce?}",
+    );
   }
   if (typeof input.ask !== "string" || input.ask.trim().length === 0) {
     throw new TypeError("assembleDecideMessages: ask must be a non-empty string");

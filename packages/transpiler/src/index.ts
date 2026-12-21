@@ -65,7 +65,9 @@ export function transpile(src: string, opts: TranspileOptions): TranspileResult 
     throw new Error("[transpile] opts.file must be a non-empty path");
   }
   if (opts.edition.trim() === "") {
-    throw new Error(`[transpile ${opts.file}] opts.edition must be a non-empty string (supported: ${SUPPORTED_EDITION})`);
+    throw new Error(
+      `[transpile ${opts.file}] opts.edition must be a non-empty string (supported: ${SUPPORTED_EDITION})`,
+    );
   }
   const ast = parseSource(src);
   const { code, lineMap } = emit(ast);

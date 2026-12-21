@@ -31,7 +31,13 @@ export type ExitCode = (typeof EXIT_CODES)[keyof typeof EXIT_CODES];
  */
 export function mapProgrammeExit(code: number | null | undefined): ExitCode {
   if (code === null || code === undefined) return EXIT_CODES.envMissing;
-  if (code === EXIT_CODES.ok || code === EXIT_CODES.usage || code === EXIT_CODES.envMissing || code === EXIT_CODES.policyRefused) return code;
+  if (
+    code === EXIT_CODES.ok ||
+    code === EXIT_CODES.usage ||
+    code === EXIT_CODES.envMissing ||
+    code === EXIT_CODES.policyRefused
+  )
+    return code;
   return EXIT_CODES.proofFailed;
 }
 

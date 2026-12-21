@@ -59,7 +59,9 @@ export function ensureOriginals(): string {
     if (!existsSync(f)) {
       missing.push(rel);
     } else if (sha256File(f) !== want) {
-      throw new Error(`[originals] sha256 mismatch for cached ${rel}; refusing to use it — delete ${dir} to heal`);
+      throw new Error(
+        `[originals] sha256 mismatch for cached ${rel}; refusing to use it — delete ${dir} to heal`,
+      );
     }
   }
   if (missing.length > 0) {
@@ -90,6 +92,7 @@ export function readOriginal(program: string): string {
   const f = join(dir, rel);
   if (!existsSync(f)) throw new Error(`[originals] ${rel} missing from cache ${dir} after fetch`);
   const got = sha256File(f);
-  if (got !== want) throw new Error(`[originals] sha256 mismatch for ${rel} (cached ${got} != lock ${want})`);
+  if (got !== want)
+    throw new Error(`[originals] sha256 mismatch for ${rel} (cached ${got} != lock ${want})`);
   return readFileSync(f, "utf8");
 }

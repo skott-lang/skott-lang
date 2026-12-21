@@ -71,7 +71,15 @@ export interface ParsedArgs {
   deleteOnly: boolean;
 }
 
-const VALUE_FLAGS = new Set(["--mode", "--remote", "--run-host", "--since", "--session", "--session-dir", "--job"]);
+const VALUE_FLAGS = new Set([
+  "--mode",
+  "--remote",
+  "--run-host",
+  "--since",
+  "--session",
+  "--session-dir",
+  "--job",
+]);
 
 export function parseArgv(argv: readonly string[]): ParsedArgs {
   const out: ParsedArgs = {
@@ -120,7 +128,10 @@ export function parseArgv(argv: readonly string[]): ParsedArgs {
       else if (arg === "--remote") out.remote = value;
       else if (arg === "--run-host") out.runHost = value;
       else if (arg === "--since") {
-        if (!/^\d+$/.test(value)) throw new UsageError(`--since must be a non-negative integer seq, got ${JSON.stringify(value)}`);
+        if (!/^\d+$/.test(value))
+          throw new UsageError(
+            `--since must be a non-negative integer seq, got ${JSON.stringify(value)}`,
+          );
         out.since = Number(value);
       } else if (arg === "--session") out.session = value;
       else if (arg === "--session-dir") out.sessionDir = value;
@@ -170,7 +181,7 @@ export const USAGE = [
   "flags: --yes --json --quiet --local --dry-run --mode <unproved|proved> --remote <user@host|alias> --run-host <user@host|alias>",
   "       run: skott run <source.rt|.rs|artefact> [args...] (kernel < 6.18 routes to [remote].runHost)",
   "       config: skott config get [key] | skott config set <key> <value>  (~/.config/skott/config.toml)",
-  "       ask: skott \"<ask>\"  (Jeeves local model; no model configured -> plain-command suggestions, exit 3)",
+  '       ask: skott "<ask>"  (Jeeves local model; no model configured -> plain-command suggestions, exit 3)',
   "       exit codes: 0 ok, 1 proof failed, 2 usage (incl. edition/pin mismatch), 3 environment missing, 4 policy refused",
   "       remote-tail: --since <seq> --session <id> --job <id> --session-dir <path>; doctor: --clean",
   "       --unsafe-no-sandbox  (INTERIM-UNSAFE: check/build only, human TTY confirmation)",

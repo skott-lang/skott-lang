@@ -44,10 +44,14 @@ export type JeevesSettingsRead =
  * The API key is resolved from the env var NAMED by
  * `jeeves.apiKeyEnv`, never stored or logged.
  */
-export function readJeevesSettings(homeDir: string, env: Record<string, string | undefined>): JeevesSettingsRead {
+export function readJeevesSettings(
+  homeDir: string,
+  env: Record<string, string | undefined>,
+): JeevesSettingsRead {
   const read = readUserConfigDetailed(homeDir);
   if (read.status === "unreadable") return { status: "unreadable" };
-  if (read.status === "missing") return { status: "missing", missing: ["jeeves.endpoint", "jeeves.model"] };
+  if (read.status === "missing")
+    return { status: "missing", missing: ["jeeves.endpoint", "jeeves.model"] };
   const values = read.values;
   const missing: string[] = [];
   const endpoint = values.get("jeeves.endpoint");
@@ -58,19 +62,22 @@ export function readJeevesSettings(homeDir: string, env: Record<string, string |
   const rawTemperature = values.get("jeeves.temperature");
   if (rawTemperature !== undefined) {
     const parsed = Number(rawTemperature);
-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2) missing.push("jeeves.temperature (must be a number in [0, 2])");
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2)
+      missing.push("jeeves.temperature (must be a number in [0, 2])");
     else temperature = parsed;
   }
   let maxSteps: number | undefined;
   const rawMaxSteps = values.get("jeeves.maxSteps");
   if (rawMaxSteps !== undefined) {
-    if (!/^\d+$/.test(rawMaxSteps) || Number(rawMaxSteps) < 1) missing.push("jeeves.maxSteps (must be a positive integer)");
+    if (!/^\d+$/.test(rawMaxSteps) || Number(rawMaxSteps) < 1)
+      missing.push("jeeves.maxSteps (must be a positive integer)");
     else maxSteps = Number(rawMaxSteps);
   }
   let tokenCeiling: number | undefined;
   const rawTokenCeiling = values.get("jeeves.tokenCeiling");
   if (rawTokenCeiling !== undefined) {
-    if (!/^\d+$/.test(rawTokenCeiling) || Number(rawTokenCeiling) < 1) missing.push("jeeves.tokenCeiling (must be a positive integer)");
+    if (!/^\d+$/.test(rawTokenCeiling) || Number(rawTokenCeiling) < 1)
+      missing.push("jeeves.tokenCeiling (must be a positive integer)");
     else tokenCeiling = Number(rawTokenCeiling);
   }
   if (missing.length > 0) return { status: "missing", missing };
@@ -105,8 +112,7 @@ export interface EscalationSettings {
 }
 
 export type EscalationSettingsRead =
-  | { status: "ok"; settings: EscalationSettings; invalid: string[] }
-  | { status: "unreadable" };
+  { status: "ok"; settings: EscalationSettings; invalid: string[] } | { status: "unreadable" };
 
 export function readEscalationSettings(homeDir: string): EscalationSettingsRead {
   const read = readUserConfigDetailed(homeDir);
@@ -118,7 +124,8 @@ export function readEscalationSettings(homeDir: string): EscalationSettingsRead 
   const rawTemperature = values.get("escalation.temperature");
   if (rawTemperature !== undefined) {
     const parsed = Number(rawTemperature);
-    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2) invalid.push("escalation.temperature (must be a number in [0, 2])");
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2)
+      invalid.push("escalation.temperature (must be a number in [0, 2])");
     else temperature = parsed;
   }
   const settings: EscalationSettings = {};
@@ -185,11 +192,13 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
   }
   const read = readJeevesSettings(seams.homeDir, seams.env);
   if (read.status === "unreadable") {
-    for (const line of noModelLines("cannot read ~/.config/skott/config.toml (unreadable)")) seams.writeErr(line);
+    for (const line of noModelLines("cannot read ~/.config/skott/config.toml (unreadable)"))
+      seams.writeErr(line);
     return EXIT_CODES.envMissing;
   }
   if (read.status === "missing") {
-    for (const line of noModelLines(`no model configured (missing ${read.missing.join(", ")})`)) seams.writeErr(line);
+    for (const line of noModelLines(`no model configured (missing ${read.missing.join(", ")})`))
+      seams.writeErr(line);
     return EXIT_CODES.envMissing;
   }
   const decideFn = seams.decideFn ?? decide;
@@ -199,7 +208,11 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
       seams.nextDecision ??
       (async (step) => {
         if (step > 0) return null;
-        return decideFn(text, settings, seams.lemmaIndex !== undefined ? { lemmaIndex: seams.lemmaIndex } : {});
+        return decideFn(
+          text,
+          settings,
+          seams.lemmaIndex !== undefined ? { lemmaIndex: seams.lemmaIndex } : {},
+        );
       });
     const projectRoot = seams.projectRoot ?? process.cwd();
     const escRead = readEscalationSettings(seams.homeDir);
@@ -229,16 +242,27 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
       mapper: argvToPolicyRequest,
       ...(seams.yes === true ? { yes: true } : {}),
       ...(seams.dryRun === true ? { dryRun: true } : {}),
-      ...(seams.maxSteps !== undefined ? { maxSteps: seams.maxSteps } : settings.maxSteps !== undefined ? { maxSteps: settings.maxSteps } : {}),
-      ...(seams.tokenCeiling !== undefined ? { tokenCeiling: seams.tokenCeiling } : settings.tokenCeiling !== undefined ? { tokenCeiling: settings.tokenCeiling } : {}),
+      ...(seams.maxSteps !== undefined
+        ? { maxSteps: seams.maxSteps }
+        : settings.maxSteps !== undefined
+          ? { maxSteps: settings.maxSteps }
+          : {}),
+      ...(seams.tokenCeiling !== undefined
+        ? { tokenCeiling: seams.tokenCeiling }
+        : settings.tokenCeiling !== undefined
+          ? { tokenCeiling: settings.tokenCeiling }
+          : {}),
       ...(seams.execute !== undefined ? { execute: seams.execute } : {}),
       ...(seams.confirm !== undefined ? { confirm: seams.confirm } : {}),
       ...(seams.lemmaIndex !== undefined ? { lemmaIndex: seams.lemmaIndex } : {}),
       ...(seams.gate !== undefined ? { gate: seams.gate } : {}),
       ...(escalationProvider !== undefined ? { escalationProvider } : {}),
-      ...(escSettings.provider !== undefined ? { escalationProviderName: escSettings.provider } : {}),
+      ...(escSettings.provider !== undefined
+        ? { escalationProviderName: escSettings.provider }
+        : {}),
       ...(escSettings.model !== undefined ? { escalationModelSnapshotId: escSettings.model } : {}),
-      projectEscalationAllow: seams.projectEscalationAllow ?? readProjectEscalationAllow(projectRoot),
+      projectEscalationAllow:
+        seams.projectEscalationAllow ?? readProjectEscalationAllow(projectRoot),
       escalationPayload: seams.escalationPayload ?? text,
       writeOut: seams.writeOut,
       writeErr: seams.writeErr,
@@ -250,7 +274,8 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
       return EXIT_CODES.envMissing;
     }
     console.error("[cli.ask] jeeves decide failed", error);
-    for (const line of noModelLines("jeeves endpoint failed unexpectedly; see stderr log")) seams.writeErr(line);
+    for (const line of noModelLines("jeeves endpoint failed unexpectedly; see stderr log"))
+      seams.writeErr(line);
     return EXIT_CODES.envMissing;
   }
 }

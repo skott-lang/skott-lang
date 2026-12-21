@@ -37,10 +37,16 @@ test("argv parser: --unsafe-no-sandbox is argv-only — env and --yes never impl
 });
 
 test("argv parser: unsafe scope covers only check/build (AC5a)", () => {
-  assert.equal(unsafeScopeError(parseArgv(["run", "--unsafe-no-sandbox"])), "--unsafe-no-sandbox covers only check and build, never run (INTERIM-UNSAFE scope)");
+  assert.equal(
+    unsafeScopeError(parseArgv(["run", "--unsafe-no-sandbox"])),
+    "--unsafe-no-sandbox covers only check and build, never run (INTERIM-UNSAFE scope)",
+  );
   assert.equal(unsafeScopeError(parseArgv(["check", "--unsafe-no-sandbox"])), null);
   assert.equal(unsafeScopeError(parseArgv(["build", "--unsafe-no-sandbox"])), null);
-  assert.equal(unsafeScopeError(parseArgv(["translate", "--unsafe-no-sandbox"]))?.includes("translate"), true);
+  assert.equal(
+    unsafeScopeError(parseArgv(["translate", "--unsafe-no-sandbox"]))?.includes("translate"),
+    true,
+  );
 });
 
 test("argv parser: unknown flag and missing flag values are usage errors (exit 2); a non-command word is a Jeeves ask (E04-S01)", () => {
@@ -89,7 +95,10 @@ test("core service: actor is required — an mcp check with the flag is refused 
       return true;
     },
   );
-  const lines = readFileSync(join(root, ".skott", "audit.log"), "utf8").trim().split("\n").filter(Boolean);
+  const lines = readFileSync(join(root, ".skott", "audit.log"), "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean);
   assert.equal(lines.length, 1);
   assert.equal(AuditRecordSchema.parse(JSON.parse(lines[0] ?? "{}")).decision, "refuse");
 });
@@ -112,13 +121,34 @@ test("doctor render: ok/fail lines carry hints and the exit-3 summary (AC2)", ()
 
 test("doctor render: unsandboxed mode line yes/no (E03-S03 AC5)", () => {
   const base = { ok: true, exitCode: 0 as const, hostRole: "build" as const, checks: [] };
-  assert.match(renderDoctor({ ...base, unsandboxedAvailable: true }), /unsandboxed mode available: yes/);
-  assert.match(renderDoctor({ ...base, unsandboxedAvailable: false }), /unsandboxed mode available: no/);
+  assert.match(
+    renderDoctor({ ...base, unsandboxedAvailable: true }),
+    /unsandboxed mode available: yes/,
+  );
+  assert.match(
+    renderDoctor({ ...base, unsandboxedAvailable: false }),
+    /unsandboxed mode available: no/,
+  );
 });
 
 test("remote limits: nice -n 15 taskset -c 0-23 default, configurable, validated (AC6)", () => {
-  assert.deepEqual(wrapRemoteLimits(["skott", "remote-run", "job1"]), ["nice", "-n", "15", "taskset", "-c", "0-23", "skott", "remote-run", "job1"]);
-  assert.deepEqual(wrapRemoteLimits(["x"], { cpuset: "4-7", nice: null }), ["taskset", "-c", "4-7", "x"]);
+  assert.deepEqual(wrapRemoteLimits(["skott", "remote-run", "job1"]), [
+    "nice",
+    "-n",
+    "15",
+    "taskset",
+    "-c",
+    "0-23",
+    "skott",
+    "remote-run",
+    "job1",
+  ]);
+  assert.deepEqual(wrapRemoteLimits(["x"], { cpuset: "4-7", nice: null }), [
+    "taskset",
+    "-c",
+    "4-7",
+    "x",
+  ]);
   assert.deepEqual(wrapRemoteLimits(["x"], { cpuset: null }), ["nice", "-n", "15", "x"]);
   assert.throws(() => wrapRemoteLimits(["x"], { cpuset: "0-23;id" }));
   assert.throws(() => wrapRemoteLimits(["x"], { nice: 99 }));
@@ -126,7 +156,10 @@ test("remote limits: nice -n 15 taskset -c 0-23 default, configurable, validated
 
 test("[remote].cpuset parsed from skott.toml, invalid refused (AC6)", () => {
   const root = mkdtempSync(join(tmpdir(), "skott-cpuset-"));
-  writeFileSync(join(root, "skott.toml"), '[compiler]\nrev = "x"\n[remote]\nhost = "r38"\ncpuset = "0-23"\n');
+  writeFileSync(
+    join(root, "skott.toml"),
+    '[compiler]\nrev = "x"\n[remote]\nhost = "r38"\ncpuset = "0-23"\n',
+  );
   assert.equal(readRemoteCpuset(root), "0-23");
   writeFileSync(join(root, "skott.toml"), '[remote]\ncpuset = "bogus;rm"\n');
   assert.throws(() => readRemoteCpuset(root));
@@ -172,7 +205,22 @@ test("cli main: doctor exits 3 on a failing host seam set and 0 when all ok (AC2
   const code = await main(["doctor"], { writeOut: (t) => lines.push(t) });
   assert.ok(code === 0 || code === 3, `doctor exit ${code}`);
   const text = lines.join("\n");
-  for (const label of ["RAM", "AVX2", "free disk", "bash/coreutils", "bazelisk", "rustup", "systemd-run", "prlimit", "sandbox userns", "sandbox AppArmor", "sandbox bwrap", "sandbox kernel", "sandbox Bazel-in-bwrap", "unsandboxed mode available:"]) {
+  for (const label of [
+    "RAM",
+    "AVX2",
+    "free disk",
+    "bash/coreutils",
+    "bazelisk",
+    "rustup",
+    "systemd-run",
+    "prlimit",
+    "sandbox userns",
+    "sandbox AppArmor",
+    "sandbox bwrap",
+    "sandbox kernel",
+    "sandbox Bazel-in-bwrap",
+    "unsandboxed mode available:",
+  ]) {
     assert.ok(text.includes(label), `missing ${label} in:\n${text}`);
   }
 });
@@ -180,7 +228,10 @@ test("cli main: doctor exits 3 on a failing host seam set and 0 when all ok (AC2
 test("cli main: check/build --dry-run prints the sandbox argv, spawns nothing (AC2)", async () => {
   resetUnsafeConfirmationForTests();
   const root = mkdtempSync(join(tmpdir(), "skott-cli-dryrun-"));
-  writeFileSync(join(root, "skott.toml"), `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n[remote]\ncpuset = "0-23"\n`);
+  writeFileSync(
+    join(root, "skott.toml"),
+    `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n[remote]\ncpuset = "0-23"\n`,
+  );
   writeFileSync(join(root, "main.rt"), "x");
   const outs: string[] = [];
   const code = await main(["check", "--dry-run", "main.rt"], {
@@ -193,17 +244,34 @@ test("cli main: check/build --dry-run prints the sandbox argv, spawns nothing (A
   });
   assert.equal(code, 0);
   const argv = JSON.parse(outs.join("")) as string[];
-  for (const flag of ["--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session", "--clearenv", "--cap-drop"]) {
+  for (const flag of [
+    "--unshare-net",
+    "--unshare-pid",
+    "--unshare-ipc",
+    "--die-with-parent",
+    "--new-session",
+    "--clearenv",
+    "--cap-drop",
+  ]) {
     assert.ok(argv.includes(flag), `dry-run argv missing ${flag}: ${argv.join(" ")}`);
   }
-  assert.ok(argv.some((a, i) => a === "-c" && argv[i + 1] === "0-23"), "cpuset from [remote] in argv");
-  assert.ok(argv.some((a, i) => a === "-n" && argv[i + 1] === "15"), "nice 15 in argv");
+  assert.ok(
+    argv.some((a, i) => a === "-c" && argv[i + 1] === "0-23"),
+    "cpuset from [remote] in argv",
+  );
+  assert.ok(
+    argv.some((a, i) => a === "-n" && argv[i + 1] === "15"),
+    "nice 15 in argv",
+  );
 });
 
 test("cli main: SKOTT_COMPILER_TREE without MODULE.bazel exits 3 with one plain line naming the path, spawns nothing", async () => {
   resetUnsafeConfirmationForTests();
   const root = mkdtempSync(join(tmpdir(), "skott-cli-badtree-"));
-  writeFileSync(join(root, "skott.toml"), `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n`);
+  writeFileSync(
+    join(root, "skott.toml"),
+    `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n`,
+  );
   writeFileSync(join(root, "main.rt"), "x");
   const badTree = mkdtempSync(join(tmpdir(), "skott-not-a-workspace-")); // no MODULE.bazel (the tree/ parent shape)
   const errs: string[] = [];
@@ -225,7 +293,10 @@ test("cli main: SKOTT_COMPILER_TREE without MODULE.bazel exits 3 with one plain 
 
 test("cli main: setup --dry-run prints network-on argv limited to the cache dir (AC1)", async () => {
   const root = mkdtempSync(join(tmpdir(), "skott-cli-setup-dry-"));
-  writeFileSync(join(root, "skott.toml"), `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"1".repeat(64)}"\n`);
+  writeFileSync(
+    join(root, "skott.toml"),
+    `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"1".repeat(64)}"\n`,
+  );
   const outs: string[] = [];
   const code = await main(["setup", "--dry-run"], {
     cwd: root,
@@ -237,7 +308,10 @@ test("cli main: setup --dry-run prints network-on argv limited to the cache dir 
   assert.equal(code, 0);
   const argv = JSON.parse(outs.join("")) as string[];
   assert.ok(!argv.includes("--unshare-net"), "setup keeps network namespace");
-  assert.ok(argv.some((a, i) => a === "--bind" && argv[i + 1]?.includes(".cache/skott/compilers/")), "writes only cache dir");
+  assert.ok(
+    argv.some((a, i) => a === "--bind" && argv[i + 1]?.includes(".cache/skott/compilers/")),
+    "writes only cache dir",
+  );
 });
 
 function fakeGate(over: Partial<GateSeams> = {}): GateSeams {
@@ -258,7 +332,11 @@ function fakeGate(over: Partial<GateSeams> = {}): GateSeams {
 
 function auditDecisions(root: string): string[] {
   if (!existsSync(join(root, ".skott", "audit.log"))) return [];
-  return readFileSync(join(root, ".skott", "audit.log"), "utf8").trim().split("\n").filter(Boolean).map((l) => AuditRecordSchema.parse(JSON.parse(l)).decision);
+  return readFileSync(join(root, ".skott", "audit.log"), "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean)
+    .map((l) => AuditRecordSchema.parse(JSON.parse(l)).decision);
 }
 
 test("cli main: check --unsafe-no-sandbox --remote is refused exit 4 audited, never a local unsandboxed run (round-2 regression)", async () => {
@@ -269,7 +347,12 @@ test("cli main: check --unsafe-no-sandbox --remote is refused exit 4 audited, ne
   const code = await main(["check", "--unsafe-no-sandbox", "--remote", "r38", "main.rt"], {
     cwd: root,
     env: { SKOTT_COMPILER_TREE: root },
-    gate: fakeGate({ promptYes: () => { prompts++; return "yes\n"; } }),
+    gate: fakeGate({
+      promptYes: () => {
+        prompts++;
+        return "yes\n";
+      },
+    }),
     writeOut: () => {},
     writeErr: (t) => errs.push(t),
   });
@@ -281,7 +364,10 @@ test("cli main: check --unsafe-no-sandbox --remote is refused exit 4 audited, ne
 
 test("cli main: check with a source outside the project root exits 2 (round-2 regression)", async () => {
   const root = mkdtempSync(join(tmpdir(), "skott-cli-outside-"));
-  writeFileSync(join(root, "skott.toml"), `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n`);
+  writeFileSync(
+    join(root, "skott.toml"),
+    `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n`,
+  );
   const errs: string[] = [];
   const code = await main(["check", "../outside.rt"], {
     platform: "linux", // local-path regression: macOS exits 3 remotely before source checks (AC5)
@@ -298,18 +384,33 @@ test("cli main: check with a source outside the project root exits 2 (round-2 re
 test("cli main: setup refusals are audited with AC5 exit codes (round-2 regression)", async () => {
   resetUnsafeConfirmationForTests();
   const root1 = mkdtempSync(join(tmpdir(), "skott-cli-setup1-"));
-  const code1 = await main(["setup", "--unsafe-no-sandbox"], { cwd: root1, gate: fakeGate(), writeOut: () => {}, writeErr: () => {} });
+  const code1 = await main(["setup", "--unsafe-no-sandbox"], {
+    cwd: root1,
+    gate: fakeGate(),
+    writeOut: () => {},
+    writeErr: () => {},
+  });
   assert.equal(code1, 4);
   assert.deepEqual(auditDecisions(root1), ["refuse"]);
   const root2 = mkdtempSync(join(tmpdir(), "skott-cli-setup2-"));
-  const code2 = await main(["setup"], { cwd: root2, gate: fakeGate(), writeOut: () => {}, writeErr: () => {} });
+  const code2 = await main(["setup"], {
+    cwd: root2,
+    gate: fakeGate(),
+    writeOut: () => {},
+    writeErr: () => {},
+  });
   assert.equal(code2, 3);
   assert.deepEqual(auditDecisions(root2), ["refuse"]);
 });
 
 test("cli main: run --unsafe-no-sandbox (default dispatch) is exit 4 audited (round-2 regression)", async () => {
   const root = mkdtempSync(join(tmpdir(), "skott-cli-run-"));
-  const code = await main(["run", "--unsafe-no-sandbox"], { cwd: root, gate: fakeGate(), writeOut: () => {}, writeErr: () => {} });
+  const code = await main(["run", "--unsafe-no-sandbox"], {
+    cwd: root,
+    gate: fakeGate(),
+    writeOut: () => {},
+    writeErr: () => {},
+  });
   assert.equal(code, 4);
   assert.deepEqual(auditDecisions(root), ["refuse"]);
 });
@@ -318,11 +419,23 @@ test("coreSetup: non-cli actor and unconfirmed TTY are refused by core itself, a
   const root = mkdtempSync(join(tmpdir(), "skott-coresetup-"));
   await assert.rejects(
     coreSetup({ pin: {}, opts: {}, actor: "mcp", projectRoot: root, seams: fakeGate() }),
-    (error: unknown) => { assert.equal((error as { exitCode?: number }).exitCode, 4); return true; },
+    (error: unknown) => {
+      assert.equal((error as { exitCode?: number }).exitCode, 4);
+      return true;
+    },
   );
   await assert.rejects(
-    coreSetup({ pin: {}, opts: {}, actor: "cli", projectRoot: root, seams: fakeGate({ stdinIsTTY: false }) }),
-    (error: unknown) => { assert.equal((error as { exitCode?: number }).exitCode, 3); return true; },
+    coreSetup({
+      pin: {},
+      opts: {},
+      actor: "cli",
+      projectRoot: root,
+      seams: fakeGate({ stdinIsTTY: false }),
+    }),
+    (error: unknown) => {
+      assert.equal((error as { exitCode?: number }).exitCode, 3);
+      return true;
+    },
   );
   assert.deepEqual(auditDecisions(root), ["refuse", "refuse"]);
 });

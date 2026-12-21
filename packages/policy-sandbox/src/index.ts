@@ -14,7 +14,12 @@ import {
   statSync,
   writeSync,
 } from "node:fs";
-import { cpus as osCpus, homedir as osHomedir, hostname as osHostname, release as osRelease } from "node:os";
+import {
+  cpus as osCpus,
+  homedir as osHomedir,
+  hostname as osHostname,
+  release as osRelease,
+} from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import {
   AUDIT_RECORD_PROVISIONAL,
@@ -206,7 +211,9 @@ export function classifyTier(command: string): AuditTier {
 }
 
 export function argvHashFor(command: string, argv: readonly string[]): string {
-  return createHash("sha256").update(JSON.stringify([command, ...argv]), "utf8").digest("hex");
+  return createHash("sha256")
+    .update(JSON.stringify([command, ...argv]), "utf8")
+    .digest("hex");
 }
 
 function buildRecord(
@@ -295,7 +302,12 @@ export function authorize(spec: RunSpec, seams: GateSeams): AuditRecord {
     throw new SandboxRefusal(2, "runSandboxed: command and a non-empty string argv are required");
   }
   if (spec.network === true && spec.command !== "setup") {
-    refuse(spec, seams, 4, "network inside the runner is the approved setup phase only; never for " + spec.command);
+    refuse(
+      spec,
+      seams,
+      4,
+      "network inside the runner is the approved setup phase only; never for " + spec.command,
+    );
   }
   const unsafe = spec.unsafeNoSandbox === true;
   if (unsafe && !UNSAFE_COMMANDS.has(spec.command)) {
@@ -319,12 +331,22 @@ export function authorize(spec: RunSpec, seams: GateSeams): AuditRecord {
   // the sandbox probe on this host), under every INTERIM-UNSAFE rule.
   if (seams.sandboxAvailable(spec.hostRole ?? "build")) {
     if (seams.getEuid() === 0) {
-      refuse(spec, seams, 4, "refusing to run the compiler as root (euid 0); use an unprivileged account");
+      refuse(
+        spec,
+        seams,
+        4,
+        "refusing to run the compiler as root (euid 0); use an unprivileged account",
+      );
     }
     let userConfirmed = false;
     if (spec.command === "setup") {
       if (spec.actor !== "cli") {
-        refuse(spec, seams, 4, `compiler setup is honoured only for actor "cli", not "${spec.actor}"`);
+        refuse(
+          spec,
+          seams,
+          4,
+          `compiler setup is honoured only for actor "cli", not "${spec.actor}"`,
+        );
       }
       userConfirmed =
         spec.yes === true || (seams.stdinIsTTY && seams.stdoutIsTTY && seams.openDevTty());
@@ -342,7 +364,10 @@ export function authorize(spec: RunSpec, seams: GateSeams): AuditRecord {
       appendAuditRecord(spec.projectRoot, record);
     } catch (error) {
       console.error("[policy-sandbox.audit allow] append failed; nothing spawns", error);
-      throw new SandboxRefusal(3, "audit append failed (.skott/audit.log); refusing to spawn the compiler");
+      throw new SandboxRefusal(
+        3,
+        "audit append failed (.skott/audit.log); refusing to spawn the compiler",
+      );
     }
     return mintAuthorization(record, spec);
   }
@@ -366,7 +391,12 @@ export function authorize(spec: RunSpec, seams: GateSeams): AuditRecord {
     );
   }
   if (seams.getEuid() === 0) {
-    refuse(spec, seams, 4, "refusing to run the compiler as root (euid 0); use an unprivileged account");
+    refuse(
+      spec,
+      seams,
+      4,
+      "refusing to run the compiler as root (euid 0); use an unprivileged account",
+    );
   }
   if (!(seams.stdinIsTTY && seams.stdoutIsTTY && seams.openDevTty())) {
     refuse(
@@ -389,7 +419,10 @@ export function authorize(spec: RunSpec, seams: GateSeams): AuditRecord {
     appendAuditRecord(spec.projectRoot, record);
   } catch (error) {
     console.error("[policy-sandbox.audit allow-unsafe] append failed; nothing spawns", error);
-    throw new SandboxRefusal(3, "audit append failed (.skott/audit.log); refusing to spawn the compiler");
+    throw new SandboxRefusal(
+      3,
+      "audit append failed (.skott/audit.log); refusing to spawn the compiler",
+    );
   }
   return mintAuthorization(record, spec);
 }
@@ -450,8 +483,10 @@ function mintAuthorization(record: AuditRecord, spec: RunSpec): AuditRecord {
 /** Consume a minted token for this exact spec; forged/absent/reused/mismatched tokens never validate. */
 function consumeAuthorization(candidate: unknown, spec: RunSpec): boolean {
   if (typeof candidate !== "object" || candidate === null) return false;
-  const payload = (candidate as Record<symbol, unknown>)[AUTHORIZATION_TOKEN] as AuthorizationTokenPayload | undefined;
-  if (payload === undefined || payload.used === true || payload.specKey !== specKeyFor(spec)) return false;
+  const payload = (candidate as Record<symbol, unknown>)[AUTHORIZATION_TOKEN] as
+    AuthorizationTokenPayload | undefined;
+  if (payload === undefined || payload.used === true || payload.specKey !== specKeyFor(spec))
+    return false;
   payload.used = true;
   return true;
 }
@@ -459,7 +494,9 @@ function consumeAuthorization(candidate: unknown, spec: RunSpec): boolean {
 const MAX_CAPTURE = 10 * 1024 * 1024;
 
 /** The M1 branch: spawn with no shell, argv array only. */
-function runUnsandboxed(spec: RunSpec): Promise<{ exitCode: number; stdout: string; stderr: string; truncated: boolean }> {
+function runUnsandboxed(
+  spec: RunSpec,
+): Promise<{ exitCode: number; stdout: string; stderr: string; truncated: boolean }> {
   return new Promise((resolve, reject) => {
     const argv0 = spec.argv[0] ?? "";
     const child = spawn(argv0, spec.argv.slice(1), {
@@ -479,7 +516,9 @@ function runUnsandboxed(spec: RunSpec): Promise<{ exitCode: number; stdout: stri
     child.stdout?.on("data", collect(out));
     child.stderr?.on("data", collect(err));
     if (spec.stdin !== undefined) {
-      child.stdin?.on("error", (error) => console.error(`[policy-sandbox.runUnsandboxed ${spec.command}] stdin write failed`, error));
+      child.stdin?.on("error", (error) =>
+        console.error(`[policy-sandbox.runUnsandboxed ${spec.command}] stdin write failed`, error),
+      );
       child.stdin?.end(spec.stdin);
     }
     child.on("error", (error) => {
@@ -516,24 +555,39 @@ export interface RunSandboxedOptions {
  * probe-fallback branch, reached when authorize() minted an
  * `allow-unsafe` record (no working sandbox + human TTY rules).
  */
-export async function runSandboxed(spec: RunSpec, seams: GateSeams = defaultGateSeams(), opts: RunSandboxedOptions = {}): Promise<RunResult> {
+export async function runSandboxed(
+  spec: RunSpec,
+  seams: GateSeams = defaultGateSeams(),
+  opts: RunSandboxedOptions = {},
+): Promise<RunResult> {
   const audit =
     opts.authorization !== undefined && consumeAuthorization(opts.authorization, spec)
       ? opts.authorization
       : authorize(spec, seams);
-  const ran = audit.decision === "allow-unsafe" ? await runUnsandboxed(spec) : await runBwrapSandboxed(spec, seams);
+  const ran =
+    audit.decision === "allow-unsafe"
+      ? await runUnsandboxed(spec)
+      : await runBwrapSandboxed(spec, seams);
   return { ...ran, audit };
 }
 
 /** Append an `allow` audit record for a decision made by a caller that already verified its confirmation (setup success paths). */
-export function auditAllowRecord(spec: RunSpec, seams: GateSeams = defaultGateSeams(), userConfirmed = false): AuditRecord {
+export function auditAllowRecord(
+  spec: RunSpec,
+  seams: GateSeams = defaultGateSeams(),
+  userConfirmed = false,
+): AuditRecord {
   const record = buildRecord(spec, "allow", userConfirmed, seams);
   appendAuditRecord(spec.projectRoot, record);
   return record;
 }
 
 /** Read-only PATH lookup for `skott doctor` probes (no spawn). */
-export function whichInPath(name: string, pathEnv: string | undefined, extraDirs: readonly string[] = []): string | null {
+export function whichInPath(
+  name: string,
+  pathEnv: string | undefined,
+  extraDirs: readonly string[] = [],
+): string | null {
   const dirs = [...(pathEnv ?? "").split(":").filter(Boolean), ...extraDirs];
   for (const dir of dirs) {
     const candidate = join(dir, name);
@@ -547,14 +601,17 @@ export function whichInPath(name: string, pathEnv: string | undefined, extraDirs
   return null;
 }
 
-
 /** Read-only capture for doctor probes (e.g. sysctl on macOS). Never a shell. */
 export function captureReadonly(
   argv: readonly string[],
   opts: { timeoutMs?: number } = {},
 ): { exitCode: number; stdout: string } {
   const argv0 = argv[0] ?? "";
-  const res = spawnSync(argv0, argv.slice(1), { shell: false, encoding: "utf8", timeout: opts.timeoutMs ?? 10_000 });
+  const res = spawnSync(argv0, argv.slice(1), {
+    shell: false,
+    encoding: "utf8",
+    timeout: opts.timeoutMs ?? 10_000,
+  });
   if (res.error !== undefined) {
     console.error(`[policy-sandbox.captureReadonly ${argv0}]`, res.error);
     return { exitCode: 127, stdout: "" };
@@ -667,7 +724,10 @@ export interface SandboxArgvOptions {
 
 function assertAbsoluteBind(path: string, kind: string): void {
   if (typeof path !== "string" || !isAbsolute(path)) {
-    throw new SandboxRefusal(2, `sandbox ${kind} bind must be an absolute path, got ${JSON.stringify(path)}`);
+    throw new SandboxRefusal(
+      2,
+      `sandbox ${kind} bind must be an absolute path, got ${JSON.stringify(path)}`,
+    );
   }
 }
 
@@ -703,7 +763,19 @@ export function buildSandboxArgv(spec: RunSpec, opts: SandboxArgvOptions = {}): 
   if (features.newSession) argv.push("--new-session");
   if (features.clearenv) argv.push("--clearenv");
   if (features.capDrop) argv.push("--cap-drop", "ALL");
-  argv.push("--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp", "--tmpfs", "/dev/shm");
+  argv.push(
+    "--ro-bind",
+    "/",
+    "/",
+    "--dev",
+    "/dev",
+    "--proc",
+    "/proc",
+    "--tmpfs",
+    "/tmp",
+    "--tmpfs",
+    "/dev/shm",
+  );
   const hideHome = typeof homeDir === "string" && homeDir.length > 1 && isAbsolute(homeDir);
   if (hideHome) argv.push("--tmpfs", homeDir);
   const seenRo = new Set<string>();
@@ -724,9 +796,13 @@ export function buildSandboxArgv(spec: RunSpec, opts: SandboxArgvOptions = {}): 
   for (const p of spec.readWriteBinds ?? []) addRw(p);
   if (spec.cacheDir !== undefined) addRw(spec.cacheDir);
   // Env: allow-list only, rebuilt after --clearenv. Never SSH_AUTH_SOCK/HOME.
-  const sourceEnv: Record<string, string | undefined> =
-    opts.env ?? { ...process.env, ...(spec.env ?? {}) };
-  const extra = (spec.envAllowlist ?? []).filter((n) => ENV_NAME_RE.test(n) && !SANDBOX_ENV_DENYLIST.has(n));
+  const sourceEnv: Record<string, string | undefined> = opts.env ?? {
+    ...process.env,
+    ...(spec.env ?? {}),
+  };
+  const extra = (spec.envAllowlist ?? []).filter(
+    (n) => ENV_NAME_RE.test(n) && !SANDBOX_ENV_DENYLIST.has(n),
+  );
   const names = [...SANDBOX_ENV_ALLOWLIST, ...extra];
   const set = (name: string, value: string): void => {
     argv.push("--setenv", name, value);
@@ -750,14 +826,22 @@ export function buildSandboxArgv(spec: RunSpec, opts: SandboxArgvOptions = {}): 
     const secs = Math.max(1, Math.ceil(timeoutMs / 1000));
     const timeoutBin = opts.timeoutPath === undefined ? "timeout" : opts.timeoutPath;
     // GNU timeout takes no `--` separator before COMMAND (verified on r38).
-    if (timeoutBin !== null) full = [timeoutBin, "--signal=TERM", "--kill-after=10s", `${secs}s`, ...full];
+    if (timeoutBin !== null)
+      full = [timeoutBin, "--signal=TERM", "--kill-after=10s", `${secs}s`, ...full];
   }
   const prlimitBin = opts.prlimitPath === undefined ? "prlimit" : opts.prlimitPath;
   if (prlimitBin !== null) full = [prlimitBin, "--core=0", "--", ...full];
   const cpuset =
-    spec.cpuset === null ? null : spec.cpuset !== undefined ? spec.cpuset : (opts.defaultCpuset ?? defaultCpusetForCoreCount(osCpus().length));
+    spec.cpuset === null
+      ? null
+      : spec.cpuset !== undefined
+        ? spec.cpuset
+        : (opts.defaultCpuset ?? defaultCpusetForCoreCount(osCpus().length));
   if (cpuset !== null && !CPUSET_RE.test(cpuset)) {
-    throw new SandboxRefusal(2, `sandbox cpuset ${JSON.stringify(cpuset)} is not a valid taskset list`);
+    throw new SandboxRefusal(
+      2,
+      `sandbox cpuset ${JSON.stringify(cpuset)} is not a valid taskset list`,
+    );
   }
   const tasksetBin = opts.tasksetPath === undefined ? "taskset" : opts.tasksetPath;
   if (cpuset !== null && tasksetBin !== null) full = [tasksetBin, "-c", cpuset, ...full];
@@ -828,7 +912,9 @@ function readApparmorSetting(): string {
  * share one verdict). `denyUserns` is the test simulation seam
  * (unshare denial): it can only make the probe FAIL closed.
  */
-export function probeSandbox(opts: { denyUserns?: boolean; force?: boolean; role?: HostRole } = {}): SandboxProbe {
+export function probeSandbox(
+  opts: { denyUserns?: boolean; force?: boolean; role?: HostRole } = {},
+): SandboxProbe {
   const slot = probeSlot();
   const adjust = (p: SandboxProbe): SandboxProbe =>
     opts.role === "run" ? { ...p, ok: p.okRun } : { ...p, ok: p.okBuild };
@@ -839,27 +925,53 @@ export function probeSandbox(opts: { denyUserns?: boolean; force?: boolean; role
   const bwrapPath = whichInPath("bwrap", process.env.PATH ?? "");
   let bwrapVersion: string | null = null;
   let features: BwrapFeatures = {
-    unshareUser: false, capDrop: false, clearenv: false, dieWithParent: false,
-    newSession: false, unshareNet: false, unsharePid: false, unshareIpc: false,
+    unshareUser: false,
+    capDrop: false,
+    clearenv: false,
+    dieWithParent: false,
+    newSession: false,
+    unshareNet: false,
+    unsharePid: false,
+    unshareIpc: false,
   };
   if (bwrapPath !== null) {
     const v = captureReadonly([bwrapPath, "--version"]);
-    if (v.exitCode === 0 && v.stdout.trim().length > 0) bwrapVersion = v.stdout.trim().split("\n")[0] ?? null;
+    if (v.exitCode === 0 && v.stdout.trim().length > 0)
+      bwrapVersion = v.stdout.trim().split("\n")[0] ?? null;
     features = detectBwrapFeatures(bwrapPath);
   }
   let userns = false;
   if (platform === "linux" && opts.denyUserns !== true) {
     const unshare = captureReadonly(["unshare", "--user", "--map-current-user", "true"]);
-    const bwrapOk = bwrapPath === null ? null : captureReadonly([bwrapPath, "--ro-bind", "/", "/", "true"]);
+    const bwrapOk =
+      bwrapPath === null ? null : captureReadonly([bwrapPath, "--ro-bind", "/", "/", "true"]);
     userns = unshare.exitCode === 0 && bwrapOk !== null && bwrapOk.exitCode === 0;
   }
   let bazelInBwrap = false;
   const bazelPath = whichInPath("bazel", process.env.PATH ?? "");
   if (platform === "linux" && bwrapPath !== null && bazelPath !== null && userns) {
     const smokeArgv = (bin: string): string[] => [
-      bwrapPath, "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
-      "--clearenv", "--setenv", "PATH", process.env.PATH ?? "/usr/bin:/bin", "--setenv", "HOME", HOME_SENTINEL,
-      "--", bin, "--version",
+      bwrapPath,
+      "--unshare-net",
+      "--ro-bind",
+      "/",
+      "/",
+      "--dev",
+      "/dev",
+      "--proc",
+      "/proc",
+      "--tmpfs",
+      "/tmp",
+      "--clearenv",
+      "--setenv",
+      "PATH",
+      process.env.PATH ?? "/usr/bin:/bin",
+      "--setenv",
+      "HOME",
+      HOME_SENTINEL,
+      "--",
+      bin,
+      "--version",
     ];
     bazelInBwrap = captureReadonly(smokeArgv(bazelPath), { timeoutMs: 60_000 }).exitCode === 0;
     if (!bazelInBwrap) {
@@ -890,8 +1002,13 @@ export function probeSandbox(opts: { denyUserns?: boolean; force?: boolean; role
     }
   }
   const requiredOk =
-    features.unshareNet && features.unsharePid && features.unshareIpc && features.dieWithParent &&
-    features.newSession && features.clearenv && features.capDrop;
+    features.unshareNet &&
+    features.unsharePid &&
+    features.unshareIpc &&
+    features.dieWithParent &&
+    features.newSession &&
+    features.clearenv &&
+    features.capDrop;
   // E03-S11 run-tier smoke: execute a trivial command through the
   // run-tier argv shape (the flags a `run` spec's bwrap uses). This is
   // what lets a compiler-less run host (r141) prove its sandbox
@@ -899,14 +1016,39 @@ export function probeSandbox(opts: { denyUserns?: boolean; force?: boolean; role
   let runSmoke = false;
   if (platform === "linux" && bwrapPath !== null && userns && requiredOk) {
     const smoke = [
-      bwrapPath, "--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session",
-      "--clearenv", "--cap-drop", "ALL", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
-      "--tmpfs", "/tmp", "--tmpfs", "/dev/shm", "--setenv", "PATH", process.env.PATH ?? "/usr/bin:/bin",
-      "--setenv", "HOME", HOME_SENTINEL, "--", "/bin/true",
+      bwrapPath,
+      "--unshare-net",
+      "--unshare-pid",
+      "--unshare-ipc",
+      "--die-with-parent",
+      "--new-session",
+      "--clearenv",
+      "--cap-drop",
+      "ALL",
+      "--ro-bind",
+      "/",
+      "/",
+      "--dev",
+      "/dev",
+      "--proc",
+      "/proc",
+      "--tmpfs",
+      "/tmp",
+      "--tmpfs",
+      "/dev/shm",
+      "--setenv",
+      "PATH",
+      process.env.PATH ?? "/usr/bin:/bin",
+      "--setenv",
+      "HOME",
+      HOME_SENTINEL,
+      "--",
+      "/bin/true",
     ];
     runSmoke = captureReadonly(smoke, { timeoutMs: 30_000 }).exitCode === 0;
   }
-  const baseOk = platform === "linux" && bwrapPath !== null && bwrapVersion !== null && userns && requiredOk;
+  const baseOk =
+    platform === "linux" && bwrapPath !== null && bwrapVersion !== null && userns && requiredOk;
   const probe: SandboxProbe = {
     ok: baseOk && bazelInBwrap,
     okBuild: baseOk && bazelInBwrap,
@@ -930,26 +1072,46 @@ export function unsandboxedAvailable(probe: SandboxProbe = probeSandbox()): bool
   return !probe.ok;
 }
 
-function runBwrapSandboxed(spec: RunSpec, seams: GateSeams): Promise<{ exitCode: number; stdout: string; stderr: string; truncated: boolean }> {
+function runBwrapSandboxed(
+  spec: RunSpec,
+  seams: GateSeams,
+): Promise<{ exitCode: number; stdout: string; stderr: string; truncated: boolean }> {
   if (process.platform !== "linux") {
-    return Promise.reject(new SandboxRefusal(3, "sandboxed execution needs a Linux host (bwrap); this host has no working sandbox"));
+    return Promise.reject(
+      new SandboxRefusal(
+        3,
+        "sandboxed execution needs a Linux host (bwrap); this host has no working sandbox",
+      ),
+    );
   }
-  const bwrapPath = spec.bwrapPath ?? seams.bwrapPath ?? whichInPath("bwrap", process.env.PATH ?? "") ?? "bwrap";
+  const bwrapPath =
+    spec.bwrapPath ?? seams.bwrapPath ?? whichInPath("bwrap", process.env.PATH ?? "") ?? "bwrap";
   const probe = probeSandbox({ role: spec.hostRole ?? "build" });
   if (!probe.ok && probe.bwrapPath !== bwrapPath) {
     // A caller-pinned bwrap differing from the probed one still needs the probe verdict for THAT binary.
     const features = detectBwrapFeatures(bwrapPath);
     if (!(features.unshareNet && features.clearenv && features.capDrop)) {
-      return Promise.reject(new SandboxRefusal(3, `bwrap at ${bwrapPath} lacks required flags on this host; sandbox unavailable`));
+      return Promise.reject(
+        new SandboxRefusal(
+          3,
+          `bwrap at ${bwrapPath} lacks required flags on this host; sandbox unavailable`,
+        ),
+      );
     }
   }
   const features = probe.bwrapPath === bwrapPath ? probe.features : detectBwrapFeatures(bwrapPath);
   // Prepare bind sources: RW dirs are created, RO dirs must exist (fail closed, named).
-  for (const p of [...(spec.readWriteBinds ?? []), ...(spec.cacheDir !== undefined ? [spec.cacheDir] : [])]) {
+  for (const p of [
+    ...(spec.readWriteBinds ?? []),
+    ...(spec.cacheDir !== undefined ? [spec.cacheDir] : []),
+  ]) {
     try {
       mkdirSync(p, { recursive: true });
     } catch (error) {
-      console.error(`[policy-sandbox.runBwrapSandboxed ${spec.command}] creating RW bind ${p} failed`, error);
+      console.error(
+        `[policy-sandbox.runBwrapSandboxed ${spec.command}] creating RW bind ${p} failed`,
+        error,
+      );
       return Promise.reject(new SandboxRefusal(3, `cannot create sandbox bind dir ${p}`));
     }
   }
@@ -957,8 +1119,13 @@ function runBwrapSandboxed(spec: RunSpec, seams: GateSeams): Promise<{ exitCode:
     try {
       statSync(p);
     } catch (error) {
-      console.error(`[policy-sandbox.runBwrapSandboxed ${spec.command}] RO bind ${p} missing`, error);
-      return Promise.reject(new SandboxRefusal(3, `sandbox read-only bind source does not exist: ${p}`));
+      console.error(
+        `[policy-sandbox.runBwrapSandboxed ${spec.command}] RO bind ${p} missing`,
+        error,
+      );
+      return Promise.reject(
+        new SandboxRefusal(3, `sandbox read-only bind source does not exist: ${p}`),
+      );
     }
   }
   const pathEnv = (spec.env ?? process.env).PATH ?? process.env.PATH ?? "";
@@ -968,7 +1135,9 @@ function runBwrapSandboxed(spec: RunSpec, seams: GateSeams): Promise<{ exitCode:
     argv = buildSandboxArgv(spec, {
       bwrapPath,
       features,
-      ...((seams.homeDir ?? spec.homeDir) !== undefined ? { homeDir: seams.homeDir ?? spec.homeDir } : {}),
+      ...((seams.homeDir ?? spec.homeDir) !== undefined
+        ? { homeDir: seams.homeDir ?? spec.homeDir }
+        : {}),
       prlimitPath: resolveBin("prlimit"),
       timeoutPath: resolveBin("timeout"),
       nicePath: resolveBin("nice"),
@@ -998,15 +1167,25 @@ function runBwrapSandboxed(spec: RunSpec, seams: GateSeams): Promise<{ exitCode:
     child.stdout?.on("data", collect(out));
     child.stderr?.on("data", collect(err));
     if (spec.stdin !== undefined) {
-      child.stdin?.on("error", (error) => console.error(`[policy-sandbox.runBwrapSandboxed ${spec.command}] stdin write failed`, error));
+      child.stdin?.on("error", (error) =>
+        console.error(
+          `[policy-sandbox.runBwrapSandboxed ${spec.command}] stdin write failed`,
+          error,
+        ),
+      );
       child.stdin?.end(spec.stdin);
     }
     let killTimer: ReturnType<typeof setTimeout> | undefined;
     if ((spec.timeoutMs ?? 0) > 0) {
-      killTimer = setTimeout(() => {
-        console.error(`[policy-sandbox.runBwrapSandboxed ${spec.command}] node-side timeout kill after ${spec.timeoutMs}ms`);
-        child.kill("SIGKILL");
-      }, (spec.timeoutMs ?? 0) + 10_000);
+      killTimer = setTimeout(
+        () => {
+          console.error(
+            `[policy-sandbox.runBwrapSandboxed ${spec.command}] node-side timeout kill after ${spec.timeoutMs}ms`,
+          );
+          child.kill("SIGKILL");
+        },
+        (spec.timeoutMs ?? 0) + 10_000,
+      );
     }
     child.on("error", (error) => {
       if (killTimer !== undefined) clearTimeout(killTimer);
@@ -1057,8 +1236,20 @@ const READ_COMMANDS: ReadonlySet<string> = new Set([
   // denies it exit 4 and classify() fails closed to ask-first.
   "mcp",
 ]);
-const CODE_EXECUTION_COMMANDS: ReadonlySet<string> = new Set(["check", "build", "run", "translate", "bake", "bench"]);
-const ASK_FIRST_COMMANDS: ReadonlySet<string> = new Set(["setup", "config-set", "init", "remote-run"]);
+const CODE_EXECUTION_COMMANDS: ReadonlySet<string> = new Set([
+  "check",
+  "build",
+  "run",
+  "translate",
+  "bake",
+  "bench",
+]);
+const ASK_FIRST_COMMANDS: ReadonlySet<string> = new Set([
+  "setup",
+  "config-set",
+  "init",
+  "remote-run",
+]);
 const REMOTE_INNER_COMMANDS: ReadonlySet<string> = new Set(["check", "build", "run", "translate"]);
 
 export interface ClassifyContext {
@@ -1084,7 +1275,12 @@ export interface ClassifyContext {
  */
 export function classify(command: string, ctx: ClassifyContext = {}): PolicyTier {
   const name = normalizeCommand(command);
-  if (ctx.writesOutsideProject === true || ctx.network === true || ctx.escalation === true || ctx.remoteHostChange === true) {
+  if (
+    ctx.writesOutsideProject === true ||
+    ctx.network === true ||
+    ctx.escalation === true ||
+    ctx.remoteHostChange === true
+  ) {
     return "ask-first";
   }
   if (READ_COMMANDS.has(name)) return "read";
@@ -1199,7 +1395,10 @@ export interface PolicyRequest {
  * only ever emits audit decisions `allow`/`refuse`; `allow-unsafe` is
  * exclusive to authorize().
  */
-export function validate(request: PolicyRequest, seams: GateSeams = defaultGateSeams()): PolicyDecision {
+export function validate(
+  request: PolicyRequest,
+  seams: GateSeams = defaultGateSeams(),
+): PolicyDecision {
   const command = normalizeCommand(request.command);
   const args: readonly string[] = Array.isArray(request.args) ? request.args : [];
   const paths: readonly string[] = Array.isArray(request.paths) ? request.paths : [];
@@ -1222,7 +1421,10 @@ export function validate(request: PolicyRequest, seams: GateSeams = defaultGateS
     deny("args must be an array of strings");
   } else if (request.paths !== undefined && !Array.isArray(request.paths)) {
     deny("paths must be an array of strings");
-  } else if (!args.every((a) => typeof a === "string") || !paths.every((p) => typeof p === "string")) {
+  } else if (
+    !args.every((a) => typeof a === "string") ||
+    !paths.every((p) => typeof p === "string")
+  ) {
     deny("args and paths must be arrays of strings");
   } else if (!COMMAND_NAMES.includes(command as (typeof COMMAND_NAMES)[number])) {
     deny("command is outside the closed CommandName allow-list");
@@ -1240,7 +1442,12 @@ export function validate(request: PolicyRequest, seams: GateSeams = defaultGateS
 
   if (allow && command === "remote-run") {
     const payload: unknown = request.payload;
-    if (typeof payload === "string" || payload === null || typeof payload !== "object" || Array.isArray(payload)) {
+    if (
+      typeof payload === "string" ||
+      payload === null ||
+      typeof payload !== "object" ||
+      Array.isArray(payload)
+    ) {
       deny("remote-run accepts only a typed JobSpec object, never a shell string");
     } else {
       const parsed = JobSpecSchema.safeParse(payload);
@@ -1345,8 +1552,7 @@ export interface ArgvMapperContext {
 }
 
 export type ArgvToPolicyRequestResult =
-  | { ok: true; request: PolicyRequest }
-  | { ok: false; reason: string };
+  { ok: true; request: PolicyRequest } | { ok: false; reason: string };
 
 /** Two-word CLI spellings normalized to the closed CommandName tokens. */
 function normalizeArgvCommand(argv: readonly string[]): { command: string; rest: string[] } {
@@ -1374,7 +1580,10 @@ function normalizeArgvCommand(argv: readonly string[]): { command: string; rest:
  * (`--remote <host>` is transport and dropped) and yields a typed
  * JobSpec payload — never a shell string.
  */
-export function argvToPolicyRequest(argv: unknown, ctx: ArgvMapperContext): ArgvToPolicyRequestResult {
+export function argvToPolicyRequest(
+  argv: unknown,
+  ctx: ArgvMapperContext,
+): ArgvToPolicyRequestResult {
   if (typeof argv === "string") {
     return { ok: false, reason: "argv must be a string[] array, never a shell string" };
   }
@@ -1419,7 +1628,10 @@ export function argvToPolicyRequest(argv: unknown, ctx: ArgvMapperContext): Argv
     else innerArgs.push(t);
   }
   if (inner === null || mode === null || jobId === null || sessionId === null) {
-    return { ok: false, reason: "remote-run: expected <inner> [paths...] --mode <m> --job <id> --session <id>" };
+    return {
+      ok: false,
+      reason: "remote-run: expected <inner> [paths...] --mode <m> --job <id> --session <id>",
+    };
   }
   return {
     ok: true,
@@ -1470,7 +1682,10 @@ export function wrapModelData(text: string): ModelData {
     if (body.endsWith("\uFFFD")) body = body.slice(0, -1);
   }
   if (!truncated) return { data: body, truncated: false };
-  const data = body.endsWith("\n") || body.length === 0 ? `${body}${MODEL_DATA_TRUNCATION_MARKER}` : `${body}\n${MODEL_DATA_TRUNCATION_MARKER}`;
+  const data =
+    body.endsWith("\n") || body.length === 0
+      ? `${body}${MODEL_DATA_TRUNCATION_MARKER}`
+      : `${body}\n${MODEL_DATA_TRUNCATION_MARKER}`;
   return { data, truncated: true };
 }
 

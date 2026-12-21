@@ -52,7 +52,9 @@ interface FakeServer {
   close: () => Promise<void>;
 }
 
-function startFakeServer(reply: (req: Record<string, any>, res: ServerResponse) => void): Promise<FakeServer> {
+function startFakeServer(
+  reply: (req: Record<string, any>, res: ServerResponse) => void,
+): Promise<FakeServer> {
   const requests: Record<string, any>[] = [];
   let connections = 0;
   const server = createServer((req, res) => {
@@ -109,7 +111,10 @@ test("AC2: no [jeeves] config -> plain-command suggestions + setup help, exit 3,
   const code = await main(["check my project"], { env: { HOME: home }, gate: fakeGate(), ...c });
   assert.equal(code, EXIT_CODES.envMissing);
   const all = [...c.out, ...c.err];
-  assert.ok(all.some((l) => l.startsWith("try:")), `expected a line starting try: in ${JSON.stringify(all)}`);
+  assert.ok(
+    all.some((l) => l.startsWith("try:")),
+    `expected a line starting try: in ${JSON.stringify(all)}`,
+  );
   assert.match(all.join("\n"), /skott config set jeeves\.endpoint/);
   assert.match(all.join("\n"), /try: skott check/);
 });
@@ -123,7 +128,10 @@ test("AC2: closed-port endpoint -> suggestions + setup help, exit 3, line starti
   const code = await main(["check my project"], { env: { HOME: home }, gate: fakeGate(), ...c });
   assert.equal(code, 3);
   const all = [...c.out, ...c.err];
-  assert.ok(all.some((l) => l.startsWith("try:")), `expected try: line in ${JSON.stringify(all)}`);
+  assert.ok(
+    all.some((l) => l.startsWith("try:")),
+    `expected try: line in ${JSON.stringify(all)}`,
+  );
   assert.match(all.join("\n"), /unreachable/);
   assert.match(all.join("\n"), /skott config set jeeves\.model/);
 });
@@ -144,14 +152,21 @@ test("ask happy path: valid decision printed, exactly the configured endpoint co
       env: { HOME: home },
       gate: fakeGate(),
       cwd: root,
-      jeevesExecute: async () => { executed++; return 0; },
+      jeevesExecute: async () => {
+        executed++;
+        return 0;
+      },
       ...c,
     });
     assert.equal(code, 0);
     assert.equal(executed, 1, "confirmed beyond-read command executed exactly once");
     assert.match(c.out.join("\n"), /"kind":"command"/);
     assert.equal(fake.requests.length, 1);
-    assert.equal(fake.requests[0]?.temperature, 0, "bare-numeric temperature = 0 read from config.toml");
+    assert.equal(
+      fake.requests[0]?.temperature,
+      0,
+      "bare-numeric temperature = 0 read from config.toml",
+    );
     assert.equal(fake.requests[0]?.model, "test-model");
     assert.equal(fake.requests[0]?.response_format?.type, "json_schema");
   } finally {
@@ -217,7 +232,10 @@ test("ask + --unsafe-no-sandbox: policy refusal exit 4, audited without raw ask 
     const { readFileSync, existsSync } = await import("node:fs");
     const auditPath = join(root, ".skott", "audit.log");
     if (existsSync(auditPath)) {
-      assert.ok(!readFileSync(auditPath, "utf8").includes("PROBESECRET123"), "raw ask text must never reach audit.log");
+      assert.ok(
+        !readFileSync(auditPath, "utf8").includes("PROBESECRET123"),
+        "raw ask text must never reach audit.log",
+      );
     }
   } finally {
     await fake.close();
@@ -226,9 +244,21 @@ test("ask + --unsafe-no-sandbox: policy refusal exit 4, audited without raw ask 
 
 test("config: jeeves.temperature set/get round-trips; out-of-range refused (AC1 config)", () => {
   const home = mkdtempSync(join(tmpdir(), "skott-home-temp-"));
-  assert.equal(runConfigCommand({ paths: ["set", "jeeves.temperature", "0"], homeDir: home }).exit, 0);
-  assert.equal(runConfigCommand({ paths: ["set", "jeeves.temperature", "0.5"], homeDir: home }).exit, 0);
+  assert.equal(
+    runConfigCommand({ paths: ["set", "jeeves.temperature", "0"], homeDir: home }).exit,
+    0,
+  );
+  assert.equal(
+    runConfigCommand({ paths: ["set", "jeeves.temperature", "0.5"], homeDir: home }).exit,
+    0,
+  );
   assert.equal(runConfigCommand({ paths: ["get", "jeeves.temperature"], homeDir: home }).exit, 0);
-  assert.equal(runConfigCommand({ paths: ["set", "jeeves.temperature", "3"], homeDir: home }).exit, 2);
-  assert.equal(runConfigCommand({ paths: ["set", "jeeves.temperature", "warm"], homeDir: home }).exit, 2);
+  assert.equal(
+    runConfigCommand({ paths: ["set", "jeeves.temperature", "3"], homeDir: home }).exit,
+    2,
+  );
+  assert.equal(
+    runConfigCommand({ paths: ["set", "jeeves.temperature", "warm"], homeDir: home }).exit,
+    2,
+  );
 });

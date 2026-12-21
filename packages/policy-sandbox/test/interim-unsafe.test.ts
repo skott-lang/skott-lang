@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -56,7 +64,11 @@ function setup(over: Partial<GateSeams> = {}) {
   return { root, marker, banners, seams, spec, auditLines };
 }
 
-async function expectRefusal(p: Promise<unknown>, exitCode: number, messageRe: RegExp): Promise<void> {
+async function expectRefusal(
+  p: Promise<unknown>,
+  exitCode: number,
+  messageRe: RegExp,
+): Promise<void> {
   await assert.rejects(p, (error: unknown) => {
     assert.ok(error instanceof SandboxRefusal, `expected SandboxRefusal, got ${String(error)}`);
     assert.equal(error.exitCode, exitCode);
@@ -100,7 +112,11 @@ test("flag with no openable /dev/tty -> exit 4", async () => {
 test('flag with actor "mcp" -> exit 4 (also jeeves and bench)', async () => {
   for (const actor of ["mcp", "jeeves", "bench"] as const) {
     const s = setup();
-    await expectRefusal(runSandboxed(s.spec({ unsafeNoSandbox: true, actor }), s.seams), 4, /actor/);
+    await expectRefusal(
+      runSandboxed(s.spec({ unsafeNoSandbox: true, actor }), s.seams),
+      4,
+      /actor/,
+    );
     assert.equal(existsSync(s.marker), false, actor);
   }
 });
@@ -115,7 +131,10 @@ test("flag with declined confirmation -> exit 4, nothing spawned", async () => {
   const s = setup({ promptYes: () => "no\n" });
   await expectRefusal(runSandboxed(s.spec({ unsafeNoSandbox: true }), s.seams), 4, /declined/);
   assert.equal(existsSync(s.marker), false);
-  assert.match(s.banners.join(""), /UNSANDBOXED: the compiler and its build scripts run with your user's privileges/);
+  assert.match(
+    s.banners.join(""),
+    /UNSANDBOXED: the compiler and its build scripts run with your user's privileges/,
+  );
 });
 
 test("flag with TTY and typed yes -> runs, audit line present (0600), banner shown, confirmed once per process", async () => {
@@ -151,7 +170,11 @@ test("read-only audit dir -> exit 3 and nothing spawns", async () => {
   const s = setup();
   // audit.log as a directory: the append must fail and fail closed.
   mkdirSync(join(s.root, ".skott", "audit.log"), { recursive: true });
-  await expectRefusal(runSandboxed(s.spec({ unsafeNoSandbox: true }), s.seams), 3, /audit append failed/);
+  await expectRefusal(
+    runSandboxed(s.spec({ unsafeNoSandbox: true }), s.seams),
+    3,
+    /audit append failed/,
+  );
   assert.equal(existsSync(s.marker), false);
 });
 
@@ -181,7 +204,8 @@ test("class guard: no caller-asserted confirmation/skip booleans anywhere in src
       }
     }
   };
-  for (const pkg of readdirSync(join(repoRoot, "packages"))) walk(join(repoRoot, "packages", pkg, "src"));
+  for (const pkg of readdirSync(join(repoRoot, "packages")))
+    walk(join(repoRoot, "packages", pkg, "src"));
   walk(join(repoRoot, "scripts"));
   assert.deepEqual(hits, [], `caller-asserted confirmation class present:\n${hits.join("\n")}`);
 });
@@ -195,7 +219,10 @@ test("token: a minted authorization spawns its exact spec once, one audit line (
   assert.ok(existsSync(s.marker));
   assert.equal(s.auditLines().length, 1, "token consumption must not re-audit");
   // Record still validates against the provisional schema (token is non-enumerable).
-  assert.equal(AuditRecordSchema.parse(JSON.parse(JSON.stringify(record))).decision, "allow-unsafe");
+  assert.equal(
+    AuditRecordSchema.parse(JSON.parse(JSON.stringify(record))).decision,
+    "allow-unsafe",
+  );
 });
 
 test("token: forged/absent authorization with actor mcp refuses and spawns nothing (round-3 red probe)", async () => {
@@ -206,7 +233,9 @@ test("token: forged/absent authorization with actor mcp refuses and spawns nothi
   ]) {
     const s = setup();
     await expectRefusal(
-      runSandboxed(s.spec({ unsafeNoSandbox: true, actor: "mcp" }), s.seams, { authorization: forged }),
+      runSandboxed(s.spec({ unsafeNoSandbox: true, actor: "mcp" }), s.seams, {
+        authorization: forged,
+      }),
       4,
       /actor/,
     );
@@ -214,7 +243,11 @@ test("token: forged/absent authorization with actor mcp refuses and spawns nothi
     assert.equal(s.auditLines().length, 1, "fall-through to authorize() audits the refusal");
   }
   const absent = setup();
-  await expectRefusal(runSandboxed(absent.spec({ unsafeNoSandbox: true, actor: "mcp" }), absent.seams), 4, /actor/);
+  await expectRefusal(
+    runSandboxed(absent.spec({ unsafeNoSandbox: true, actor: "mcp" }), absent.seams),
+    4,
+    /actor/,
+  );
   assert.equal(existsSync(absent.marker), false);
 });
 
@@ -242,7 +275,11 @@ test("token: spec-bound and single-use — mismatched spec or reuse re-authorize
 test("scope: flag never unlocks run/translate/bake/bench/remote/outside writes -> exit 4", async () => {
   for (const command of ["run", "translate", "bake", "bench", "setup", "remote-run"]) {
     const s = setup();
-    await expectRefusal(runSandboxed(s.spec({ unsafeNoSandbox: true, command }), s.seams), 4, /only check and build/);
+    await expectRefusal(
+      runSandboxed(s.spec({ unsafeNoSandbox: true, command }), s.seams),
+      4,
+      /only check and build/,
+    );
     assert.equal(existsSync(s.marker), false, command);
   }
   const remote = setup();
@@ -253,7 +290,10 @@ test("scope: flag never unlocks run/translate/bake/bench/remote/outside writes -
   );
   const outside = setup();
   await expectRefusal(
-    runSandboxed(outside.spec({ unsafeNoSandbox: true, writesOutsideProject: true }), outside.seams),
+    runSandboxed(
+      outside.spec({ unsafeNoSandbox: true, writesOutsideProject: true }),
+      outside.seams,
+    ),
     4,
     /remote host/,
   );

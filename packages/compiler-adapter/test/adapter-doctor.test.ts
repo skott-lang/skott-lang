@@ -49,7 +49,10 @@ function fakeRunner(results: Record<string, number>): { runner: SandboxRunner; c
     return {
       exitCode: code,
       stdout: "",
-      stderr: code === 0 ? "" : "error: expected `i64`, found `bool`\n  --> src/main.rt:1:1\n   |\n1 | x\n   | ^\nfound 1 error\n",
+      stderr:
+        code === 0
+          ? ""
+          : "error: expected `i64`, found `bool`\n  --> src/main.rt:1:1\n   |\n1 | x\n   | ^\nfound 1 error\n",
     };
   };
   return { runner, calls };
@@ -92,9 +95,15 @@ test("check: .rt and .rs take the same generated wrapper, unproved then proved, 
   assert.match(targets[3] ?? "", /:main_2$/); // second "main" source deduped to main_2
   // Both crates generated under the same wrapper dir.
   assert.ok(existsSync(join(tree, "tests", "skott_e02s07", "main", "src", "main.rt")));
-  assert.equal(readFileSync(join(tree, "tests", "skott_e02s07", "main", "proofs", "Lib.antt"), "utf8"), "pub x");
+  assert.equal(
+    readFileSync(join(tree, "tests", "skott_e02s07", "main", "proofs", "Lib.antt"), "utf8"),
+    "pub x",
+  );
   assert.ok(existsSync(join(tree, "tests", "skott_e02s07", "main_2", "src", "main.rs")));
-  const rsBuild = readFileSync(join(tree, "tests", "skott_e02s07", "main_2", "BUILD.bazel"), "utf8");
+  const rsBuild = readFileSync(
+    join(tree, "tests", "skott_e02s07", "main_2", "BUILD.bazel"),
+    "utf8",
+  );
   assert.match(rsBuild, /proved = False/);
   assert.match(rsBuild, /root = "src\/main\.rs"/);
 });
@@ -113,13 +122,19 @@ test("check: a program passing unproved and failing proved is rejected, both col
 
 test("check: an .rs source is accepted only when the proved column passes (AC6)", async () => {
   const tree = mkdtempSync(join(tmpdir(), "skott-check-"));
-  const { runner } = fakeRunner({ "//tests/skott_e02s07/main:main_unproved": 0, "//tests/skott_e02s07/main:main": 1 });
+  const { runner } = fakeRunner({
+    "//tests/skott_e02s07/main:main_unproved": 0,
+    "//tests/skott_e02s07/main:main": 1,
+  });
   const result = await checkSources([{ path: "main.rs", content: "x" }], checkOpts(runner, tree));
   assert.equal(result.rows[0]?.kind, "rs");
   assert.equal(result.rows[0]?.verdict, "rejected");
   const files = generateCrateFiles("demo", "rs", "body");
   assert.equal(files.sourceRelPath, "src/main.rs");
-  await assert.rejects(checkSources([{ path: "main.txt", content: "" }], checkOpts(runner, tree)), /only \.rt and \.rs/);
+  await assert.rejects(
+    checkSources([{ path: "main.txt", content: "" }], checkOpts(runner, tree)),
+    /only \.rt and \.rs/,
+  );
 });
 
 test("check: a refused gate (actor mcp) authorizes BEFORE generating — compiler tree untouched (round-2 regression)", async () => {
@@ -154,7 +169,11 @@ test("check: a refused gate (actor mcp) authorizes BEFORE generating — compile
       return true;
     },
   );
-  assert.equal(existsSync(join(tree, "tests", "skott_e02s07")), false, "refused checks must not mutate the compiler tree");
+  assert.equal(
+    existsSync(join(tree, "tests", "skott_e02s07")),
+    false,
+    "refused checks must not mutate the compiler tree",
+  );
   assert.ok(existsSync(join(tree, ".skott", "audit.log")), "refusal audited");
 });
 
@@ -187,7 +206,10 @@ test("check: real gate path (no runner seam) consumes the minted token — one a
   });
   assert.equal(result.accepted, true);
   assert.ok(existsSync(join(tree, "tests", "skott_e02s07", "main", "src", "main.rt")));
-  const lines = readFileSync(join(tree, ".skott", "audit.log"), "utf8").trim().split("\n").filter(Boolean);
+  const lines = readFileSync(join(tree, ".skott", "audit.log"), "utf8")
+    .trim()
+    .split("\n")
+    .filter(Boolean);
   assert.equal(lines.length, 2, "preauthorize+token spawn and second spawn = 2 audits, not 3");
 });
 
@@ -200,7 +222,16 @@ const HEALTHY_PROBE = {
   apparmor: "0",
   bwrapVersion: "bubblewrap 0.9.0",
   bwrapPath: "/usr/bin/bwrap",
-  features: { unshareUser: true, capDrop: true, clearenv: true, dieWithParent: true, newSession: true, unshareNet: true, unsharePid: true, unshareIpc: true },
+  features: {
+    unshareUser: true,
+    capDrop: true,
+    clearenv: true,
+    dieWithParent: true,
+    newSession: true,
+    unshareNet: true,
+    unsharePid: true,
+    unshareIpc: true,
+  },
   kernel: "7.0.0-test",
   bazelInBwrap: true,
   platform: "linux",
@@ -226,9 +257,34 @@ test("doctor: all probes ok -> exit 0 (AC2)", async () => {
   assert.equal(result.exitCode, 0);
   assert.deepEqual(
     result.checks.map((c) => c.id),
-    ["host-role", "ram", "avx2", "disk", "bash-coreutils", "bazelisk", "rustup", "systemd-run", "tool-rsync", "tool-flock", "tool-setsid", "prlimit", "sandbox-userns", "sandbox-apparmor", "sandbox-bwrap", "sandbox-kernel", "sandbox-bazel-smoke", "sandbox-run-tier", "run-floor", "compiler-cache"],
+    [
+      "host-role",
+      "ram",
+      "avx2",
+      "disk",
+      "bash-coreutils",
+      "bazelisk",
+      "rustup",
+      "systemd-run",
+      "tool-rsync",
+      "tool-flock",
+      "tool-setsid",
+      "prlimit",
+      "sandbox-userns",
+      "sandbox-apparmor",
+      "sandbox-bwrap",
+      "sandbox-kernel",
+      "sandbox-bazel-smoke",
+      "sandbox-run-tier",
+      "run-floor",
+      "compiler-cache",
+    ],
   );
-  assert.equal(result.unsandboxedAvailable, false, "sandbox healthy: no unsandboxed fallback (AC5)");
+  assert.equal(
+    result.unsandboxedAvailable,
+    false,
+    "sandbox healthy: no unsandboxed fallback (AC5)",
+  );
   const floor = result.checks.find((c) => c.id === "run-floor");
   assert.equal(floor?.ok, true, "7.0 kernel meets the 6.18 run floor (E03-S11 AC5)");
   assert.match(floor?.detail ?? "", /6\.18/);
@@ -237,7 +293,9 @@ test("doctor: all probes ok -> exit 0 (AC2)", async () => {
 
 test("doctor: simulated unshare denial fails the sandbox probes -> exit 3, unsandboxed fallback available (AC4/AC5)", async () => {
   const result = await runDoctor(
-    doctorSeams({ sandboxProbe: () => ({ ...HEALTHY_PROBE, ok: false, userns: false, bazelInBwrap: false }) }),
+    doctorSeams({
+      sandboxProbe: () => ({ ...HEALTHY_PROBE, ok: false, userns: false, bazelInBwrap: false }),
+    }),
   );
   assert.equal(result.ok, false);
   assert.equal(result.exitCode, 3);
@@ -246,14 +304,21 @@ test("doctor: simulated unshare denial fails the sandbox probes -> exit 3, unsan
   assert.equal(result.unsandboxedAvailable, true);
 });
 
-const RUN_HOST_PROBE = { ...HEALTHY_PROBE, ok: false, okBuild: false, okRun: true, bazelInBwrap: false };
+const RUN_HOST_PROBE = {
+  ...HEALTHY_PROBE,
+  ok: false,
+  okBuild: false,
+  okRun: true,
+  bazelInBwrap: false,
+};
 
 test("doctor run role: build-only rows are n/a (run host), exit 0, unsandboxed never available", async () => {
   const result = await runDoctor(
     doctorSeams({
       hostRole: "run",
       sandboxProbe: () => RUN_HOST_PROBE,
-      which: (name) => (name === "bazelisk" || name === "bazel" || name === "rustup" ? null : `/usr/bin/${name}`),
+      which: (name) =>
+        name === "bazelisk" || name === "bazel" || name === "rustup" ? null : `/usr/bin/${name}`,
     }),
   );
   assert.equal(result.hostRole, "run");
@@ -266,29 +331,49 @@ test("doctor run role: build-only rows are n/a (run host), exit 0, unsandboxed n
   assert.equal(result.checks.find((c) => c.id === "sandbox-run-tier")?.ok, true);
   assert.equal(result.ok, true);
   assert.equal(result.exitCode, 0);
-  assert.equal(result.unsandboxedAvailable, false, "run is never unsandboxed, even though the build probe fails");
+  assert.equal(
+    result.unsandboxedAvailable,
+    false,
+    "run is never unsandboxed, even though the build probe fails",
+  );
 });
 
 test("doctor run role: userns/bwrap failure still fails closed exit 3, unsandboxed still no", async () => {
   for (const probe of ["userns" as const, "bwrap" as const]) {
-    const broken = probe === "userns"
-      ? { ...RUN_HOST_PROBE, okRun: false, userns: false }
-      : { ...RUN_HOST_PROBE, okRun: false, bwrapPath: null, bwrapVersion: null };
+    const broken =
+      probe === "userns"
+        ? { ...RUN_HOST_PROBE, okRun: false, userns: false }
+        : { ...RUN_HOST_PROBE, okRun: false, bwrapPath: null, bwrapVersion: null };
     const result = await runDoctor(doctorSeams({ hostRole: "run", sandboxProbe: () => broken }));
     assert.equal(result.exitCode, 3, probe);
-    assert.equal(result.checks.find((c) => c.id === (probe === "userns" ? "sandbox-userns" : "sandbox-bwrap"))?.ok, false, probe);
+    assert.equal(
+      result.checks.find((c) => c.id === (probe === "userns" ? "sandbox-userns" : "sandbox-bwrap"))
+        ?.ok,
+      false,
+      probe,
+    );
     assert.equal(result.checks.find((c) => c.id === "sandbox-run-tier")?.ok, false, probe);
-    assert.equal(result.unsandboxedAvailable, false, `${probe}: run hosts never report unsandboxed available`);
+    assert.equal(
+      result.unsandboxedAvailable,
+      false,
+      `${probe}: run hosts never report unsandboxed available`,
+    );
   }
 });
 
 const BELOW_FLOOR_PROBE = { ...HEALTHY_PROBE, kernel: "5.15.0-208-generic" };
 
 test("doctor build role: below-floor kernel is informational (run routes to the run host), exit 0", async () => {
-  const routed = await runDoctor(doctorSeams({ sandboxProbe: () => BELOW_FLOOR_PROBE, runHostConfigured: true }));
+  const routed = await runDoctor(
+    doctorSeams({ sandboxProbe: () => BELOW_FLOOR_PROBE, runHostConfigured: true }),
+  );
   assert.equal(routed.hostRole, "build");
   const floor = routed.checks.find((c) => c.id === "run-floor");
-  assert.equal(floor?.ok, true, "build host never executes programmes: the floor must not fail doctor (E02-S07 AC2 on r38)");
+  assert.equal(
+    floor?.ok,
+    true,
+    "build host never executes programmes: the floor must not fail doctor (E02-S07 AC2 on r38)",
+  );
   assert.match(floor?.detail ?? "", /5\.15\.0-208-generic/);
   assert.match(floor?.detail ?? "", /run routes to the run host/);
   assert.doesNotMatch(floor?.detail ?? "", /no run host configured/);
@@ -303,7 +388,12 @@ test("doctor build role: below-floor kernel is informational (run routes to the 
 });
 
 test("doctor run role: below-floor kernel still fails closed exit 3", async () => {
-  const result = await runDoctor(doctorSeams({ hostRole: "run", sandboxProbe: () => ({ ...RUN_HOST_PROBE, kernel: "5.15.0-208-generic" }) }));
+  const result = await runDoctor(
+    doctorSeams({
+      hostRole: "run",
+      sandboxProbe: () => ({ ...RUN_HOST_PROBE, kernel: "5.15.0-208-generic" }),
+    }),
+  );
   const floor = result.checks.find((c) => c.id === "run-floor");
   assert.equal(floor?.ok, false, "a run host executes programmes there: the floor gates");
   assert.match(floor?.detail ?? "", /5\.15\.0-208-generic/);
@@ -315,7 +405,8 @@ test("doctor build role (default): missing Bazel still fails exit 3", async () =
   const result = await runDoctor(
     doctorSeams({
       sandboxProbe: () => RUN_HOST_PROBE,
-      which: (name) => (name === "bazelisk" || name === "bazel" || name === "rustup" ? null : `/usr/bin/${name}`),
+      which: (name) =>
+        name === "bazelisk" || name === "bazel" || name === "rustup" ? null : `/usr/bin/${name}`,
     }),
   );
   assert.equal(result.hostRole, "build");
@@ -335,10 +426,26 @@ test("doctor: AVX2 missing -> fail with hint and exit 3 (AC2, the Mac case)", as
 
 test("doctor: low RAM and missing tools each fail closed with hints (AC2)", async () => {
   const result = await runDoctor(
-    doctorSeams({ totalMemBytes: () => 8 * 1024 ** 3, which: () => null, sandboxProbe: () => ({ ...HEALTHY_PROBE, ok: false, userns: false, bwrapPath: null, bwrapVersion: null, bazelInBwrap: false, platform: "darwin", kernel: "25.0" }) }),
+    doctorSeams({
+      totalMemBytes: () => 8 * 1024 ** 3,
+      which: () => null,
+      sandboxProbe: () => ({
+        ...HEALTHY_PROBE,
+        ok: false,
+        userns: false,
+        bwrapPath: null,
+        bwrapVersion: null,
+        bazelInBwrap: false,
+        platform: "darwin",
+        kernel: "25.0",
+      }),
+    }),
   );
   assert.equal(result.exitCode, 3);
   const failed = result.checks.filter((c) => !c.ok).map((c) => c.id);
-  assert.ok(failed.includes("ram") && failed.includes("bazelisk") && failed.includes("rustup"), failed.join(","));
+  assert.ok(
+    failed.includes("ram") && failed.includes("bazelisk") && failed.includes("rustup"),
+    failed.join(","),
+  );
   for (const c of result.checks.filter((c) => !c.ok)) assert.ok(c.hint && c.hint.length > 0, c.id);
 });

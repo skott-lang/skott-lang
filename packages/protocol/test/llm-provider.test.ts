@@ -19,7 +19,13 @@ class StubProvider implements LlmProvider {
     return {
       text: "ok",
       toolCalls: [{ id: "call-1", name: "lookup", arguments: { q: "x" } }],
-      usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 2, cacheWriteTokens: 1, reasoningTokens: 3 },
+      usage: {
+        inputTokens: 10,
+        outputTokens: 5,
+        cacheReadTokens: 2,
+        cacheWriteTokens: 1,
+        reasoningTokens: 3,
+      },
       modelSnapshotId: this.modelSnapshotId,
       temperature: this.temperature,
     };

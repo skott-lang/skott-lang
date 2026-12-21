@@ -32,15 +32,24 @@ const PROGRAMS = [
 
 for (const name of PROGRAMS) {
   test(`golden: ${name} is token-equivalent to the original .rt`, () => {
-    const skott = readFileSync(join(repoRoot, "corpus", "programs", "dev", `${name}.skott`), "utf8");
+    const skott = readFileSync(
+      join(repoRoot, "corpus", "programs", "dev", `${name}.skott`),
+      "utf8",
+    );
     const expected = readOriginal(name);
     const file = `corpus/programs/dev/${name}.skott`;
-    const { rt, map, diagnostics, coverage } = transpile(skott, { file, edition: SUPPORTED_EDITION });
+    const { rt, map, diagnostics, coverage } = transpile(skott, {
+      file,
+      edition: SUPPORTED_EDITION,
+    });
     // Diagnostics validated against the protocol zod schema (tests only;
     // the transpiler itself never imports protocol at runtime).
     for (const d of diagnostics) DiagnosticSchema.parse(d);
     assert.deepEqual(diagnostics, [], `${name}: successful transpile must carry no diagnostics`);
-    assert.ok(Object.keys(coverage.constructs).length > 0, `${name}: coverage must census constructs`);
+    assert.ok(
+      Object.keys(coverage.constructs).length > 0,
+      `${name}: coverage must census constructs`,
+    );
     const result = tokensEqual(rt, expected);
     assert.ok(result.equal, `${name}: ${result.detail}`);
     // Line map sanity: every emitted line maps to a .skott line in range.
@@ -87,7 +96,7 @@ test("unit: borrows, receivers, switch, total and contracts lower to Rattle form
     "  let mut c = Counter::Zero();",
     "  c.Inc();",
     "  let v = switch (c.Get()) { 0 => 1, _ => 2 };",
-    "  println!(\"{}\", v);",
+    '  println!("{}", v);',
     "}",
   ].join("\n");
   const { code } = emit(parseSource(src));
@@ -104,7 +113,10 @@ test("unit: borrows, receivers, switch, total and contracts lower to Rattle form
 });
 
 test("unit: constructs outside the subset are rejected, not silently misparsed", () => {
-  assert.throws(() => parseSource("fn main() { loop { break 42; } }"), /outside the Skott spike subset/);
+  assert.throws(
+    () => parseSource("fn main() { loop { break 42; } }"),
+    /outside the Skott spike subset/,
+  );
   assert.throws(() => parseSource("fn main() { let x = ; }"), /unexpected token/);
   assert.throws(() => parseSource("hello world"), /unsupported top-level/);
 });

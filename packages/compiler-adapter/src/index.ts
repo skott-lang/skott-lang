@@ -13,10 +13,7 @@ export {
   type EnsureOptions,
   type EnsureResult,
 } from "./ensure.ts";
-export {
-  canonicalManifestText,
-  computeCanonicalManifestHash,
-} from "./manifest.ts";
+export { canonicalManifestText, computeCanonicalManifestHash } from "./manifest.ts";
 export {
   SUPPORTED_REV_PREFIX,
   compilerAdapterForRev,

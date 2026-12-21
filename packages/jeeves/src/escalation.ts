@@ -17,7 +17,10 @@ export function estimateTokensChars4(text: string): number {
 }
 
 function oneLine(value: string): string {
-  return value.replace(/[\r\n]+/g, " ").replace(/\s+/g, " ").trim();
+  return value
+    .replace(/[\r\n]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
 }
 
 function snippetOf(payload: string): string {
@@ -40,6 +43,7 @@ export function escalationPreviewLine(input: {
 }): string {
   const estimate = estimateTokensChars4(input.payload);
   const provider = oneLine(input.provider).length > 0 ? oneLine(input.provider) : "unconfigured";
-  const snapshot = oneLine(input.modelSnapshotId).length > 0 ? oneLine(input.modelSnapshotId) : "unconfigured";
+  const snapshot =
+    oneLine(input.modelSnapshotId).length > 0 ? oneLine(input.modelSnapshotId) : "unconfigured";
   return `escalate preview: ${input.decision.reason} — send "${snippetOf(input.payload)}" to ${provider} (${snapshot}) · ~${estimate} tokens (estimate, chars/4); nothing sent without --yes or a per-project allow`;
 }

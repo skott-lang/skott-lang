@@ -21,4 +21,5 @@ site/dist/
 .internal/brainstorm/spikes/S3-transpiler/samples/*/expected.rt
 corpus/tools/out/
 packages/*/dist/
+*.tsbuildinfo
 site/.astro/

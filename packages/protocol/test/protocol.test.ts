@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { DiagnosticSchema, GetJobInputSchema, JobSchema, JobViewSchema, SCHEMA_VERSION, toUtf16Col } from "../src/index.ts";
+import {
+  DiagnosticSchema,
+  GetJobInputSchema,
+  JobSchema,
+  JobViewSchema,
+  SCHEMA_VERSION,
+  toUtf16Col,
+} from "../src/index.ts";
 import type { Diagnostic } from "../src/index.ts";
 
 const sample: Diagnostic = {
@@ -33,9 +40,7 @@ test("Diagnostic rejects a sample missing span", () => {
 });
 
 test("Diagnostic rejects 0-based span columns", () => {
-  assert.throws(() =>
-    DiagnosticSchema.parse({ ...sample, span: { ...sample.span, startCol: 0 } }),
-  );
+  assert.throws(() => DiagnosticSchema.parse({ ...sample, span: { ...sample.span, startCol: 0 } }));
 });
 
 // "≡" U+2261 (3 UTF-8 bytes, 1 codepoint, 1 UTF-16 unit), "×" U+00D7
@@ -56,7 +61,11 @@ test("toUtf16Col: units give distinct results for the same character position", 
   assert.equal(toUtf16Col(line, 3, "codepoint"), 3);
   assert.equal(toUtf16Col(line, 3, "utf16"), 3);
   // Raw offsets of "x" differ per unit (10 vs 4 vs 5) yet map to one column.
-  const offsets = [toUtf16Col(line, 10, "byte"), toUtf16Col(line, 4, "codepoint"), toUtf16Col(line, 5, "utf16")];
+  const offsets = [
+    toUtf16Col(line, 10, "byte"),
+    toUtf16Col(line, 4, "codepoint"),
+    toUtf16Col(line, 5, "utf16"),
+  ];
   assert.deepEqual(new Set(offsets), new Set([5]));
 });
 
@@ -90,12 +99,19 @@ test("Job parses the architecture shape incl. result and progress", () => {
 
 test("Job rejects exit outside 0..4, unknown state, and unknown keys (strict)", () => {
   const base = {
-    schemaVersion: 1, id: "x", kind: "build", state: "running",
-    createdAt: "2026-12-20T00:00:00.000Z", host: "r38",
+    schemaVersion: 1,
+    id: "x",
+    kind: "build",
+    state: "running",
+    createdAt: "2026-12-20T00:00:00.000Z",
+    host: "r38",
     progress: { seq: 0, phase: "queued", lastLine: "" },
     logPath: "log.ndjson",
   };
-  assert.equal(JobSchema.safeParse({ ...base, result: { exit: 5, diagnostics: [], artifacts: [] } }).success, false);
+  assert.equal(
+    JobSchema.safeParse({ ...base, result: { exit: 5, diagnostics: [], artifacts: [] } }).success,
+    false,
+  );
   assert.equal(JobSchema.safeParse({ ...base, state: "exploded" }).success, false);
   assert.equal(JobSchema.safeParse({ ...base, surprise: true }).success, false);
   assert.equal(JobSchema.safeParse(base).success, true);
@@ -103,14 +119,32 @@ test("Job rejects exit outside 0..4, unknown state, and unknown keys (strict)", 
 
 test("JobView carries the get_job delta; GetJobInput validates since/severity/limit", () => {
   const view = JobViewSchema.parse({
-    schemaVersion: 1, id: "x", kind: "check", state: "running",
-    createdAt: "2026-12-20T00:00:00.000Z", host: "local",
-    progress: { seq: 2, phase: "running", lastLine: "hi" }, logPath: "log.ndjson",
-    entries: [{ seq: 2, ts: "2026-12-20T00:00:01.000Z", phase: "running", lastLine: "hi", severity: "error" }],
-    nextSinceSeq: 2, hasMore: false,
+    schemaVersion: 1,
+    id: "x",
+    kind: "check",
+    state: "running",
+    createdAt: "2026-12-20T00:00:00.000Z",
+    host: "local",
+    progress: { seq: 2, phase: "running", lastLine: "hi" },
+    logPath: "log.ndjson",
+    entries: [
+      {
+        seq: 2,
+        ts: "2026-12-20T00:00:01.000Z",
+        phase: "running",
+        lastLine: "hi",
+        severity: "error",
+      },
+    ],
+    nextSinceSeq: 2,
+    hasMore: false,
   });
   assert.equal(view.entries[0]?.severity, "error");
-  assert.equal(GetJobInputSchema.safeParse({ jobId: "x", sinceSeq: 2, severity: "warning", limit: 10 }).success, true);
+  assert.equal(
+    GetJobInputSchema.safeParse({ jobId: "x", sinceSeq: 2, severity: "warning", limit: 10 })
+      .success,
+    true,
+  );
   assert.equal(GetJobInputSchema.safeParse({ jobId: "x", sinceSeq: -1 }).success, false);
   assert.equal(GetJobInputSchema.safeParse({ jobId: "x", limit: 0 }).success, false);
   assert.equal(GetJobInputSchema.safeParse({ jobId: "x", severity: "fatal" }).success, false);

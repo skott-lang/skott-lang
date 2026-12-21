@@ -42,7 +42,12 @@ test("install-remote.sh: idempotent — second run reports no change and skips r
       cwd: repoRoot,
       encoding: "utf8",
       timeout: 120_000,
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_LOG: log, FAKE_STATE: state },
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ""}`,
+        FAKE_LOG: log,
+        FAKE_STATE: state,
+      },
     });
   const first = run();
   assert.equal(first.status, 0, `first install failed:\n${first.stdout}\n${first.stderr}`);
@@ -55,7 +60,11 @@ test("install-remote.sh: idempotent — second run reports no change and skips r
   assert.match(second.stdout, /no change/);
   const afterSecond = readFileSync(log, "utf8").slice(afterFirst.length);
   assert.doesNotMatch(afterSecond, /rsync /, "second run skips the tree sync (idempotent branch)");
-  assert.match(second.stdout, /"version":"0\.1\.0"/, "version still verified on the no-change path");
+  assert.match(
+    second.stdout,
+    /"version":"0\.1\.0"/,
+    "version still verified on the no-change path",
+  );
 });
 
 test("install-remote.sh --role: sets host.role on install AND no-change paths; bogus role refused", () => {
@@ -92,13 +101,22 @@ test("install-remote.sh --role: sets host.role on install AND no-change paths; b
       cwd: repoRoot,
       encoding: "utf8",
       timeout: 120_000,
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH ?? ""}`, FAKE_LOG: log, FAKE_STATE: state },
+      env: {
+        ...process.env,
+        PATH: `${bin}:${process.env.PATH ?? ""}`,
+        FAKE_LOG: log,
+        FAKE_STATE: state,
+      },
     });
   const bad = run(["skott@fakehost", "--role", "bogus"]);
   assert.notEqual(bad.status, 0, "bogus role must be refused");
   const first = run(["skott@fakehost", "--role", "run"]);
   assert.equal(first.status, 0, `install failed:\n${first.stdout}\n${first.stderr}`);
-  assert.match(readFileSync(log, "utf8"), /config set host\.role run/, "role applied on install path");
+  assert.match(
+    readFileSync(log, "utf8"),
+    /config set host\.role run/,
+    "role applied on install path",
+  );
   const afterFirst = readFileSync(log, "utf8");
   const second = run(["skott@fakehost", "--role", "run"]);
   assert.equal(second.status, 0, `no-change run failed:\n${second.stdout}\n${second.stderr}`);
@@ -106,4 +124,3 @@ test("install-remote.sh --role: sets host.role on install AND no-change paths; b
   const afterSecond = readFileSync(log, "utf8").slice(afterFirst.length);
   assert.match(afterSecond, /config set host\.role run/, "role applied even on the no-change path");
 });
-

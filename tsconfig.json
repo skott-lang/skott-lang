@@ -1,0 +1,14 @@
+{
+  "files": [],
+  "references": [
+    { "path": "packages/protocol" },
+    { "path": "packages/policy-sandbox" },
+    { "path": "packages/transpiler" },
+    { "path": "packages/translate" },
+    { "path": "packages/compiler-adapter" },
+    { "path": "packages/jeeves" },
+    { "path": "packages/bench" },
+    { "path": "packages/mcp" },
+    { "path": "packages/cli" }
+  ]
+}

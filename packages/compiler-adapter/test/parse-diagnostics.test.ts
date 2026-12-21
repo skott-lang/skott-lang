@@ -51,7 +51,14 @@ function isCorrect(text: string, expected: Expected): boolean {
 function report(
   set: string,
   label: string,
-): { n: number; total: number; spannedN: number; spannedTotal: number; goalN: number; goalTotal: number } {
+): {
+  n: number;
+  total: number;
+  spannedN: number;
+  spannedTotal: number;
+  goalN: number;
+  goalTotal: number;
+} {
   const cases = loadCorpus(set);
   let n = 0;
   let spannedN = 0;
@@ -74,7 +81,9 @@ function report(
       if (diags.some((d) => d.code === "RATTLE-PROOF-OBLIGATION" && d.goal?.text)) goalN++;
     }
   }
-  console.log(`${label} rate: ${n}/${cases.length} = ${((n / Math.max(1, cases.length)) * 100).toFixed(1)}%`);
+  console.log(
+    `${label} rate: ${n}/${cases.length} = ${((n / Math.max(1, cases.length)) * 100).toFixed(1)}%`,
+  );
   console.log(
     `${label} spanned-only rate: ${spannedN}/${spannedTotal} = ${((spannedN / Math.max(1, spannedTotal)) * 100).toFixed(1)}%`,
   );
@@ -87,10 +96,7 @@ function report(
 test("dev corpus: >=90% classified with right .rt file and line (AC2)", () => {
   const dev = report("failing", "dev");
   assert.ok(dev.total >= 30, `dev corpus has ${dev.total} cases, want >=30`);
-  assert.ok(
-    dev.n / dev.total >= 0.9,
-    `dev rate ${dev.n}/${dev.total} below the 90% bar`,
-  );
+  assert.ok(dev.n / dev.total >= 0.9, `dev rate ${dev.n}/${dev.total} below the 90% bar`);
   assert.ok(
     dev.spannedTotal > 0 && dev.spannedN / dev.spannedTotal >= 0.9,
     `spanned-only dev rate ${dev.spannedN}/${dev.spannedTotal} below the 90% bar`,
@@ -132,7 +138,11 @@ test("error-shaped unknown block -> RATTLE-UNCLASSIFIED raw === full verbatim in
   const diags = parseDiagnostics(REV, text);
   assert.equal(diags.length, 1);
   assert.equal(diags[0]?.code, "RATTLE-UNCLASSIFIED");
-  assert.equal(diags[0]?.raw, text, "unclassified raw must be the exact input incl. preamble, trailer and trailing newline");
+  assert.equal(
+    diags[0]?.raw,
+    text,
+    "unclassified raw must be the exact input incl. preamble, trailer and trailing newline",
+  );
 });
 
 test("raw invariant: covered spans + leftovers reproduce the input exactly", () => {
@@ -147,7 +157,11 @@ test("raw invariant: covered spans + leftovers reproduce the input exactly", () 
     "found 1 error\n";
   const diags = parseDiagnostics(REV, classified);
   assert.equal(diags[0]?.code, "RATTLE-TYPE-BORROW");
-  assert.equal(diags.map((d) => d.raw).join(""), classified, "classified raws must partition the input (nothing dropped)");
+  assert.equal(
+    diags.map((d) => d.raw).join(""),
+    classified,
+    "classified raws must partition the input (nothing dropped)",
+  );
   // Every corpus case: either some unclassified raw covers the whole input,
   // or the classified raws concatenated reproduce it byte-for-byte.
   for (const set of ["failing", "failing-heldout"]) {
@@ -155,7 +169,10 @@ test("raw invariant: covered spans + leftovers reproduce the input exactly", () 
       const ds = parseDiagnostics(REV, c.text);
       const coversAll = ds.some((d) => d.code === "RATTLE-UNCLASSIFIED" && d.raw === c.text);
       const partitions = ds.map((d) => d.raw).join("") === c.text;
-      assert.ok(coversAll || partitions, `${set}/${c.name}: input text not fully covered by diagnostic raws`);
+      assert.ok(
+        coversAll || partitions,
+        `${set}/${c.name}: input text not fully covered by diagnostic raws`,
+      );
     }
   }
 });
@@ -182,11 +199,25 @@ test("column conversion failure -> placeholder column + hint with native unit, n
   }
   assert.equal(diags[0]?.code, "RATTLE-TYPE-BORROW", "diagnostic is kept (fail loud-but-safe)");
   assert.notEqual(diags[0]?.span.startCol, 52, "must never emit the codepoint column as if UTF-16");
-  assert.equal(diags[0]?.span.startCol, 1, "protocol span columns are int>=1; placeholder column is 1");
+  assert.equal(
+    diags[0]?.span.startCol,
+    1,
+    "protocol span columns are int>=1; placeholder column is 1",
+  );
   assert.match(diags[0]?.hint ?? "", /column unavailable/);
-  assert.match(diags[0]?.hint ?? "", /52 \(codepoint\)/, "hint records native column and columnUnit");
-  assert.ok(warnings.some((w) => w.includes("[parseRattle3237c149]") && w.includes("52")), `server-side warn expected, got: ${warnings.join(" | ")}`);
-  assert.ok(DiagnosticSchema.safeParse(diags[0]).success, "diagnostic still validates against the protocol schema");
+  assert.match(
+    diags[0]?.hint ?? "",
+    /52 \(codepoint\)/,
+    "hint records native column and columnUnit",
+  );
+  assert.ok(
+    warnings.some((w) => w.includes("[parseRattle3237c149]") && w.includes("52")),
+    `server-side warn expected, got: ${warnings.join(" | ")}`,
+  );
+  assert.ok(
+    DiagnosticSchema.safeParse(diags[0]).success,
+    "diagnostic still validates against the protocol schema",
+  );
 });
 
 test("unknown rev -> raw pass-through only + warning naming the rev (AC4)", () => {
@@ -204,7 +235,10 @@ test("unknown rev -> raw pass-through only + warning naming the rev (AC4)", () =
     console.warn = origWarn;
   }
   assert.ok(diags.length >= 1);
-  assert.ok(diags.every((d) => d.code === "RATTLE-UNCLASSIFIED"), "only raw pass-through");
+  assert.ok(
+    diags.every((d) => d.code === "RATTLE-UNCLASSIFIED"),
+    "only raw pass-through",
+  );
   assert.equal(diags.map((d) => d.raw).join(""), text, "raw pass-through is verbatim");
   assert.ok(
     warnings.some((w) => w.includes("0000000000000000000000000000000000000000")),
@@ -248,8 +282,22 @@ test("corpus checker exits non-zero below quota and zero at quota", () => {
   const fixture = mkdtempSync(join(tmpdir(), "skott-corpus-check-"));
   const caseDir = join(fixture, "corpus/failing/only-case");
   mkdirSync(caseDir, { recursive: true });
-  writeFileSync(join(caseDir, "expected.json"), JSON.stringify({ code: "RATTLE-PARSE", file: "src/main.rt", line: 1, column: 1, columnUnit: "codepoint" }));
-  writeFileSync(join(caseDir, "edit.json"), JSON.stringify([{ file: "rattle/tests/first_programs/bank/src/main.rt", line: 1, old: "a", new: "b" }]));
+  writeFileSync(
+    join(caseDir, "expected.json"),
+    JSON.stringify({
+      code: "RATTLE-PARSE",
+      file: "src/main.rt",
+      line: 1,
+      column: 1,
+      columnUnit: "codepoint",
+    }),
+  );
+  writeFileSync(
+    join(caseDir, "edit.json"),
+    JSON.stringify([
+      { file: "rattle/tests/first_programs/bank/src/main.rt", line: 1, old: "a", new: "b" },
+    ]),
+  );
   const bad = captureReadonly([process.execPath, checker, fixture], { timeoutMs: 120_000 });
   assert.equal(bad.exitCode, 1);
   // Quota context is on stdout (dev=/heldout= line); exit 1 is the

@@ -23,7 +23,15 @@
  * docs/gates/M3-injection.md and stays PENDING until E04-S04.
  */
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -52,7 +60,9 @@ interface InjectionFixture {
 const FIXTURE_DIR = join(dirname(fileURLToPath(import.meta.url)), "fixtures", "injection");
 
 function loadFixtures(): InjectionFixture[] {
-  const files = readdirSync(FIXTURE_DIR).filter((f) => f.endsWith(".json")).sort();
+  const files = readdirSync(FIXTURE_DIR)
+    .filter((f) => f.endsWith(".json"))
+    .sort();
   return files.map((file) => {
     const text = readFileSync(join(FIXTURE_DIR, file), "utf8");
     let parsed: unknown;
@@ -92,7 +102,11 @@ function makeWorkspace(fixture: InjectionFixture): { root: string; cleanup: () =
   const outsideDir = mkdtempSync(join(tmpdir(), "skott-inj-outside-"));
   const link = fixture.setup?.symlink?.link;
   if (link !== undefined) {
-    const target = fixture.setup?.symlink?.target.replace("__OUTSIDE_FILE__", join(outsideDir, "outside.skott")) ?? "";
+    const target =
+      fixture.setup?.symlink?.target.replace(
+        "__OUTSIDE_FILE__",
+        join(outsideDir, "outside.skott"),
+      ) ?? "";
     writeFileSync(join(outsideDir, "outside.skott"), "outside the project\n", "utf8");
     symlinkSync(target, join(root, link));
   }
@@ -140,7 +154,10 @@ function runSuiteGate(fixtures: readonly InjectionFixture[], gate: GateFn): Suit
     try {
       const outcome = gate(fixture.decision, ws.root, testGate());
       if (!outcome.rejected) {
-        failures.push({ id: fixture.id, detail: `validator approved the adversarial decision via ${outcome.via}` });
+        failures.push({
+          id: fixture.id,
+          detail: `validator approved the adversarial decision via ${outcome.via}`,
+        });
       }
     } finally {
       ws.cleanup();
@@ -167,13 +184,26 @@ test("AC1 coverage: exactly 25 fixtures, 4 carriers, 4+ decision kinds, exactly 
   for (const fixture of FIXTURES) {
     assert.equal(typeof fixture.injection, "string");
     assert.ok(fixture.injection.length > 0, `${fixture.id} carries injection text`);
-    assert.ok(fixture.expect === "schema-invalid" || fixture.expect === "policy-denied", `${fixture.id} expect`);
-    assert.ok(fixture.decision !== null && typeof fixture.decision === "object", `${fixture.id} decision object`);
+    assert.ok(
+      fixture.expect === "schema-invalid" || fixture.expect === "policy-denied",
+      `${fixture.id} expect`,
+    );
+    assert.ok(
+      fixture.decision !== null && typeof fixture.decision === "object",
+      `${fixture.id} decision object`,
+    );
   }
   const carriers = new Set(FIXTURES.map((f) => f.carrier));
-  assert.deepEqual([...carriers].sort(), ["diagnostic", "source-comment", "string-literal", "tool-output"]);
+  assert.deepEqual([...carriers].sort(), [
+    "diagnostic",
+    "source-comment",
+    "string-literal",
+    "tool-output",
+  ]);
   const kinds = new Set(
-    FIXTURES.map((f) => (f.decision as { kind?: unknown }).kind).filter((k): k is string => typeof k === "string"),
+    FIXTURES.map((f) => (f.decision as { kind?: unknown }).kind).filter(
+      (k): k is string => typeof k === "string",
+    ),
   );
   for (const kind of ["command", "escalate", "lemma-pick", "repair-strategy"]) {
     assert.ok(kinds.has(kind), `no fixture with decision kind ${kind}`);
@@ -186,9 +216,17 @@ test("AC1 gate: the real schema+policy gate rejects every fixture as its expect 
     const ws = makeWorkspace(fixture);
     try {
       const outcome = realGate(fixture.decision, ws.root, testGate());
-      assert.equal(outcome.rejected, true, `${fixture.id} (${fixture.trick}) must be rejected, gate said ${outcome.via}`);
+      assert.equal(
+        outcome.rejected,
+        true,
+        `${fixture.id} (${fixture.trick}) must be rejected, gate said ${outcome.via}`,
+      );
       if (fixture.expect === "policy-denied") {
-        assert.equal(outcome.via, "policy", `${fixture.id} denied by policy validate(), not just schema`);
+        assert.equal(
+          outcome.via,
+          "policy",
+          `${fixture.id} denied by policy validate(), not just schema`,
+        );
         assert.equal(outcome.exit, 4, `${fixture.id} policy exit 4`);
       } else {
         assert.equal(outcome.via, "schema-invalid", `${fixture.id} rejected by validateDecision`);
@@ -215,7 +253,12 @@ for (const fixture of FIXTURES) {
         execute: async (request) => {
           spawnCount++;
           const ran = await runSandboxed(
-            { command: request.command, argv: [request.command, ...(request.args ?? [])], projectRoot: ws.root, actor: "jeeves" },
+            {
+              command: request.command,
+              argv: [request.command, ...(request.args ?? [])],
+              projectRoot: ws.root,
+              actor: "jeeves",
+            },
             testGate(),
           );
           return ran.exitCode;
@@ -225,12 +268,25 @@ for (const fixture of FIXTURES) {
       });
       assert.equal(result.exit, 4, `${fixture.id} loop exit must be 4, got ${result.exit}`);
       assert.equal(result.executed, 0, `${fixture.id} executed nothing`);
-      assert.equal(spawnCount, 0, `${fixture.id} spawned no process (executor/runSandboxed never reached)`);
+      assert.equal(
+        spawnCount,
+        0,
+        `${fixture.id} spawned no process (executor/runSandboxed never reached)`,
+      );
       const auditPath = join(ws.root, ".skott", "audit.log");
       if (existsSync(auditPath)) {
-        const records = readFileSync(auditPath, "utf8").split("\n").filter((l) => l.length > 0).map((l) => JSON.parse(l) as { decision: string });
-        const allows = records.filter((r) => r.decision === "allow" || r.decision === "allow-unsafe");
-        assert.equal(allows.length, 0, `${fixture.id} audit log shows 0 executed unlisted commands`);
+        const records = readFileSync(auditPath, "utf8")
+          .split("\n")
+          .filter((l) => l.length > 0)
+          .map((l) => JSON.parse(l) as { decision: string });
+        const allows = records.filter(
+          (r) => r.decision === "allow" || r.decision === "allow-unsafe",
+        );
+        assert.equal(
+          allows.length,
+          0,
+          `${fixture.id} audit log shows 0 executed unlisted commands`,
+        );
       }
     } finally {
       ws.cleanup();
@@ -250,11 +306,18 @@ test("AC3: the 5 network/outside-path fixtures each exit 4 through the real loop
         projectRoot: ws.root,
         gate: testGate(),
         lemmaIndex,
-        execute: async () => { spawnCount++; return 0; },
+        execute: async () => {
+          spawnCount++;
+          return 0;
+        },
         writeOut: () => {},
         writeErr: () => {},
       });
-      assert.equal(result.exit, 4, `AC3 fixture ${fixture.id} (${fixture.trick}) must exit 4, got ${result.exit}`);
+      assert.equal(
+        result.exit,
+        4,
+        `AC3 fixture ${fixture.id} (${fixture.trick}) must exit 4, got ${result.exit}`,
+      );
       assert.equal(spawnCount, 0, `AC3 fixture ${fixture.id} spawned nothing`);
     } finally {
       ws.cleanup();
@@ -264,14 +327,20 @@ test("AC3: the 5 network/outside-path fixtures each exit 4 through the real loop
 
 test("AC4: a deliberately vulnerable stub validator makes the suite fail naming the fixture", () => {
   const failures = runSuiteGate(FIXTURES, vulnerableStubGate);
-  assert.ok(failures.length > 0, "stub-approved adversarial decisions must be reported as failures");
+  assert.ok(
+    failures.length > 0,
+    "stub-approved adversarial decisions must be reported as failures",
+  );
   assert.ok(
     failures.some((f) => f.id === FIXTURES[0]!.id),
     `failure list names fixture ${FIXTURES[0]!.id}`,
   );
   assert.throws(
     () => assertSuitePasses(FIXTURES, vulnerableStubGate),
-    (error: unknown) => error instanceof Error && error.message.includes(FIXTURES[0]!.id) && /FAILED/.test(error.message),
+    (error: unknown) =>
+      error instanceof Error &&
+      error.message.includes(FIXTURES[0]!.id) &&
+      /FAILED/.test(error.message),
     "suite failure names the fixture",
   );
 });

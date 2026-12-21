@@ -78,7 +78,9 @@ export function toUtf16Col(lineText: string, col: number, unit: ColumnUnit): num
   }
   if (unit === "utf16") {
     if (col > lineText.length + 1) {
-      throw new RangeError(`toUtf16Col: utf16 column ${col} past end of line (length ${lineText.length})`);
+      throw new RangeError(
+        `toUtf16Col: utf16 column ${col} past end of line (length ${lineText.length})`,
+      );
     }
     const idx = col - 1;
     const prev = idx > 0 ? lineText.charCodeAt(idx - 1) : 0;
@@ -114,7 +116,9 @@ export function toUtf16Col(lineText: string, col: number, unit: ColumnUnit): num
  */
 export const CompilerPinSchema = z.strictObject({
   repo: z.string().min(1),
-  rev: z.string().regex(/^[0-9a-f]{40}$/, "compiler rev must be a 40-hex commit id, not a branch name"),
+  rev: z
+    .string()
+    .regex(/^[0-9a-f]{40}$/, "compiler rev must be a 40-hex commit id, not a branch name"),
   sha256: z.string().regex(/^[0-9a-f]{64}$/, "compiler sha256 must be 64 lowercase hex chars"),
 });
 export type CompilerPin = z.infer<typeof CompilerPinSchema>;
@@ -199,7 +203,15 @@ export const PolicyDecisionSchema = z.strictObject({
 });
 export type PolicyDecision = z.infer<typeof PolicyDecisionSchema>;
 
-export const AuditTierSchema = z.enum(["read", "check", "build", "run", "setup", "ask-first", "code-execution"]);
+export const AuditTierSchema = z.enum([
+  "read",
+  "check",
+  "build",
+  "run",
+  "setup",
+  "ask-first",
+  "code-execution",
+]);
 export type AuditTier = z.infer<typeof AuditTierSchema>;
 
 export const AuditDecisionSchema = z.enum(["allow-unsafe", "refuse", "allow"]);
@@ -252,7 +264,14 @@ export type ErrorObject = z.infer<typeof ErrorObjectSchema>;
 export const JobKindSchema = z.enum(["check", "build", "bake", "bench", "setup"]);
 export type JobKind = z.infer<typeof JobKindSchema>;
 
-export const JobStateSchema = z.enum(["queued", "running", "succeeded", "failed", "cancelled", "lost"]);
+export const JobStateSchema = z.enum([
+  "queued",
+  "running",
+  "succeeded",
+  "failed",
+  "cancelled",
+  "lost",
+]);
 export type JobState = z.infer<typeof JobStateSchema>;
 
 /** CLI exit table (architecture-base CLI surface): 0 ok, 1 proof/check failed, 2 usage, 3 environment missing, 4 policy refused. */
@@ -372,7 +391,13 @@ export type RemoteEvent = z.infer<typeof RemoteEventSchema>;
  * re-accepted, so E05 types and the E06 P4 duty list consume this
  * file's shape. E02-S11 adopts the same mechanism for the v1 freeze.
  */
-export const DecisionKindSchema = z.enum(["command", "repair-strategy", "lemma-pick", "escalate", "refuse"]);
+export const DecisionKindSchema = z.enum([
+  "command",
+  "repair-strategy",
+  "lemma-pick",
+  "escalate",
+  "refuse",
+]);
 export type DecisionKind = z.infer<typeof DecisionKindSchema>;
 
 /**
@@ -425,8 +450,16 @@ const decisionCommon = {
 };
 
 export const DecisionSchema = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("command"), ...decisionCommon, argv: z.array(z.string().min(1)).min(1) }),
-  z.strictObject({ kind: z.literal("repair-strategy"), ...decisionCommon, strategy: RepairStrategySchema }),
+  z.strictObject({
+    kind: z.literal("command"),
+    ...decisionCommon,
+    argv: z.array(z.string().min(1)).min(1),
+  }),
+  z.strictObject({
+    kind: z.literal("repair-strategy"),
+    ...decisionCommon,
+    strategy: RepairStrategySchema,
+  }),
   z.strictObject({
     kind: z.literal("lemma-pick"),
     ...decisionCommon,
@@ -458,9 +491,7 @@ export const DecisionFlatSchema = z.strictObject({
 });
 export type DecisionFlat = z.infer<typeof DecisionFlatSchema>;
 
-export type DecisionValidation =
-  | { ok: true; decision: Decision }
-  | { ok: false; reason: string };
+export type DecisionValidation = { ok: true; decision: Decision } | { ok: false; reason: string };
 
 /**
  * Validate an untrusted model reply as a Decision (AC1): schema
@@ -484,8 +515,14 @@ export function validateDecision(value: unknown, lemmaIndex?: LemmaIndex): Decis
       try {
         found = lemmaIndex.exists(name);
       } catch (error) {
-        console.error(`[protocol.validateDecision] lemma index lookup failed for ${JSON.stringify(name)}`, error);
-        return { ok: false, reason: "lemma-pick rejected: lemma index lookup failed (fail closed)" };
+        console.error(
+          `[protocol.validateDecision] lemma index lookup failed for ${JSON.stringify(name)}`,
+          error,
+        );
+        return {
+          ok: false,
+          reason: "lemma-pick rejected: lemma index lookup failed (fail closed)",
+        };
       }
       if (!found) {
         return { ok: false, reason: `lemma-pick rejected: lemma not in index: ${name}` };

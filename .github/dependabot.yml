@@ -1,0 +1,12 @@
+# Dependabot (E01-S03 AC4): the three exact-pinned dependencies below are
+# bumped deliberately by hand (snapshot review), never automatically.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+    ignore:
+      - dependency-name: "@modelcontextprotocol/sdk"
+      - dependency-name: "zod"
+      - dependency-name: "typescript"

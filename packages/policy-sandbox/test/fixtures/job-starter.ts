@@ -8,7 +8,12 @@
 import { startJob } from "../../src/index.ts";
 
 const [jobsRoot, queueDir, projectRoot, argvJson] = process.argv.slice(2);
-if (jobsRoot === undefined || queueDir === undefined || projectRoot === undefined || argvJson === undefined) {
+if (
+  jobsRoot === undefined ||
+  queueDir === undefined ||
+  projectRoot === undefined ||
+  argvJson === undefined
+) {
   console.error("[job-starter] usage: job-starter <jobsRoot> <queueDir> <projectRoot> <argvJson>");
   process.exit(2);
 }
