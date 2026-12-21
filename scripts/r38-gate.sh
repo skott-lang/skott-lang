@@ -385,6 +385,22 @@ EOF
 
 BZ="nice -n 15 taskset -c 0-23 $BAZEL --output_user_root=$GATE/bazel-root"
 
+# copy_fresh: copy a bazel-bin output to a persistent dest, fail closed.
+# Bazel leaves outputs read-only (-r-xr-xr-x), so a plain `cp` onto a
+# previous run's copy fails EACCES — and an unchecked cp then let the
+# leg run/pass on the STALE binary (E09-S02 round 2). install(1)
+# unlinks the dest first; the explicit rm -f keeps that guarantee
+# obvious. The dest sha256 must equal the source sha256, and is logged.
+copy_fresh() { # $1 src $2 dest $3 label
+  rm -f "$2" || return 1
+  install -m 0755 "$1" "$2" || return 1
+  local src_sha dst_sha
+  src_sha="$(sha256sum "$1" | cut -d' ' -f1)" || return 1
+  dst_sha="$(sha256sum "$2" | cut -d' ' -f1)" || return 1
+  [ -n "$src_sha" ] && [ "$src_sha" = "$dst_sha" ] || return 1
+  echo "SHA256 $3 $dst_sha"
+}
+
 # --- stdnet set (E09-S01/SPK-STDNET): authored probes in docs/gates/m7-stdnet-probes ---
 # Builds on r38 (proved target = the `contracts` mechanics: the default
 # rattle_binary, plus an `<name>_unproved` proved=False twin for p1-p6/p8),
@@ -392,7 +408,7 @@ BZ="nice -n 15 taskset -c 0-23 $BAZEL --output_user_root=$GATE/bazel-root"
 # builds proved with axioms=["p7_axiom_c::probe_inc"] and cc_deps on the
 # authored C shim, and dumps NAME.verdict + NAME.verdict.axioms.
 if [ "$DIR" = stdnet ]; then
-  stdnet_count=0
+  stdnet_count=0; copy_fail=0
   mkdir -p "$GATE/stdnet-out"
   echo "--- system cc probe_inc.c (Path B shim toolchain check)"
   if cc -O2 -c "$GATE/stdnet-sync/p7_axiom_c/probe_inc.c" -o "$GATE/stdnet-out/probe_inc.o" 2>"$GATE/stdnet-out/probe_inc.cc.log" </dev/null; then
@@ -439,7 +455,11 @@ EOF
       if $BZ build "//$crate:${name}_unproved" >"$logu" 2>&1 </dev/null; then bld="pass"; else bld="fail"; fi
     fi
     bin="$SRC/rattle/bazel-bin/$crate/$name"
-    if [ -f "$bin" ]; then cp "$bin" "$GATE/stdnet-out/$name"; fi
+    if [ -f "$bin" ]; then
+      copy_fresh "$bin" "$GATE/stdnet-out/$name" "stdnet-$name" || copy_fail=1
+    else
+      rm -f "$GATE/stdnet-out/$name"
+    fi
     err=""
     if [ "$prv" = fail ]; then err="$(grep -m1 -E 'ERROR:|error:' "$logp" | sed 's/\t/ /g; s/  */ /g' | cut -c1-200)"; fi
     printf 'RESULT\t%s\tproved=%s\tunproved=%s\t%s\n' "$name" "$prv" "$bld" "$err"
@@ -449,6 +469,7 @@ EOF
   done
   echo "SUMMARY stdnet done probes=$stdnet_count (binaries in $GATE/stdnet-out)"
   if [ "$stdnet_count" = "0" ]; then echo "RESULT\tstdnet\tFAIL\tzero probes compared (fail closed)"; echo "GATE FAIL"; exit 1; fi
+  if [ "$copy_fail" = "1" ]; then echo "RESULT\tstdnet-copy\tFAIL\tcopy of a bazel-bin output failed (fail closed)"; echo "GATE FAIL"; exit 1; fi
   exit 0
 fi
 
@@ -613,7 +634,10 @@ if [ "$DIR" = json ]; then
     fail=1
   fi
   if [ -x "$HARNESS_BIN" ]; then
-    cp "$HARNESS_BIN" "$GATE/json-out/json_harness"
+    if ! copy_fresh "$HARNESS_BIN" "$GATE/json-out/json_harness" json_harness; then
+      echo "RESULT\tjson-harness-copy\tfail (cannot stage fresh harness binary)"
+      fail=1
+    fi
     echo "--- json: vendored suite sha256"
     bash "$JSYNC/test/vendor-suite.sh" --verify || fail=1
     echo "--- json: conformance + hand cases"
@@ -703,11 +727,15 @@ if [ "$DIR" = http ]; then
   fi
   HARNESS_BIN="$SRC/rattle/bazel-bin/tests/skott_http/harness/http_harness"
   if [ -x "$HARNESS_BIN" ]; then
-    cp "$HARNESS_BIN" "$GATE/http-out/http_harness"
-    echo "--- http: table / JSON-gate / golden driver"
-    python3 "$HSYNC/http/test/http_test.py" --bin "$HARNESS_BIN" --root "$HSYNC/http" || fail=1
-    echo "--- http: docs + proof-mirror check"
-    python3 "$HSYNC/http/test/check-docs.py" || fail=1
+    if ! copy_fresh "$HARNESS_BIN" "$GATE/http-out/http_harness" http_harness; then
+      echo "RESULT\thttp-harness-copy\tfail (cannot stage fresh harness binary)"
+      fail=1
+    else
+      echo "--- http: table / JSON-gate / golden driver"
+      python3 "$HSYNC/http/test/http_test.py" --bin "$HARNESS_BIN" --root "$HSYNC/http" || fail=1
+      echo "--- http: docs + proof-mirror check"
+      python3 "$HSYNC/http/test/check-docs.py" || fail=1
+    fi
   else
     echo "RESULT\thttp-harness-run\tfail (binary missing)"
     fail=1
