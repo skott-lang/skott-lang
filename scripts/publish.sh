@@ -39,7 +39,9 @@
 #   - Persona words -> neutral words in every non-binary blob EXCEPT
 #     corpus/programs/** (upstream-derived test data: e.g. the name "Wanda"
 #     in the grades program is ordinary data there and must stay byte-exact
-#     for the golden tests).
+#     for the golden tests) and EXCEPT scripts/publish.sh itself (this
+#     script necessarily contains the literal patterns it hunts; the scan
+#     below exempts that one path for persona/home patterns only).
 #
 # Fail-closed scan of the filtered tree AND all commit messages, run after
 # filtering; ANY hit aborts before push:
@@ -62,15 +64,20 @@
 # The public remote is added only inside the temp clone, under the name
 # "public"; the local repo's remotes are never touched. Push is a plain
 # (non-force) push of main, so a non-fast-forward fails loudly instead of
-# rewriting public history.
+# rewriting public history. NOTE: changing the filter logic above rewrites
+# already-published blobs, so the next push legitimately fails non-FF;
+# that one case is republished deliberately with --force-with-lease from a
+# --keep clone after eyeballing the diff (never a blind force push).
 set -euo pipefail
 
 MODE=dry
+KEEP_ON_SUCCESS=0
 SRC=""
 for arg in "$@"; do
   case "$arg" in
     --push) MODE=push ;;
     --dry-run) MODE=dry ;;
+    --keep) KEEP_ON_SUCCESS=1 ;;
     -*) echo "publish: unknown flag: $arg" >&2; exit 2 ;;
     *) [ -z "$SRC" ] || { echo "publish: multiple sources given" >&2; exit 2; }; SRC="$arg" ;;
   esac
@@ -90,7 +97,7 @@ DIRTY="$(git -C "$SRC" status --porcelain | wc -l | tr -d ' ')"
 
 TMP="$(mktemp -d "${TMPDIR:-/tmp}/skott-publish.XXXXXX")"
 KEEP=0
-cleanup() { [ "$KEEP" = 0 ] && rm -rf "$TMP"; true; }
+cleanup() { [ "$KEEP" = 0 ] && [ "$KEEP_ON_SUCCESS" = 0 ] && rm -rf "$TMP"; true; }
 trap cleanup EXIT
 echo "[publish] work dir: $TMP/repo"
 
@@ -139,6 +146,8 @@ def _repl(m):
     if t[:1].isupper():
         return r[:1].upper() + r[1:]
     return r
+if filename == b"scripts/publish.sh":
+    return (filename, mode, blob_id)
 data = value.get_contents_by_identifier(blob_id)
 if value.is_binary(data):
     return (filename, mode, blob_id)
@@ -234,8 +243,10 @@ for f in files:
             and hashlib.sha256(data).hexdigest() in lock_hashes):
         fail(f"tree: corpus file matches an upstream originals.lock hash: {f}")
     is_binary = b"\0" in data[:8192]
-    scan_text(f, data, check_persona=not f.startswith("corpus/programs/") and not is_binary)
-    if not is_binary:
+    # publish.sh contains the hunted patterns as literals (see header).
+    self_file = f == "scripts/publish.sh"
+    scan_text(f, data, check_persona=not self_file and not f.startswith("corpus/programs/") and not is_binary)
+    if not is_binary and not self_file:
         for pat in HOME_PATS:
             if pat.search(data):
                 fail(f"{f}: absolute home path remains")
