@@ -1,12 +1,12 @@
 {
-  "BENCH_SCHEMA_VERSION": 1,
+  "BENCH_SCHEMA_VERSION": 2,
   "benchResultJsonSchema": {
     "$schema": "https://json-schema.org/draft/2020-12/schema",
     "type": "object",
     "properties": {
       "schemaVersion": {
         "type": "number",
-        "const": 1
+        "const": 2
       },
       "resultId": {
         "type": "string",
@@ -276,6 +276,7 @@
       "startedAt",
       "endedAt",
       "wall",
+      "hostLoad",
       "timingBasis",
       "tokens",
       "runHost",
@@ -294,7 +295,7 @@
     "properties": {
       "schemaVersion": {
         "type": "number",
-        "const": 1
+        "const": 2
       },
       "tag": {
         "type": "string",
@@ -505,6 +506,10 @@
                 "toolTimeMs"
               ],
               "additionalProperties": false
+            },
+            "medianCpuSeconds": {
+              "type": "number",
+              "minimum": 0
             }
           },
           "required": [
@@ -596,7 +601,7 @@
     "additionalProperties": false
   },
   "exampleBenchResult": {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "resultId": "run-1",
     "taskId": "task-a",
     "arm": "verus",
@@ -650,7 +655,7 @@
     "grammarTag": "grammar-v1"
   },
   "exampleBenchReport": {
-    "schemaVersion": 1,
+    "schemaVersion": 2,
     "tag": "bench-v1",
     "generatedAt": "2026-12-21T00:02:00.000Z",
     "runHost": "r141",
@@ -693,7 +698,8 @@
         "medianWall": {
           "llmWaitMs": 1000,
           "toolTimeMs": 2000
-        }
+        },
+        "medianCpuSeconds": 12.5
       }
     ],
     "failures": [

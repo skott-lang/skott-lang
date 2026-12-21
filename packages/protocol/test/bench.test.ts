@@ -63,6 +63,7 @@ const exampleReport: BenchReport = {
       medianTotalTokens: 138, minTotalTokens: 100, maxTotalTokens: 200,
       medianTokens: tokens,
       medianWall: { llmWaitMs: 1000, toolTimeMs: 2000 },
+      medianCpuSeconds: 12.5,
     },
   ],
   failures: [
@@ -72,7 +73,7 @@ const exampleReport: BenchReport = {
 
 test("AC4: BenchResult parses with every required field; each required field is enforced", () => {
   assert.ok(BenchResultSchema.safeParse(exampleResult).success);
-  const required = ["runHost", "buildHost", "toolchain", "harnessCommit", "skottVersion", "compilerRev", "grammarTag", "tokens", "wall", "timingBasis", "schemaVersion"] as const;
+  const required = ["runHost", "buildHost", "toolchain", "harnessCommit", "skottVersion", "compilerRev", "grammarTag", "tokens", "wall", "timingBasis", "schemaVersion", "hostLoad"] as const;
   for (const field of required) {
     const copy: Record<string, unknown> = { ...(exampleResult as unknown as Record<string, unknown>) };
     delete copy[field];
@@ -94,6 +95,9 @@ test("AC3: cpu-seconds basis requires hostLoad above threshold AND cpuSeconds; w
   };
   assert.ok(BenchResultSchema.safeParse(loaded).success, "loaded + cpuSeconds + hostLoad parses");
   const { cpuSeconds: _drop, ...noCpu } = loaded;
+  // HIGH-2 regression: a wall-basis result with NO hostLoad at all must not parse as comparable.
+  const { hostLoad: _dropWall, ...wallNoLoad } = exampleResult;
+  assert.equal(BenchResultSchema.safeParse(wallNoLoad).success, false, "wall basis without hostLoad rejected (evidence is required, never optional)");
   assert.equal(BenchResultSchema.safeParse(noCpu).success, false, "cpu-seconds basis without cpuSeconds rejected");
   const { hostLoad: _drop2, ...noLoad } = loaded;
   assert.equal(BenchResultSchema.safeParse(noLoad).success, false, "cpu-seconds basis without hostLoad rejected");
@@ -136,6 +140,15 @@ test("AC5: BenchReport parses; cell min<=median<=max and successCount<=seeds enf
   noReasons.failures[0]!.reasons = [];
   assert.equal(BenchReportSchema.safeParse(noReasons).success, false, "failure without reasons rejected");
   assert.equal(BenchReportSchema.safeParse({ ...exampleReport, timingComparability: "wall-ish" }).success, false);
+  // BenchCell CPU aggregate: cpu-seconds/mixed reports must carry medianCpuSeconds per cell.
+  const cpuReport = { ...structuredClone(exampleReport), timingComparability: "cpu-seconds" as const };
+  assert.ok(BenchReportSchema.safeParse(cpuReport).success, "cpu-seconds report with medianCpuSeconds per cell parses");
+  const noCpuCell = structuredClone(cpuReport);
+  delete (noCpuCell.cells[0] as unknown as Record<string, unknown>).medianCpuSeconds;
+  assert.equal(BenchReportSchema.safeParse(noCpuCell).success, false, "cpu-seconds report without medianCpuSeconds rejected");
+  const mixedReport = { ...structuredClone(cpuReport), timingComparability: "mixed" as const };
+  assert.equal(BenchReportSchema.safeParse(mixedReport).success, true);
+  assert.equal(BenchReportSchema.safeParse({ ...mixedReport, cells: [{ ...mixedReport.cells[0]!, medianCpuSeconds: undefined }] }).success, false, "mixed report without medianCpuSeconds rejected");
 });
 
 function stable(value: unknown): unknown {
@@ -155,6 +168,13 @@ test("AC5 snapshot + version bump: JSON schemas and examples match bench-snapsho
     exampleBenchResult: unknown;
     exampleBenchReport: unknown;
   };
+  // Independent literal pin (AC5 bump gate): regenerating the snapshot without
+  // bumping BENCH_SCHEMA_VERSION must fail, so the expected version is pinned
+  // here as a literal that BOTH the constant and the snapshot are compared to.
+  // A deliberate schema change updates all three together (const, snapshot, this literal).
+  const EXPECTED_BENCH_SCHEMA_VERSION = 2;
+  assert.equal(BENCH_SCHEMA_VERSION, EXPECTED_BENCH_SCHEMA_VERSION, "BENCH_SCHEMA_VERSION must equal the test-pinned literal (bump const+snapshot+literal together)");
+  assert.equal(snapshot.BENCH_SCHEMA_VERSION, EXPECTED_BENCH_SCHEMA_VERSION, "snapshot version must equal the test-pinned literal");
   assert.equal(snapshot.BENCH_SCHEMA_VERSION, BENCH_SCHEMA_VERSION, "snapshot version must equal BENCH_SCHEMA_VERSION (bump both together)");
   assert.equal(exampleResult.schemaVersion, BENCH_SCHEMA_VERSION);
   assert.equal(exampleReport.schemaVersion, BENCH_SCHEMA_VERSION);

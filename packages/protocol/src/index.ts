@@ -606,7 +606,7 @@ export type GetJobInput = z.infer<typeof GetJobInputSchema>;
  * Schemas and this version — adding a field without bumping the
  * version fails the snapshot test. E06 reads these schemas.
  */
-export const BENCH_SCHEMA_VERSION = 1 as const;
+export const BENCH_SCHEMA_VERSION = 2 as const;
 
 const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/, "sha256 must be 64 lowercase hex chars");
 const gitCommitHex = z.string().regex(/^[0-9a-f]{40}$/, "must be a full 40-hex commit id");
@@ -715,7 +715,8 @@ export const BenchResultSchema = z
     endedAt: z.string().min(1),
     wall: BenchWallTimeSchema,
     cpuSeconds: z.number().min(0).optional(),
-    hostLoad: HostLoadSchema.optional(),
+    /** Required on EVERY result (AC3): a wall-basis claim is only comparable when the load at start was measured at or below threshold, so omitting the evidence must not parse. */
+    hostLoad: HostLoadSchema,
     timingBasis: BenchTimingBasisSchema,
     tokens: BenchTokenBucketsSchema,
     runHost: z.string().min(1),
@@ -736,10 +737,9 @@ export const BenchResultSchema = z
     if (!r.success && r.failureReasons.length === 0) {
       ctx.addIssue({ code: "custom", path: ["failureReasons"], message: "a failed/capped run must list its failure reasons" });
     }
-    const above = r.hostLoad !== undefined && r.hostLoad.loadAverage1m > r.hostLoad.thresholdLoad1m;
+    const above = r.hostLoad.loadAverage1m > r.hostLoad.thresholdLoad1m;
     if (r.timingBasis === "cpu-seconds") {
-      if (r.hostLoad === undefined) ctx.addIssue({ code: "custom", path: ["hostLoad"], message: "cpu-seconds basis requires hostLoad" });
-      else if (!above) ctx.addIssue({ code: "custom", path: ["hostLoad"], message: "cpu-seconds basis requires loadAverage1m above thresholdLoad1m" });
+      if (!above) ctx.addIssue({ code: "custom", path: ["hostLoad"], message: "cpu-seconds basis requires loadAverage1m above thresholdLoad1m" });
       if (r.cpuSeconds === undefined) ctx.addIssue({ code: "custom", path: ["cpuSeconds"], message: "cpu-seconds basis requires cpuSeconds beside wall time" });
     } else if (above) {
       ctx.addIssue({ code: "custom", path: ["timingBasis"], message: "wall basis forbids a loadAverage1m above the recorded threshold; use cpu-seconds basis" });
@@ -776,6 +776,8 @@ export const BenchCellSchema = z.strictObject({
   maxTotalTokens: z.number().int().min(0),
   medianTokens: BenchMedianTokenBucketsSchema,
   medianWall: BenchWallTimeSchema,
+  /** Median CPU-seconds over the cell's seeds, beside medianWall, so cpu-seconds/mixed reports can report CPU per cell (AC3/AC5). Required by the BenchReport refine whenever timingComparability is not "wall". */
+  medianCpuSeconds: z.number().min(0).optional(),
 });
 export type BenchCell = z.infer<typeof BenchCellSchema>;
 
@@ -800,6 +802,7 @@ export const BenchReportSchema = z
   })
   .superRefine((r, ctx) => {
     r.cells.forEach((c, i) => {
+      if (r.timingComparability !== "wall" && c.medianCpuSeconds === undefined) ctx.addIssue({ code: "custom", path: ["cells", i, "medianCpuSeconds"], message: "cpu-seconds/mixed comparability requires medianCpuSeconds per cell" });
       if (c.successCount > c.seeds) ctx.addIssue({ code: "custom", path: ["cells", i, "successCount"], message: "successCount exceeds seeds" });
       if (!(c.minTotalTokens <= c.medianTotalTokens && c.medianTotalTokens <= c.maxTotalTokens)) {
         ctx.addIssue({ code: "custom", path: ["cells", i], message: "min <= median <= max total tokens required" });

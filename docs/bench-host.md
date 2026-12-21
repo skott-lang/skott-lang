@@ -31,34 +31,44 @@ QLoRA probe), which is exactly why the load fallback below exists.
 Recorded threshold: **1-minute load average 4.0** on the run host
 (`hostLoadThresholdLoad1m` in `bench/manifest.json`).
 
+- Every `BenchResult` carries `hostLoad` (a required schema field):
+  a wall-basis claim without the measured load at start does not parse.
 - At or below 4.0, wall time is the comparable number
   (`timingBasis: "wall"` in `BenchResult`).
-- Above 4.0, the result carries `hostLoad` and reports CPU-seconds
+- Above 4.0, the result carries `hostLoad` above the threshold and reports CPU-seconds
   beside wall time (`timingBasis: "cpu-seconds"`); wall numbers from
   such runs are not directly comparable with quiet-host wall numbers.
   The published report states its `timingComparability`
   (`wall` / `cpu-seconds` / `mixed`) so readers know which numbers are
   comparable.
 
-## E04 GPU training window on r141 (AC2b)
+## E04 GPU training window and E05 benchmark timing on r141 (AC2b)
 
-r141's RTX 2080 Super also hosts E04 QLoRA training. The E04 3-day
-training window is scheduled away from E05 benchmark timing runs
-(E04 PRD AC3b); concrete training dates are recorded in the E04 gate
-file. At the time of this decision a QLoRA probe was running on the
-r141 GPU (2026-12-21, per MAIN's brief), and the sampled load above
-reflects it.
+The two date ranges (read them here; no other file is needed):
+
+- **E04 GPU training window: NOT SCHEDULED — no dates booked as of
+  2026-12-21.** The E04 3-day training box (E04 PRD AC3b) has no
+  booked start or end date yet. The only E04 GPU activity observed
+  on r141 is the QLoRA probe running on **2026-12-21** (per MAIN's
+  brief at decision time; the sampled load in the host row above
+  reflects it). When E04 books its 3 days, the literal start and
+  end dates must be written into this section before any E05
+  timing run is booked.
+- **E05 benchmark timing window: NOT SCHEDULED — no dates booked
+  as of 2026-12-21.** No benchmark timing run may be booked until
+  the E04 training dates above are recorded, and booked timing
+  runs must lie entirely outside the E04 window.
 
 **Non-overlap rule:** E05 benchmark *timing* runs on r141 do not run
 while E04 GPU training is active, and do not start when the 1-minute
-load is above the 4.0 threshold above. Timing runs are therefore
-booked outside the E04 training window; the two windows are:
-
-- E04 GPU training window: the 3-day window recorded in the E04 gate
-  file (probe running 2026-12-21; the full training dates land there
-  before freeze).
-- E05 benchmark timing runs: only outside that window, at or below
-  the load threshold.
+load is above the 4.0 threshold above. Non-timing E05 work that does
+not depend on wall/CPU comparability is unaffected. Verifying
+non-overlap therefore reads: (1) the E04 range above (currently the
+empty, unscheduled range, with the 2026-12-21 probe as the only
+observed E04 GPU date), and (2) the E05 timing range above
+(currently empty/unscheduled) — two empty ranges cannot overlap,
+and booking either window requires writing its literal dates here
+first.
 
 ## Verus pins on the run host (AC1/AC6)
 

@@ -64,7 +64,7 @@ echo "zip sha256 OK: $got"
 if [ ! -x "$VERUS_BIN_DIR/verus" ]; then
   echo "--- unpacking Verus $VERUS_VERSION into $VERUS_ROOT"
   nice -n 15 python3 -c 'import sys,zipfile; zipfile.ZipFile(sys.argv[1]).extractall(sys.argv[2])' "$ZIP" "$VERUS_ROOT"
-  chmod +x "$VERUS_BIN_DIR/verus" "$VERUS_BIN_DIR/rust_verify" "$VERUS_BIN_DIR/z3" "$VERUS_BIN_DIR/cargo-verus" 2>/dev/null || true
+  chmod +x "$VERUS_BIN_DIR/verus" "$VERUS_BIN_DIR/rust_verify" "$VERUS_BIN_DIR/z3" "$VERUS_BIN_DIR/cargo-verus"
 fi
 
 if ! command -v rustup >/dev/null 2>&1 || [ ! -x "$CARGO_HOME/bin/rustup" ]; then
@@ -84,8 +84,8 @@ nice -n 15 rustup toolchain install "$RUST_TOOLCHAIN" \
   --component rustc-dev --component rustfmt --component llvm-tools --profile minimal
 
 echo "--- versions and checksums"
-"$VERUS_BIN_DIR/verus" --version || true
-"$VERUS_BIN_DIR/z3" --version || true
+"$VERUS_BIN_DIR/verus" --version
+"$VERUS_BIN_DIR/z3" --version
 "$CARGO_HOME/bin/rustc" +1.100.1 --version --verbose || rustc +1.100.1 --version --verbose
 for f in "$VERUS_BIN_DIR/verus" "$VERUS_BIN_DIR/z3" "$VERUS_BIN_DIR/rust_verify"; do
   printf 'sha256 %s %s\n' "$(sha256sum "$f" | cut -d' ' -f1)" "$f"

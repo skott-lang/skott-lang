@@ -130,6 +130,23 @@ test("AC6: each arm's env carries exactly one toolchain root; overlapping roots 
   };
   assert.throws(() => armToolchainEnv(overlapping, "verus"), /overlap/);
   assert.throws(() => armToolchainEnv(overlapping, "skott"), /overlap/);
+  // Aliased spellings of the same root must not evade refusal (.. / . / // / trailing /).
+  for (const alias of [
+    "/data/skott-run/verus-rustup/../verus-rustup/rustup",
+    "/data/skott-run/verus-rustup/./rustup",
+    "/data/skott-run//verus-rustup/rustup",
+    "/data/skott-run/verus-rustup/rustup/",
+  ]) {
+    const aliased: BenchManifest = { ...manifest, paths: { ...manifest.paths, rattleRustupHome: alias } };
+    assert.throws(() => armToolchainEnv(aliased, "verus"), /overlap/, `alias ${alias} must be refused`);
+    assert.equal(BenchManifestSchema.safeParse(aliased).success, false, `schema rejects non-normalized ${alias}`);
+  }
+  const parentAliased: BenchManifest = { ...manifest, paths: { ...manifest.paths, rattleRustupHome: "/data/skott-run/verus-rustup" } };
+  assert.throws(() => armToolchainEnv(parentAliased, "verus"), /overlap/, "parent-of-root alias must be refused");
+  assert.throws(
+    () => armToolchainEnv({ ...manifest, paths: { ...manifest.paths, rattleRustupHome: "relative/rustup" } }, "skott"),
+    /absolute/,
+  );
 });
 
 test("AC3: uptime parsing and threshold fallback (boundary: exactly at threshold stays wall)", () => {
@@ -162,4 +179,6 @@ test("manifest: the committed bench/manifest.json parses against the schema and 
   assert.equal(parsed.hostLoadThresholdLoad1m, 4);
   assert.match(parsed.paths.verusBinary, /^\/data\/skott-run\/verus\//);
   assert.match(parsed.paths.verusRustupHome, /^\/data\/skott-run\/verus-rustup\//);
+  const { releaseZip: _rz, ...noZip } = parsed.paths;
+  assert.equal(BenchManifestSchema.safeParse({ ...parsed, paths: noZip }).success, false, "releaseZip path is required (zip check must not silently drop)");
 });

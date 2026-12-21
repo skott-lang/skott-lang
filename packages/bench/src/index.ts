@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
+import { posix } from "node:path";
 import { z } from "zod";
 import {
   ToolchainPinsSchema,
@@ -19,11 +20,22 @@ export const PACKAGE_NAME = "@skott-lang/bench" as const;
  */
 export const BENCH_MANIFEST_VERSION = 1 as const;
 
+/** Lexically normalize a toolchain path (collapses `..`/`.`/`//`/trailing `/`) so an alias spelling cannot evade the overlap test. Non-absolute paths are refused. Symlink aliasing is out of lexical reach: roots are install-time constants, and this normalization closes every spelling alias. */
+export function normalizeToolchainPath(path: string): string {
+  if (!posix.isAbsolute(path)) {
+    throw new Error(`normalizeToolchainPath: path must be absolute: ${JSON.stringify(path)}`);
+  }
+  const normalized = posix.normalize(path);
+  return normalized.length > 1 ? normalized.replace(/\/+$/, "") : normalized;
+}
+
+const toolchainPathFields = ["verusBinary", "z3Binary", "releaseZip", "rustcBinary", "verusRustupHome", "verusCargoHome", "rattleRustupHome", "rattleCargoHome"] as const;
+
 export const ToolchainPathsSchema = z.strictObject({
   verusBinary: z.string().min(1),
   z3Binary: z.string().min(1),
-  /** Path of the downloaded release zip on the run host (optional check). */
-  releaseZip: z.string().min(1).optional(),
+  /** Path of the downloaded release zip on the run host. Required: dropping it must not silently drop the zip checksum check (AC1). */
+  releaseZip: z.string().min(1),
   rustcBinary: z.string().min(1),
   verusRustupHome: z.string().min(1),
   verusCargoHome: z.string().min(1),
@@ -31,6 +43,13 @@ export const ToolchainPathsSchema = z.strictObject({
   rattleRustupHome: z.string().min(1),
   rattleCargoHome: z.string().min(1),
   rattleToolchain: z.string().min(1),
+}).superRefine((p, ctx) => {
+  for (const field of toolchainPathFields) {
+    const value = p[field];
+    if (!posix.isAbsolute(value) || normalizeToolchainPath(value) !== value) {
+      ctx.addIssue({ code: "custom", path: [field], message: `${field} must be an absolute, normalized path (no .., ., // or trailing /)` });
+    }
+  }
 });
 export type ToolchainPaths = z.infer<typeof ToolchainPathsSchema>;
 
@@ -80,8 +99,8 @@ function sha256Text(text: string): string {
 }
 
 /**
- * AC1 preflight: verify every recorded checksum (release zip when its
- * path is present, the extracted verus binary, z3, the pinned rustc
+ * AC1 preflight: verify every recorded checksum (release zip, the
+ * extracted verus binary, z3, the pinned rustc
  * binary, and the `rustc -vV` output text) plus agreement between the
  * pinned toolchain version and the version output. Collects ALL
  * mismatches, then throws {@link ToolchainPinRefusal} if any check
@@ -105,9 +124,7 @@ export async function preflightToolchainPins(
     }
   };
 
-  if (paths.releaseZip !== undefined) {
-    await fileCheck("verus-release-zip", paths.releaseZip, pins.verus.releaseZipSha256);
-  }
+  await fileCheck("verus-release-zip", paths.releaseZip, pins.verus.releaseZipSha256);
   await fileCheck("verus-binary", paths.verusBinary, pins.verus.binarySha256);
   await fileCheck("z3-binary", paths.z3Binary, pins.z3.sha256);
   await fileCheck("rustc-binary", paths.rustcBinary, pins.rust.rustcSha256);
@@ -143,7 +160,16 @@ export async function preflightToolchainPins(
  * arm can ever see the other's toolchain.
  */
 export function armToolchainEnv(manifest: BenchManifest, arm: BenchArm): Record<string, string> {
-  const p = manifest.paths;
+  // Roots are lexically normalized before the overlap test (see normalizeToolchainPath).
+  const raw = manifest.paths;
+  const p: ToolchainPaths = {
+    ...raw,
+    verusRustupHome: normalizeToolchainPath(raw.verusRustupHome),
+    verusCargoHome: normalizeToolchainPath(raw.verusCargoHome),
+    rattleRustupHome: normalizeToolchainPath(raw.rattleRustupHome),
+    rattleCargoHome: normalizeToolchainPath(raw.rattleCargoHome),
+    verusBinary: normalizeToolchainPath(raw.verusBinary),
+  };
   const overlaps = (a: string, b: string): boolean => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
   if (
     overlaps(p.verusRustupHome, p.rattleRustupHome) ||
