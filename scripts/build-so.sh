@@ -254,13 +254,25 @@ async function bazelBuild(target) {
   console.log(`[build-so] OK ${target} exit=0 audit-decision=${ran.audit.decision}`);
 }
 
-const base = "tests/skott_e07s01";
+const base = process.env.SKOTT_SO_BASE || "tests/skott_e07s01";
+const extCoreDir = process.env.SKOTT_SO_CORE_DIR || "";
+const extExportsDir = process.env.SKOTT_SO_EXPORTS_DIR || "";
+const coreTarget = process.env.SKOTT_SO_CORE_TARGET || "skott_probe_core";
+const joinTarget = process.env.SKOTT_SO_JOIN_TARGET || "probe_shared";
 await rm(join(tree, base), { recursive: true, force: true });
-await put(`${base}/core/src/lib.rt`, CORE_LIB);
-await put(`${base}/core/proofs/Lib.antt`, CORE_PROOF);
-await put(`${base}/core/BUILD.bazel`, CORE_BUILD);
-await put(`${base}/exports/src/lib.rt`, EXPORTS_LIB);
-await put(`${base}/exports/BUILD.bazel`, EXPORTS_BUILD);
+if (extCoreDir && extExportsDir) {
+  // External crates (E07-S02 json): copy the authored core/exports
+  // trees (src/, proofs/, BUILD.bazel) into the compiler tree.
+  const { cp } = await import("node:fs/promises");
+  await cp(extCoreDir, join(tree, `${base}/core`), { recursive: true });
+  await cp(extExportsDir, join(tree, `${base}/exports`), { recursive: true });
+} else {
+  await put(`${base}/core/src/lib.rt`, CORE_LIB);
+  await put(`${base}/core/proofs/Lib.antt`, CORE_PROOF);
+  await put(`${base}/core/BUILD.bazel`, CORE_BUILD);
+  await put(`${base}/exports/src/lib.rt`, EXPORTS_LIB);
+  await put(`${base}/exports/BUILD.bazel`, EXPORTS_BUILD);
+}
 
 // Step 1 (AC4): proved check of core alone. This is the contracts-way
 // proved check (scripts/r38-gate.sh contracts): building the proved
@@ -268,11 +280,11 @@ await put(`${base}/exports/BUILD.bazel`, EXPORTS_BUILD);
 // user-facing `skott check --mode proved` does not pass proofs/ aux
 // files yet (that is E02-S08), so it is NOT used here; the gate doc
 // says so.
-await bazelBuild(`//${base}/core:skott_probe_core`);
+await bazelBuild(`//${base}/core:${coreTarget}`);
 // Step 2 (AC1/AC4): join exports (proved=False) into the shared image.
-await bazelBuild(`//${base}/exports:probe_shared`);
+await bazelBuild(`//${base}/exports:${joinTarget}`);
 
-const built = join(tree, `bazel-bin/${base}/exports/probe_shared`);
+const built = join(tree, `bazel-bin/${base}/exports/${joinTarget}`);
 await mkdir(join(outSo, ".."), { recursive: true });
 // Idempotent re-runs: the previous copy keeps bazel's read-only
 // mode, which made a plain copyFile fail EACCES on run 2 (E07-S01).
@@ -339,7 +351,11 @@ LOADER_EOF
 export PATH BAZELISK_HOME SKOTT_COMPILER_TREE="$TREE" SKOTT_BAZEL="$BAZEL" \
        SKOTT_OUTPUT_USER_ROOT="$OUR" SKOTT_SO_PROJECT="$PROJECT" \
        SKOTT_SO_OUT="$OUT_SO" SKOTT_SO_POLICY_DIST="$POLICY_DIST" \
-       SKOTT_SO_CPUSET="${SKOTT_SO_CPUSET:-0-23}"
+       SKOTT_SO_CPUSET="${SKOTT_SO_CPUSET:-0-23}" \
+       SKOTT_SO_BASE="${SKOTT_SO_BASE:-}" SKOTT_SO_CORE_DIR="${SKOTT_SO_CORE_DIR:-}" \
+       SKOTT_SO_EXPORTS_DIR="${SKOTT_SO_EXPORTS_DIR:-}" \
+       SKOTT_SO_CORE_TARGET="${SKOTT_SO_CORE_TARGET:-}" \
+       SKOTT_SO_JOIN_TARGET="${SKOTT_SO_JOIN_TARGET:-}"
 
 echo "build-so: tree=$TREE bazel=$BAZEL output_user_root=$OUR project=$PROJECT out=$OUT_SO policy=$POLICY_DIST"
 node "$RUNNER" || fail "sandboxed build failed (see log above; audit at $PROJECT/.skott/audit.log)" 1

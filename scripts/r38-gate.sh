@@ -40,7 +40,8 @@ case "$SET" in
   contracts) DIR=contracts; BAR=10 ;;
   stdnet) DIR=stdnet; BAR=0 ;;  # E09-S01 SPK-STDNET probes (own block below)
   so-build) DIR=so-build; BAR=0 ;;  # E07-S01 SPK9 step 0 (own block below)
-  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build" >&2; exit 2 ;;
+  json) DIR=json; BAR=0 ;;  # E07-S02 JSON core (own block below)
+  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build|json" >&2; exit 2 ;;
 esac
 
 # Fork-PR guard: never run on CI for a fork PR.
@@ -125,6 +126,15 @@ $SSH "mkdir -p $GATE_DIR/corpus-sync" || { echo "r38-gate: cannot create remote 
 rsync -a --delete --exclude out/ \
   "$ROOT/corpus/tools" "$ROOT/corpus/programs" "$ROOT/corpus/contracts" "$ROOT/corpus/originals.lock" \
   "skott@$HOST:$GATE_DIR/corpus-sync/" || { echo "r38-gate: rsync failed" >&2; exit 3; }
+
+# E07-S02: sync rt-libs/json (core/exports/harness/caller/test/test-data).
+if [ "$SET" = json ]; then
+  $SSH "mkdir -p $GATE_DIR/json-sync" || { echo "r38-gate: cannot create remote json dir" >&2; exit 3; }
+  rsync -a --delete "$ROOT/rt-libs/json/" \
+    "skott@$HOST:$GATE_DIR/json-sync/" || { echo "r38-gate: rsync rt-libs/json failed" >&2; exit 3; }
+  rsync -a "$ROOT/scripts/build-so.sh" \
+    "skott@$HOST:$GATE_DIR/json-sync/build-so.sh" || { echo "r38-gate: rsync build-so.sh failed" >&2; exit 3; }
+fi
 
 # E09-S01: sync the authored stdnet probes too (own block; other sets unchanged).
 if [ "$SET" = stdnet ]; then
@@ -242,6 +252,90 @@ EOF
   done
   echo "SUMMARY stdnet done (binaries in $GATE/stdnet-out)"
   exit 0
+fi
+
+# --- json set (E07-S02): proved rt-libs/json core + boundary crates ---
+# Same proved-target mechanics as the contracts set (proved rattle_library
+# target built with proofs/ aux present; `skott check --mode proved`
+# replaces this once E02-S08 lands). Steps: prove core; build harness +
+# caller (unproved binaries); run caller; run Python conformance/hand/
+# property/docs checks against the harness on this host; build the
+# exports .so via scripts/build-so.sh shape (sandboxed). Exit 0 iff all pass.
+if [ "$DIR" = json ]; then
+  JSYNC="$GATE/json-sync"
+  JBASE="tests/skott_json"
+  mkdir -p "$WORK/out" "$GATE/json-out"
+  fail=0
+  for sub in core exports harness caller; do
+    rm -rf "$SRC/rattle/$JBASE/$sub"
+    mkdir -p "$SRC/rattle/$JBASE/$sub"
+    cp -r "$JSYNC/$sub/src" "$SRC/rattle/$JBASE/$sub/src"
+    cp "$JSYNC/$sub/BUILD.bazel" "$SRC/rattle/$JBASE/$sub/BUILD.bazel"
+    [ -d "$JSYNC/$sub/proofs" ] && cp -r "$JSYNC/$sub/proofs" "$SRC/rattle/$JBASE/$sub/proofs"
+  done
+  echo "--- json: prove core"
+  if $BZ build "//$JBASE/core:skott_json_core" >"$WORK/out/json_core.prove.log" 2>&1 </dev/null; then
+    echo "RESULT\tjson-core-proved\tpass"
+  else
+    echo "RESULT\tjson-core-proved\tfail"
+    grep -m3 -E 'error:' "$WORK/out/json_core.prove.log" | sed 's/^/PROVE_ERR /' | cut -c1-220
+    fail=1
+  fi
+  echo "--- json: build harness + caller (unproved binaries)"
+  if $BZ build "//$JBASE/harness:json_harness" "//$JBASE/caller:json_caller" >"$WORK/out/json_bins.log" 2>&1 </dev/null </dev/null; then
+    echo "RESULT\tjson-bins-build\tpass"
+  else
+    echo "RESULT\tjson-bins-build\tfail"
+    grep -m3 -E 'error:|ERROR:' "$WORK/out/json_bins.log" | sed 's/^/BIN_ERR /' | cut -c1-220
+    fail=1
+  fi
+  HARNESS_BIN="$SRC/rattle/bazel-bin/$JBASE/harness/json_harness"
+  CALLER_BIN="$SRC/rattle/bazel-bin/$JBASE/caller/json_caller"
+  if [ -x "$CALLER_BIN" ] && "$CALLER_BIN"; then
+    echo "RESULT\tjson-caller\tpass"
+  else
+    echo "RESULT\tjson-caller\tfail rc=$?"
+    fail=1
+  fi
+  if [ -x "$HARNESS_BIN" ]; then
+    cp "$HARNESS_BIN" "$GATE/json-out/json_harness"
+    echo "--- json: vendored suite sha256"
+    bash "$JSYNC/test/vendor-suite.sh" --verify || fail=1
+    echo "--- json: conformance + hand cases"
+    python3 "$JSYNC/test/harness.py" --bin "$HARNESS_BIN" --root "$JSYNC" || fail=1
+    echo "--- json: 1000-document property test (seed committed in test/property.py)"
+    python3 "$JSYNC/test/property.py" --bin "$HARNESS_BIN" || fail=1
+    echo "--- json: README error-table + wording diff"
+    python3 "$JSYNC/test/check-docs.py" || fail=1
+  else
+    echo "RESULT\tjson-harness-run\tfail (binary missing)"
+    fail=1
+  fi
+  echo "--- json: sandboxed .so build via build-so.sh shape"
+  PD=""
+  for cand in ~skott/skott-install/packages/policy-sandbox/dist/index.js /data/skott-run/skott-cli/packages/policy-sandbox/dist/index.js; do
+    [ -f "$cand" ] && { PD="$cand"; break; }
+  done
+  if [ -n "$PD" ] && SKOTT_SO_POLICY_DIST="$PD" SKOTT_SO_BASE="$JBASE" \
+      SKOTT_SO_CORE_DIR="$JSYNC/core" SKOTT_SO_EXPORTS_DIR="$JSYNC/exports" \
+      SKOTT_SO_CORE_TARGET="skott_json_core" SKOTT_SO_JOIN_TARGET="json_shared" \
+      SKOTT_SO_OUT="$GATE/json-out/libskott_json.so" \
+      SKOTT_COMPILER_TREE="$SRC/rattle" SKOTT_OUTPUT_USER_ROOT="$GATE/bazel-root" \
+      bash "$JSYNC/build-so.sh" "$GATE/json-out/libskott_json.so" >"$WORK/out/json_so.log" 2>&1; then
+    echo "RESULT\tjson-so-build\tpass"
+  else
+    echo "RESULT\tjson-so-build\tfail"
+    tail -5 "$WORK/out/json_so.log" | sed 's/^/SO_ERR /' | cut -c1-220
+    fail=1
+  fi
+  echo "--- json: dlopen smoke on r38 kernel 5.15 (informational, non-gating)"
+  if [ -f "$GATE/json-out/libskott_json.so" ] && cc -O2 -o "$GATE/json-out/dlopen_test" "$JSYNC/test/dlopen_test.c" -ldl 2>"$WORK/out/json_dlopen_cc.log" \
+      && "$GATE/json-out/dlopen_test" "$GATE/json-out/libskott_json.so"; then
+    echo "RESULT\tjson-so-dlopen-r38\tpass (informational)"
+  else
+    echo "RESULT\tjson-so-dlopen-r38\tfail (informational, non-gating; gating run is on r141)"
+  fi
+  if [ "$fail" = 0 ]; then echo "GATE PASS"; exit 0; else echo "GATE FAIL"; exit 1; fi
 fi
 
 # --- contracts set (E02-S01): hand-written .rt crates under corpus/contracts ---
