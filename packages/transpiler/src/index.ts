@@ -69,6 +69,13 @@ export function transpile(src: string, opts: TranspileOptions): TranspileResult 
       `[transpile ${opts.file}] opts.edition must be a non-empty string (supported: ${SUPPORTED_EDITION})`,
     );
   }
+  if (opts.edition !== SUPPORTED_EDITION) {
+    // Grammar edition (distinct from the compiler rev pin): anything but the
+    // one supported edition is a usage error naming the supported edition.
+    throw new Error(
+      `[transpile ${opts.file}] unsupported opts.edition ${JSON.stringify(opts.edition)} (supported: ${SUPPORTED_EDITION}); edit skott.toml [language].edition`,
+    );
+  }
   const ast = parseSource(src);
   const { code, lineMap } = emit(ast);
   const constructs: Record<string, number> = {};

@@ -7,6 +7,13 @@
 # tarball hash. Same rev/hash verified on the Mac and on r38 (as skott);
 # the hosted-CI third hash is pending the GitHub org (E01-S03).
 # Record: docs/gates/E02-S07-adapter.md.
+# Skott grammar edition (E02-S03 AC3): exactly one supported in v1; any
+# other value is a CLI usage error (exit 2) naming the supported edition.
+# This is the grammar edition, independent of [compiler].rev below — the
+# two pins change independently.
+[language]
+edition = "0.1"
+
 [compiler]
 repo = "https://github.com/anthropics/rattle"
 rev = "3237c1496bb7566637d2bacf51c67d8c984d4e56"
