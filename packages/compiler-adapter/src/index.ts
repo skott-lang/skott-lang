@@ -15,6 +15,12 @@ export {
 } from "./ensure.ts";
 export { canonicalManifestText, computeCanonicalManifestHash } from "./manifest.ts";
 export {
+  assertCompilerWorkspace,
+  CompilerWorkspaceError,
+  seedBinaryPathOf,
+  workspaceRootOf,
+} from "./workspace.ts";
+export {
   SUPPORTED_REV_PREFIX,
   compilerAdapterForRev,
   getCompilerAdapter,

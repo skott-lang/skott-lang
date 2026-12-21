@@ -526,6 +526,28 @@ export const JobViewSchema = JobSchema.extend({
 export type JobView = z.infer<typeof JobViewSchema>;
 
 /**
+ * `--json` framing schemas (E02-S08 AC3; frozen at E02-S11). Every
+ * `--json` stdout line is one JSON object: NDJSON *events* first
+ * (`CliEventSchema` — a loose object discriminated by `event`, with
+ * per-event payloads such as a `DiagnosticSchema` diagnostic under
+ * `diagnostic`), then exactly ONE final {@link CliResultSchema}
+ * object. Human/log lines never reach stdout under `--json`.
+ */
+export const CliEventSchema = z.looseObject({
+  event: z.string().min(1),
+});
+export type CliEvent = z.infer<typeof CliEventSchema>;
+
+export const CliResultSchema = z.looseObject({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  command: z.string().min(1),
+  exit: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]),
+  ok: z.boolean(),
+  meaning: z.string().min(1),
+});
+export type CliResult = z.infer<typeof CliResultSchema>;
+
+/**
  * `skott version --json` payload (E03-S05 AC3). The remote handshake
  * compares `schemaVersion` and the major.minor of `version`; either
  * mismatch is exit 2 with the install command, never a silent proceed.

@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -11,6 +11,8 @@ import {
 import {
   checkSources,
   compilerAdapterForRev,
+  computeCanonicalManifestHash,
+  ensureCompiler,
   generateCrateFiles,
   rattleAnthropicAdapter,
   runDoctor,
@@ -20,6 +22,26 @@ import {
 } from "../src/index.ts";
 
 const REV = "3237c1496bb7566637d2bacf51c67d8c984d4e56";
+
+test("ensure: a workspace-root-shaped tree seeds build/rattle (backlog (c); pre-fix path was <ws>/rattle/build/rattle)", async () => {
+  const ws = mkdtempSync(join(tmpdir(), "skott-ws-seed-"));
+  writeFileSync(join(ws, "MODULE.bazel"), "");
+  mkdirSync(join(ws, "build"), { recursive: true });
+  writeFileSync(join(ws, "build", "rattle"), "fake built compiler\n");
+  writeFileSync(join(ws, "src.txt"), "src\n");
+  const home = mkdtempSync(join(tmpdir(), "skott-seed-home-"));
+  const sha = await computeCanonicalManifestHash(ws);
+  const pin = { repo: "https://github.com/anthropics/rattle", rev: REV, sha256: sha };
+  const result = await ensureCompiler(pin, {
+    treeDir: ws,
+    homeDir: home,
+    yes: true,
+    log: () => {},
+  });
+  assert.equal(result.cacheHit, false);
+  assert.ok(result.binary !== null && existsSync(result.binary), "seeded binary verified in cache");
+  assert.equal(readFileSync(result.binary ?? "", "utf8"), "fake built compiler\n");
+});
 
 test("CompilerAdapter registration: supports true only for the pinned rev range (AC4)", () => {
   assert.equal(rattleAnthropicAdapter.id, "rattle-anthropic");
@@ -59,6 +81,9 @@ function fakeRunner(results: Record<string, number>): { runner: SandboxRunner; c
 }
 
 function checkOpts(runner: SandboxRunner, tree: string): CheckOptions {
+  // E02-S08 backlog (d): the adapter now refuses trees without
+  // MODULE.bazel before spawning — fixture trees are workspaces.
+  if (!existsSync(join(tree, "MODULE.bazel"))) writeFileSync(join(tree, "MODULE.bazel"), "");
   return {
     rev: REV,
     compilerTree: tree,
@@ -140,6 +165,7 @@ test("check: an .rs source is accepted only when the proved column passes (AC6)"
 test("check: a refused gate (actor mcp) authorizes BEFORE generating — compiler tree untouched (round-2 regression)", async () => {
   resetUnsafeConfirmationForTests();
   const tree = mkdtempSync(join(tmpdir(), "skott-check-refused-"));
+  writeFileSync(join(tree, "MODULE.bazel"), ""); // workspace fixture (backlog (d))
   const seams: GateSeams = {
     ...defaultGateSeams(),
     stdinIsTTY: true,
@@ -180,6 +206,7 @@ test("check: a refused gate (actor mcp) authorizes BEFORE generating — compile
 test("check: real gate path (no runner seam) consumes the minted token — one audit per spawn (round-3)", async () => {
   resetUnsafeConfirmationForTests();
   const tree = mkdtempSync(join(tmpdir(), "skott-check-token-"));
+  writeFileSync(join(tree, "MODULE.bazel"), ""); // workspace fixture (backlog (d))
   const seams: GateSeams = {
     ...defaultGateSeams(),
     stdinIsTTY: true,

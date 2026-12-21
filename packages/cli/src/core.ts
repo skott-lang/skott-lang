@@ -4,6 +4,7 @@ import {
   FIRST_BUILD_MESSAGE,
   ensureCompiler,
   rattleAnthropicAdapter,
+  seedBinaryPathOf,
   type BuildResult,
   type CheckOptions,
   type CheckResult,
@@ -140,9 +141,12 @@ export async function coreSetup(args: {
   let spawnAudited = false;
   let opts = args.opts;
   if (sandboxOk && opts.buildCompiler === undefined) {
+    // Seed path via the one workspace convention (E02-S08 backlog (c)):
+    // a wrapper-shaped workspace root and a parent-shaped checkout
+    // root resolve to the same `build/rattle` binary.
     const seedSource =
       opts.seedBinaryFrom ??
-      (opts.treeDir !== undefined ? join(opts.treeDir, "rattle", "build", "rattle") : undefined);
+      (opts.treeDir !== undefined ? seedBinaryPathOf(opts.treeDir) : undefined);
     if (seedSource !== undefined) {
       const treeDir = opts.treeDir;
       opts = {

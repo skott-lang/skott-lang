@@ -66,6 +66,10 @@ test("argv parser: unknown flag and missing flag values are usage errors (exit 2
 test("core service: actor is required — an mcp check with the flag is refused exit 4 (AC5c/d)", async () => {
   resetUnsafeConfirmationForTests();
   const root = mkdtempSync(join(tmpdir(), "skott-cli-core-"));
+  // E02-S08 backlog (d): the MODULE.bazel guard now sits in the adapter
+  // before authorize, so the fixture tree must be a workspace for the
+  // actor refusal (this test's subject) to be the one that fires.
+  writeFileSync(join(root, "MODULE.bazel"), "# fake workspace\n");
   const seams: GateSeams = {
     ...defaultGateSeams(),
     stdinIsTTY: true,

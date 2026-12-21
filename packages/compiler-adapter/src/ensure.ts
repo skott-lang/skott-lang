@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { isAbsolute, join, relative } from "node:path";
 import { CompilerPinSchema, type CompilerPin } from "@skott-lang/protocol";
 import { computeCanonicalManifestHash } from "./manifest.ts";
+import { seedBinaryPathOf } from "./workspace.ts";
 
 /** Printed before any first compiler build (E02-S07 AC3). */
 export const FIRST_BUILD_MESSAGE = "first build: 4-6 h, 32 GiB" as const;
@@ -165,8 +166,10 @@ export async function ensureCompiler(
     binary = typeof produced === "string" ? produced : join(cacheDir, "rattle");
   } else if (opts.treeDir !== undefined || opts.seedBinaryFrom !== undefined) {
     // Seed from an existing built tree, read-only: copy only the binary.
-    const sourceBinary =
-      opts.seedBinaryFrom ?? join(opts.treeDir ?? "", "rattle", "build", "rattle");
+    // The seed path resolves through workspaceRootOf (E02-S08 backlog
+    // (c)) so a wrapper-shaped workspace root and a parent-shaped
+    // checkout root seed the same binary.
+    const sourceBinary = opts.seedBinaryFrom ?? seedBinaryPathOf(opts.treeDir ?? "");
     binary = join(cacheDir, "rattle");
     await copyFile(sourceBinary, binary).catch((error: unknown) => {
       console.error(
