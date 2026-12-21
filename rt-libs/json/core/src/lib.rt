@@ -478,7 +478,9 @@ impl Document {
     /// (between the quotes, escapes undecoded), if the top-level
     /// value is a string.
     #[total]
-    pub fn string_span(&self) -> Option<(usize, usize)> {
+    pub fn string_span(&self) -> Option<(usize, usize)>
+        ensures spans { (p : ℕ × ℕ) → result ≡ Some p → p.0 ≤ p.1 × p.1 ≤ length self.now.data }
+    {
         let start = self.first_value();
         if self.data.get(start) != Some(&b'"') {
             return None;
@@ -500,7 +502,9 @@ impl Document {
     /// Byte span of a top-level number token (its exact text), if
     /// the top-level value is a number.
     #[total]
-    pub fn number_span(&self) -> Option<(usize, usize)> {
+    pub fn number_span(&self) -> Option<(usize, usize)>
+        ensures spans { (p : ℕ × ℕ) → result ≡ Some p → p.0 ≤ p.1 × p.1 ≤ length self.now.data }
+    {
         let start = self.first_value();
         match self.data.get(start) {
             Some(b'-') => {}
@@ -555,7 +559,9 @@ impl Document {
     /// Raw span `(start, end)` of the `idx`-th top-level array
     /// element, if present.
     #[total]
-    pub fn array_item(&self, idx: usize) -> Option<(usize, usize)> {
+    pub fn array_item(&self, idx: usize) -> Option<(usize, usize)>
+        ensures spans { (p : ℕ × ℕ) → result ≡ Some p → p.0 ≤ p.1 × p.1 ≤ length self.now.data }
+    {
         let start = self.first_value();
         if self.data.get(start) != Some(&b'[') {
             return None;
@@ -589,7 +595,9 @@ impl Document {
     /// present. Keys are compared as raw inner bytes (escapes in
     /// the stored key are not decoded); `key` is raw inner bytes.
     #[total]
-    pub fn object_get(&self, key: &[u8]) -> Option<(usize, usize)> {
+    pub fn object_get(&self, key: &[u8]) -> Option<(usize, usize)>
+        ensures spans { (p : ℕ × ℕ) → result ≡ Some p → p.0 ≤ p.1 × p.1 ≤ length self.now.data }
+    {
         let start = self.first_value();
         if self.data.get(start) != Some(&b'{') {
             return None;

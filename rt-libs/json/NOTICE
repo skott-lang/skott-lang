@@ -11,7 +11,7 @@ Skott rt-libs/json — notices
    Pinned commit: 1ef36fa01286573e846ac449e8683f8833c5b26a
    Licence: MIT (full text in test-data/json-testsuite/LICENSE;
    Copyright (c) 2016 Nicolas Seriot)
-   Recorded sha256 (manifest): abc15ec8c3df7ff6fa771b051a8950012403b241af2688e82374e0bcafcdd21c
+   Recorded sha256 (manifest, *.json + LICENSE): ca992df8f22caebcd8a860c8c6b469359c0543a7ea460c69ed967a2992bd26da
    checked by test/vendor-suite.sh.
    This corpus is test-only: it is in neither the NuGet nor the
    npm package.

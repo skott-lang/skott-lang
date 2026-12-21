@@ -5,7 +5,7 @@ Runs the compiled json_harness binary over:
   - the vendored nst/JSONTestSuite parsing corpus
     (test-data/json-testsuite/, prefix y_=must-accept, n_=must-reject,
     i_=implementation-defined: outcome recorded, listed, not gated)
-  - the 50 hand cases (test-data/hand/manifest.jsonl; entry with
+  - the 58 hand cases (test-data/hand/manifest.jsonl; entry with
     "special":"1mib-string" is generated here, never committed)
 Prints pass counts and the implementation-defined list.
 Exit 0 iff every must-accept/must-reject/hand case has the expected

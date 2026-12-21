@@ -33,11 +33,11 @@ theorem covers the joined `.so` or the `exports/` boundary crate.
 | AC | Status | Evidence |
 |---|---|---|
 | AC1 `validate(&[u8]) -> Result<(), JsonError{code, offset}>`, core proved (no OOB, termination, depth cap) | PASS via gate mode (PENDING `skott check --mode proved`, E02-S08) | `RESULT json-core-proved pass` below; `core/src/lib.rt`, `core/proofs/{Lib,Invariants}.antt` |
-| AC2 vendored JSONTestSuite at pinned commit + sha256, 58 hand cases (every error code, depth beyond cap, 1 MiB string), impl-defined listed | PASS | `SUITE y_pass=95/95 n_pass=188/188`, `HAND pass=58/58`; pin `1ef36fa01286573e846ac449e8683f8833c5b26a`, manifest sha256 `abc15ec8…` checked by `test/vendor-suite.sh --verify` in the gate; 35 impl-defined cases listed by `test/harness.py` (20 accept / 15 reject). Licence MIT test-only in `rt-libs/json/NOTICE`. Packages do not exist yet (E07-S03/S04); `test-data/` is outside both package trees |
-| AC3 parse accepts exactly what validate accepts; typed accessors; 1000-doc property test, fixed seed 20261221 | PASS | `PROPERTY agree=1000/1000 mismatches=0`, sha256 `254c08a7…` (same seed ⇒ same documents, checked in-process); accessors `value_type`, `string_span`, `number_span`, `array_len`, `array_item`, `object_get` in `core/src/lib.rt`, exercised by hand cases; `number_f64` in `exports/` exercised by `test/dlopen_test.c` |
+| AC2 vendored JSONTestSuite at pinned commit + sha256, 58 hand cases (every error code, depth beyond cap, 1 MiB string), impl-defined listed | PASS | `SUITE y_pass=95/95 n_pass=188/188`, `HAND pass=58/58`; pin `1ef36fa01286573e846ac449e8683f8833c5b26a`, manifest sha256 `ca992df8…` (over `*.json` + LICENSE, verified in a temp dir before swap) checked by `test/vendor-suite.sh --verify` in the gate; 35 impl-defined cases listed by `test/harness.py` (20 accept / 15 reject). Licence MIT test-only in `rt-libs/json/NOTICE`. Packages do not exist yet (E07-S03/S04); `test-data/` is outside both package trees |
+| AC3 parse accepts exactly what validate accepts; typed accessors; 1000-doc property test, fixed seed 20261221 | PASS | `PROPERTY agree=1000/1000 mismatches=0 accessor_checked=544`, sha256 `254c08a7…` (same seed ⇒ same documents, checked in-process); accessor values (type, string/number spans, array len/item0, object_get) asserted against a Python byte-level reference over the 1000 docs in `test/property.py`; `number_f64` in `exports/` exercised by `test/dlopen_test.c` |
 | AC4 `skott check` + coverage 0 rejected | PENDING E02-S03/E02-S08 | not runnable this round |
 | AC5 trusted-boundary layout + `[audit] trusted` | PASS layout/entry; audit run PENDING E03-S06 | `core/` proved, `exports/` proved=False depends on core; `[audit] trusted = ["rt-libs/json/exports"]` in `skott.toml`; `RESULT json-so-build pass` (sandboxed via `scripts/build-so.sh`); `RESULT json-so-dlopen-r38 pass (informational)` and gating dlopen on r141 printed `JSON_DLOPEN_OK` (7.0 kernel) |
-| AC6 wording strings | PASS | `DOCS PASS` from `test/check-docs.py`: README contains "core proved, boundary tested (1M calls, fuzz)", states the joined `.so` is not covered by a theorem, and contains no "fully verified" |
+| AC6 wording strings | PASS (backed) | `DOCS PASS` from `test/check-docs.py`: README contains "core proved, boundary tested (1M calls, fuzz)", states the joined `.so` is not covered by a theorem, and contains no "fully verified"; the 1M/fuzz claim is backed by recorded `json-boundary` evidence above (BOUNDARY calls=1000001, FUZZ execs=180036504, crashes=0, leaks=0) which check-docs.py now requires |
 | AC7 frozen API + stable error-code table + caller crate | PASS | `RESULT json-caller pass` (caller crate compiles/runs against `validate(&[u8]) -> Result<(), JsonError>` + `parse`); `check-docs.py` extraction diff: 8 codes, source `pub const …: u32` == README table |
 
 ## Gate run (recorded)
@@ -51,11 +51,20 @@ SUITE y_pass=95/95 n_pass=188/188
 HAND pass=58/58
 IMPL-DEFINED (35):            20 accept / 15 reject (full list printed by test/harness.py)
 PROPERTY seed=20261221 count=1000 sha256=254c08a773cbb328d9caea7aab47db00b8579cafa8d2761729b7b0035cac9733
-PROPERTY agree=1000/1000 mismatches=0
-DOCS codes=8 wording=checked / DOCS PASS
+PROPERTY agree=1000/1000 mismatches=0 accessor_checked=544
+DOCS codes=8 wording=checked boundary_evidence=checked / DOCS PASS
 RESULT  json-so-build        pass
 JSON_DLOPEN_OK
 RESULT  json-so-dlopen-r38   pass (informational)
+GATE PASS
+```
+
+Boundary gate (`scripts/r38-gate.sh json-boundary`, round 2):
+
+```
+RESULT  json-boundary-so     pass
+RESULT  json-boundary-1m     pass   calls=1000001
+RESULT  json-boundary-fuzz   pass   method=libfuzzer execs=180036504
 GATE PASS
 ```
 
@@ -64,6 +73,50 @@ Gating dlopen on r141 (kernel 7.0.0-29-generic): `file` reports
 compiled there printed `JSON_DLOPEN_OK`, exit 0 (abi version,
 validate ok + `{code 1, offset 3}` record, parse/value_type/
 string_span/number_span/number_f64, free_handle).
+
+## Boundary evidence (round 2 — backs the AC6 "1M calls, fuzz" wording)
+
+`scripts/r38-gate.sh json-boundary`: builds `libskott_json.so` on
+r38 via the `build-so.sh` shape (sandboxed), pushes the `.so`, the
+C drivers (`rt-libs/json/test/boundary_driver.c`,
+`fuzz_driver.c`) and the suite+hand corpus to r141, and runs both
+drivers there as `skott` inside the run-tier sandbox shape
+(`bwrap --unshare-net --ro-bind / / --tmpfs $HOME --tmpfs /tmp
+--tmpfs /dev/shm`, work dir bound in, clean env, `nice -n 15
+taskset -c 0-23`; network off, real `$HOME` hidden). Corpus:
+377 regular files (318 suite `*.json` + suite LICENSE + 57 hand
+`*.json` + hand manifest.jsonl); the loader feeds every regular
+file in the two dirs as input bytes. The 1 MiB-string
+hand case is generated by `test/harness.py`, not committed, so it
+rides the harness leg, not this corpus count.
+
+(a) 1M-call driver: cycles corpus files, mutated corpus copies
+and fresh random buffers (random lengths incl. 0, plus explicit
+NULL/len edge calls), calling validate/parse/accessors/free and
+asserting validate/parse agreement and error-record bounds
+(code 1..8, offset <= len) plus span bounds on every call:
+
+```
+BOUNDARY calls=1000001 validate=353443 parse=353443 accessors=234492 free=58623 crashes=0 failures=0 live_handles=0 rss_start_kb=2172 rss_end_kb=2324
+FUZZ method=libfuzzer execs=180036504 crashes=0 leaks=0 budget_seconds=600
+```
+
+(b) Fuzz run: `clang -O1 -g -fsanitize=fuzzer,address` libFuzzer
+harness (`test/fuzz_driver.c`) dlopening the `.so`, seeded with
+the 375 suite+hand corpus files, `-max_total_time=600
+-timeout=10 -rss_limit_mb=2048`, run sandboxed on r141 as above.
+Result: `Done 180036504 runs in 601 second(s)`, exit 0, no
+AddressSanitizer/LeakSanitizer report and no crash artifact
+(`leaks=0` is the gate's assertion of that absence under ASan
+leak detection). libFuzzer linked and ran, so no in-process
+fallback was needed; had it failed to build, the gate falls back
+to the random+mutation driver at 5,000,000 calls and labels the
+method `in-process-random-mutation` in this evidence line.
+
+`test/check-docs.py` now refuses the plain AC6 phrase unless both
+evidence lines above exist in this doc with calls/execs >=
+1,000,000, crashes=0, leaks=0 — the wording is backed, not
+aspirational.
 
 Two defects found and fixed by this gate during the round:
 `[1` at EOF was accepted (number-at-EOF now requires an empty

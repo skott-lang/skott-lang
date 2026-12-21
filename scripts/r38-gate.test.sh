@@ -197,6 +197,14 @@ bash "$ROOT/rt-libs/json/test/vendor-suite.sh" --verify >/dev/null 2>&1
 check "vendored JSONTestSuite manifest verifies" 0 $?
 [ -f "$ROOT/rt-libs/json/test/dlopen_test.c" ] && [ -f "$ROOT/rt-libs/json/test/harness.py" ] && ok=0 || ok=1
 check "json dlopen test + harness present" 0 $ok
+grep -q 'json-boundary) DIR=json-boundary' "$ROOT/scripts/r38-gate.sh"
+check "r38-gate.sh has json-boundary mode" 0 $?
+grep -q 'json-boundary-1m' "$ROOT/scripts/r38-gate.sh" && grep -q 'json-boundary-fuzz' "$ROOT/scripts/r38-gate.sh"
+check "json-boundary mode has 1m + fuzz steps" 0 $?
+[ -f "$ROOT/rt-libs/json/test/boundary_driver.c" ] && [ -f "$ROOT/rt-libs/json/test/fuzz_driver.c" ] && ok=0 || ok=1
+check "json boundary drivers present" 0 $ok
+grep -q 'BOUNDARY calls=' "$ROOT/rt-libs/json/test/check-docs.py" && grep -q 'FUZZ method=' "$ROOT/rt-libs/json/test/check-docs.py"
+check "check-docs.py requires recorded boundary evidence" 0 $?
 
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"

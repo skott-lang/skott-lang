@@ -5,7 +5,15 @@
 - README/package wording: contains "core proved, boundary tested
   (1M calls, fuzz)", states the joined .so is not covered by a
   theorem, and never says "fully verified".
+- The 1M/fuzz claim is BACKED, not just worded: docs/gates/
+  M5-json-core.md must record the boundary-run evidence lines
+  (`BOUNDARY calls=N ...` with N >= 1,000,000 and
+  `FUZZ method=... execs=N crashes=0 leaks=0` with N >= 1,000,000)
+  produced by `scripts/r38-gate.sh json-boundary` on r141. The
+  plain present-tense claim is accepted only while that recorded
+  evidence exists in the gate doc.
 Exit 0 iff all pass."""
+import os
 import re
 import sys
 from pathlib import Path
@@ -28,7 +36,29 @@ if "not covered by a theorem" not in readme:
 if "fully verified" in readme.lower():
     problems.append("README must never say 'fully verified'")
 
-print(f"DOCS codes={len(src_codes)} wording=checked")
+# AC6 backing evidence: the phrase may be published as present fact
+# only with recorded 1M-call + fuzz evidence in the gate doc.
+# Location: $SKOTT_JSON_GATE_DOC override, else docs/gates/ under this
+# crate dir (the r38 gate syncs it there), else repo-root docs/gates/.
+_candidates = [
+    Path(os.environ["SKOTT_JSON_GATE_DOC"]) if os.environ.get("SKOTT_JSON_GATE_DOC") else None,
+    ROOT / "docs" / "gates" / "M5-json-core.md",
+    ROOT.parent.parent / "docs" / "gates" / "M5-json-core.md",
+]
+gate_doc_path = next((p for p in _candidates if p is not None and p.is_file()), _candidates[-1])
+gate_doc = gate_doc_path.read_text() if gate_doc_path.is_file() else ""
+bm = re.search(r"BOUNDARY calls=(\d+)", gate_doc)
+if not bm:
+    problems.append(f"gate doc {gate_doc_path} missing BOUNDARY evidence line (run scripts/r38-gate.sh json-boundary)")
+elif int(bm.group(1)) < 1_000_000:
+    problems.append(f"gate doc BOUNDARY calls={bm.group(1)} < 1000000")
+fm = re.search(r"FUZZ method=(\S+) execs=(\d+) crashes=0 leaks=0", gate_doc)
+if not fm:
+    problems.append(f"gate doc {gate_doc_path} missing FUZZ evidence line (method/execs/crashes=0/leaks=0)")
+elif int(fm.group(2)) < 1_000_000:
+    problems.append(f"gate doc FUZZ execs={fm.group(2)} < 1000000")
+
+print(f"DOCS codes={len(src_codes)} wording=checked boundary_evidence=checked")
 for p in problems:
     print("FAIL", p)
 print("DOCS PASS" if not problems else "DOCS FAIL")

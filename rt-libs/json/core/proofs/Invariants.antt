@@ -48,13 +48,13 @@ impl-Document-first_value = record {
 
 abbrev pub impl-Document-string_span {𝓁} : impl-Document-string_span-given {𝓁, _}
 impl-Document-string_span = record {
-  loop-i = λ now. now.i ≤ length now.self.now.data × now.start ≤ length now.self.now.data;
+  loop-i = λ now. now.i ≤ length now.self.now.data × now.start ≤ length now.self.now.data × now.start < now.i;
   loop-i-measure = λ now. length now.self.data - now.i;
 }
 
 abbrev pub impl-Document-number_span {𝓁} : impl-Document-number_span-given {𝓁, _}
 impl-Document-number_span = record {
-  loop-i = λ now. now.i ≤ length now.self.now.data × now.start ≤ length now.self.now.data;
+  loop-i = λ now. now.i ≤ length now.self.now.data × now.start ≤ length now.self.now.data × now.start ≤ now.i;
   loop-i-measure = λ now. length now.self.data - now.i;
 }
 

@@ -1,6 +1,6 @@
 //! E07-S02 C ABI export crate: the trusted boundary.
 //!
-//! `proved = False` (see `BUILD.bazel`): this is the ONLY unproved
+//! `proved = False` (see `BUILD.bazel`): this is the only unproved
 //! library crate, listed in `skott.toml` `[audit] trusted`. It does
 //! no JSON logic of its own beyond marshalling pointers/lengths and
 //! converting a number span to f64; all validation/parsing is the
@@ -128,11 +128,15 @@ pub extern "C" fn skott_json_string_span(
     let doc: &Document = unsafe { &*handle };
     match doc.string_span() {
         Some((start, end)) => {
+            let len = match end.checked_sub(start) {
+                Some(v) => v,
+                None => return 0,
+            };
             if !start_out.is_null() {
                 unsafe { *start_out = start as u64 };
             }
             if !len_out.is_null() {
-                unsafe { *len_out = (end - start) as u64 };
+                unsafe { *len_out = len as u64 };
             }
             1
         }
@@ -154,11 +158,15 @@ pub extern "C" fn skott_json_number_span(
     let doc: &Document = unsafe { &*handle };
     match doc.number_span() {
         Some((start, end)) => {
+            let len = match end.checked_sub(start) {
+                Some(v) => v,
+                None => return 0,
+            };
             if !start_out.is_null() {
                 unsafe { *start_out = start as u64 };
             }
             if !len_out.is_null() {
-                unsafe { *len_out = (end - start) as u64 };
+                unsafe { *len_out = len as u64 };
             }
             1
         }
@@ -177,7 +185,14 @@ pub extern "C" fn skott_json_number_f64(handle: *const Document) -> f64 {
     let doc: &Document = unsafe { &*handle };
     match doc.number_span() {
         Some((start, end)) => {
-            let text = match core::str::from_utf8(&doc.as_bytes()[start..end]) {
+            // Checked get, never an unchecked slice across the FFI:
+            // the core ensures start <= end <= len, and this stays
+            // safe (NaN) even if a future core change breaks that.
+            let slice = match doc.as_bytes().get(start..end) {
+                Some(s) => s,
+                None => return f64::NAN,
+            };
+            let text = match core::str::from_utf8(slice) {
                 Ok(t) => t,
                 Err(_) => return f64::NAN,
             };

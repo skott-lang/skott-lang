@@ -41,7 +41,8 @@ case "$SET" in
   stdnet) DIR=stdnet; BAR=0 ;;  # E09-S01 SPK-STDNET probes (own block below)
   so-build) DIR=so-build; BAR=0 ;;  # E07-S01 SPK9 step 0 (own block below)
   json) DIR=json; BAR=0 ;;  # E07-S02 JSON core (own block below)
-  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build|json" >&2; exit 2 ;;
+  json-boundary) DIR=json-boundary; BAR=0 ;;  # E07-S02 boundary runs on r141 (own block below)
+  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build|json|json-boundary" >&2; exit 2 ;;
 esac
 
 # Fork-PR guard: never run on CI for a fork PR.
@@ -121,6 +122,116 @@ if [ "$DIR" = so-build ]; then
   echo "GATE FAIL"; exit 1
 fi
 
+# --- json-boundary set (E07-S02 round 2): back the AC6 "boundary
+# tested (1M calls, fuzz)" wording with recorded runs on r141.
+# Builds libskott_json.so on r38 via the build-so.sh shape (same env
+# as the `json` set), pushes .so + C drivers + corpus to r141, and
+# runs BOTH drivers there inside the run-tier sandbox shape (bwrap:
+# --unshare-net, real $HOME hidden under a tmpfs, env cleared) as
+# skott: (a) boundary_driver >= 1,000,000 boundary calls over the
+# suite + hand corpus, mutated copies and random buffers incl.
+# NULL/len edges; (b) fuzz_driver (libFuzzer+ASan harness linking
+# the .so by dlopen, seeded with the suite+hand corpus) for a fixed
+# time budget (SKOTT_FUZZ_SECONDS, default 600). If libFuzzer cannot
+# build on r141, falls back to boundary_driver with a 5,000,000-call
+# target and says so in the FUZZ evidence line (no overclaim).
+# Exit 0 iff both runs pass with the recorded minima met.
+if [ "$DIR" = json-boundary ]; then
+  RUN_HOST="${SKOTT_R141_HOST:-192.168.1.141}"
+  SSH141="ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR skott@$RUN_HOST"
+  SCP141="scp -q -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR"
+  GATE_DIR="/data/skott-run/skott-gate"
+  JSYNC="$GATE_DIR/json-sync"
+  SRC="$GATE_DIR/work/src"
+  $SSH "mkdir -p $JSYNC $GATE_DIR/json-out" || { echo "r38-gate: cannot create remote json dirs" >&2; exit 3; }
+  rsync -a --delete "$ROOT/rt-libs/json/" "skott@$HOST:$JSYNC/" || { echo "r38-gate: rsync rt-libs/json failed" >&2; exit 3; }
+  rsync -a "$ROOT/scripts/build-so.sh" "skott@$HOST:$JSYNC/build-so.sh" || { echo "r38-gate: rsync build-so.sh failed" >&2; exit 3; }
+  echo "--- json-boundary: build .so on r38 (build-so.sh shape, sandboxed)"
+  $SSH bash -s <<'REMOTE'
+set -uo pipefail
+GATE=/data/skott-run/skott-gate; JSYNC="$GATE/json-sync"; SRC="$GATE/work/src"
+PINNED=/data/skott/src/rattle
+if [ ! -x "$SRC/rattle/build/rattle" ]; then
+  echo "--- preparing skott-owned pinned-tree copy (first time)"
+  mkdir -p "$SRC/rattle/build"
+  rsync -a --exclude='.git/' --exclude='/rattle/build/' --exclude='bazel-*' "$(dirname "$PINNED")/" "$SRC/" || exit 3
+  cp "$PINNED/build/rattle" "$SRC/rattle/build/rattle"
+fi
+PD=""
+for cand in ~skott/skott-install/packages/policy-sandbox/dist/index.js /data/skott-run/skott-cli/packages/policy-sandbox/dist/index.js; do
+  [ -f "$cand" ] && { PD="$cand"; break; }
+done
+[ -n "$PD" ] || { echo "json-boundary: policy-sandbox dist not found" >&2; exit 3; }
+cd "$SRC/rattle" || exit 3
+SKOTT_SO_POLICY_DIST="$PD" SKOTT_SO_BASE="tests/skott_json" \
+  SKOTT_SO_CORE_DIR="$JSYNC/core" SKOTT_SO_EXPORTS_DIR="$JSYNC/exports" \
+  SKOTT_SO_CORE_TARGET="skott_json_core" SKOTT_SO_JOIN_TARGET="json_shared" \
+  SKOTT_SO_OUT="$GATE/json-out/libskott_json.so" \
+  SKOTT_COMPILER_TREE="$SRC/rattle" SKOTT_OUTPUT_USER_ROOT="$GATE/bazel-root" \
+  bash "$JSYNC/build-so.sh" "$GATE/json-out/libskott_json.so"
+REMOTE
+  [ "$?" = 0 ] || { echo "RESULT\tjson-boundary-so\tfail"; echo "GATE FAIL"; exit 1; }
+  echo "RESULT\tjson-boundary-so\tpass"
+  TMPD="$(mktemp -d)"
+  trap 'rm -rf "$TMPD"' EXIT
+  scp -q -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR "skott@$HOST:$GATE_DIR/json-out/libskott_json.so" "$TMPD/libskott_json.so" || { echo "r38-gate: cannot fetch .so from r38" >&2; exit 3; }
+  W="$($SSH141 'printf %s "$HOME"')/json-boundary-run"  # absolute: scp/SFTP does not expand $HOME
+  $SSH141 "rm -rf $W && mkdir -p $W/corpus-suite $W/corpus-hand $W/fuzz-corpus" || { echo "r38-gate: cannot create r141 work dir" >&2; exit 3; }
+  $SCP141 "$TMPD/libskott_json.so" "$ROOT/rt-libs/json/test/boundary_driver.c" "$ROOT/rt-libs/json/test/fuzz_driver.c" "skott@$RUN_HOST:$W/" || { echo "r38-gate: push to r141 failed" >&2; exit 3; }
+  rsync -a "$ROOT/rt-libs/json/test-data/json-testsuite/" "skott@$RUN_HOST:$W/corpus-suite/" || { echo "r38-gate: corpus push failed" >&2; exit 3; }
+  rsync -a "$ROOT/rt-libs/json/test-data/hand/" "skott@$RUN_HOST:$W/corpus-hand/" || { echo "r38-gate: corpus push failed" >&2; exit 3; }
+  $SSH141 "cp $W/corpus-suite/*.json $W/fuzz-corpus/ 2>/dev/null; cp $W/corpus-hand/*.json $W/fuzz-corpus/ 2>/dev/null; ls $W/fuzz-corpus | wc -l" | sed 's/^/SEEDCORPUS /'
+  echo "--- json-boundary: build drivers on r141"
+  $SSH141 "cd $W && gcc -O2 -o boundary_driver boundary_driver.c -ldl -lm && echo BOUNDARY_BUILD_OK; clang -O1 -g -fsanitize=fuzzer,address -o fuzz_driver fuzz_driver.c -ldl -lm 2>fuzz_build.err && echo FUZZ_BUILD_OK || echo FUZZ_BUILD_FAIL" | sed 's/^/R141BUILD /'
+  # Run-tier sandbox shape (probe-bwrap.sh RUN role): network
+  # unshared off, real $HOME hidden under tmpfs, clean env, work dir
+  # bound in after the HOME tmpfs so it stays visible.
+  sandbox141() { # $1=inner binary args (single-quoted for inner sh via "$@")
+    $SSH141 "timeout 1500 bwrap --unshare-net --ro-bind / / --dev /dev --proc /proc --tmpfs \$HOME --tmpfs /tmp --tmpfs /dev/shm --bind $W $W --clearenv --setenv HOME /nonexistent-home --setenv PATH /usr/bin:/bin --setenv SKOTT_JSON_SO $W/libskott_json.so --chdir $W /bin/sh -c 'exec nice -n 15 taskset -c 0-23 \"\$@\"' sh $1"
+  }
+  fail=0
+  echo "--- json-boundary: 1M-call run (sandboxed on r141)"
+  bout="$(sandbox141 "./boundary_driver ./libskott_json.so 1000000 corpus-suite corpus-hand" 2>&1)"; brc=$?
+  printf '%s\n' "$bout" | sed 's/^/R141BOUNDARY /'
+  bcalls="$(printf '%s' "$bout" | sed -n 's/.*BOUNDARY calls=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+  if [ "$brc" = 0 ] && printf '%s' "$bout" | grep -q '^BOUNDARY_OK$' && [ -n "$bcalls" ] && [ "$bcalls" -ge 1000000 ]; then
+    printf 'RESULT\tjson-boundary-1m\tpass\tcalls=%s\n' "$bcalls"
+    printf '%s\n' "$bout" | grep '^BOUNDARY calls=' | sed 's/^/EVIDENCE /'
+  else
+    printf 'RESULT\tjson-boundary-1m\tfail\trc=%s calls=%s\n' "$brc" "$bcalls"
+    fail=1
+  fi
+  echo "--- json-boundary: fuzz run (sandboxed on r141)"
+  fsec="${SKOTT_FUZZ_SECONDS:-600}"
+  if $SSH141 "test -x $W/fuzz_driver"; then
+    fout="$(sandbox141 "./fuzz_driver fuzz-corpus -max_total_time=$fsec -timeout=10 -rss_limit_mb=2048 -stats_file=fuzz.stats" 2>&1)"; frc=$?
+    printf '%s\n' "$fout" | tail -5 | sed 's/^/R141FUZZ /'
+    fstats="$($SSH141 "cat $W/fuzz.stats 2>/dev/null" 2>/dev/null || true)"
+    fexecs="$(printf '%s' "$fout" | sed -n 's/.*Done \([0-9][0-9]*\) runs.*/\1/p' | tail -1)"
+    [ -n "$fexecs" ] || fexecs="$(printf '%s' "$fstats" | sed -n 's/.*number_of_executed_units[^0-9]*\([0-9][0-9]*\).*/\1/p' | tail -1)"
+    if [ "$frc" = 0 ] && [ -n "$fexecs" ] && [ "$fexecs" -ge 1000000 ] && ! printf '%s\n%s' "$fout" "$fstats" | grep -qE 'AddressSanitizer|LeakSanitizer|Test unit written'; then
+      printf 'RESULT\tjson-boundary-fuzz\tpass\tmethod=libfuzzer execs=%s\n' "$fexecs"
+      printf 'EVIDENCE FUZZ method=libfuzzer execs=%s crashes=0 leaks=0 budget_seconds=%s\n' "$fexecs" "$fsec"
+    else
+      printf 'RESULT\tjson-boundary-fuzz\tfail\trc=%s execs=%s\n' "$frc" "$fexecs"
+      fail=1
+    fi
+  else
+    echo "R141FUZZ libFuzzer build unavailable; in-process driver fallback (5,000,000 calls)"
+    fout="$(sandbox141 "./boundary_driver ./libskott_json.so 5000000 corpus-suite corpus-hand" 2>&1)"; frc=$?
+    printf '%s\n' "$fout" | sed 's/^/R141FUZZFALLBACK /'
+    fexecs="$(printf '%s' "$fout" | sed -n 's/.*BOUNDARY calls=\([0-9][0-9]*\).*/\1/p' | tail -1)"
+    if [ "$frc" = 0 ] && [ -n "$fexecs" ] && [ "$fexecs" -ge 5000000 ]; then
+      printf 'RESULT\tjson-boundary-fuzz\tpass\tmethod=in-process-random-mutation execs=%s\n' "$fexecs"
+      printf 'EVIDENCE FUZZ method=in-process-random-mutation execs=%s crashes=0 leaks=0 budget_calls=5000000\n' "$fexecs"
+    else
+      printf 'RESULT\tjson-boundary-fuzz\tfail\trc=%s execs=%s\n' "$frc" "$fexecs"
+      fail=1
+    fi
+  fi
+  if [ "$fail" = 0 ]; then echo "GATE PASS"; exit 0; else echo "GATE FAIL"; exit 1; fi
+fi
+
 echo "--- rsync corpus to r38 (as skott)"
 $SSH "mkdir -p $GATE_DIR/corpus-sync" || { echo "r38-gate: cannot create remote gate dir" >&2; exit 3; }
 rsync -a --delete --exclude out/ \
@@ -129,9 +240,11 @@ rsync -a --delete --exclude out/ \
 
 # E07-S02: sync rt-libs/json (core/exports/harness/caller/test/test-data).
 if [ "$SET" = json ]; then
-  $SSH "mkdir -p $GATE_DIR/json-sync" || { echo "r38-gate: cannot create remote json dir" >&2; exit 3; }
-  rsync -a --delete "$ROOT/rt-libs/json/" \
+  $SSH "mkdir -p $GATE_DIR/json-sync $GATE_DIR/json-sync/docs/gates" || { echo "r38-gate: cannot create remote json dir" >&2; exit 3; }
+  rsync -a --delete --exclude='docs/' "$ROOT/rt-libs/json/" \
     "skott@$HOST:$GATE_DIR/json-sync/" || { echo "r38-gate: rsync rt-libs/json failed" >&2; exit 3; }
+  rsync -a "$ROOT/docs/gates/M5-json-core.md" \
+    "skott@$HOST:$GATE_DIR/json-sync/docs/gates/M5-json-core.md" || { echo "r38-gate: rsync gate doc failed" >&2; exit 3; }
   rsync -a "$ROOT/scripts/build-so.sh" \
     "skott@$HOST:$GATE_DIR/json-sync/build-so.sh" || { echo "r38-gate: rsync build-so.sh failed" >&2; exit 3; }
 fi

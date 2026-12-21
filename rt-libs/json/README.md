@@ -20,7 +20,10 @@ cap) as proved by Rattle.
   only unproved library crate and is listed in `skott.toml`
   `[audit] trusted` (see `TRUSTED.md`).
 - `harness/`, `caller/`, `test/` — test tooling (not shipped in
-  either package; `test-data/` is in neither package).
+  either package; `test-data/` is in neither package). `harness/`
+  and `caller/` are `proved = False` test binaries outside every
+  package, recorded in `TRUSTED.md`; only `exports/` is an unproved
+  library crate in `[audit] trusted`.
 
 ## API (frozen, E07-S02 AC7)
 
