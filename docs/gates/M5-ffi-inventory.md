@@ -23,10 +23,13 @@ on r141 (gating) and on r38 (informational, non-gating).
 
 | Host | Role | `uname -r` | CPU (x86-64-v3 flags) | glibc (`ldd --version`) | gcc |
 | --- | --- | --- | --- | --- | --- |
-| r38 `skott@192.168.1.40` (`nodesv1`, uid 1001) | build/check | 5.15.0-208-generic | Xeon Silver 4214R — `avx2 bmi2 fma` (+avx512f) present | GLIBC 2.35 (Ubuntu 2.35-0ubuntu3.19) | 11.4.0 |
-| r141 `skott@192.168.1.141` (uid 1003) | run | 7.0.0-29-generic | Core i9-10980HK — `avx2 bmi2 fma` present | GLIBC 2.39 | 13.3.0 (+ clang 18.1.3) |
+| r38 `skott@192.168.1.40` (`nodesv1`, uid 1001) | build/check | 5.15.0-208-generic | Xeon Silver 4214R — full `flags` line in gate `FACTS` output; `gcc -march=x86-64-v3` compile-and-run probe `X86_64_V3_PROBE_OK` | GLIBC 2.35 (Ubuntu 2.35-0ubuntu3.19) | 11.4.0 |
+| r141 `skott@192.168.1.141` (uid 1003) | run | 7.0.0-29-generic | CPU — full `flags` line in gate `FACTS` output; `gcc -march=x86-64-v3` compile-and-run probe `X86_64_V3_PROBE_OK` | GLIBC 2.39 | 13.3.0 (+ clang 18.1.3) |
 
-x86-64-v3 is present on both hosts. Minimum glibc for the packages
+x86-64-v3 is present on both hosts, evidenced per host by the
+full CPU `flags` line recorded in the gate's `FACTS` output and a
+`gcc -march=x86-64-v3` compile-and-run probe (both `OK` on the
+2026-12-21 re-run) — not by an `avx2|bmi2|fma` substring grep. Minimum glibc for the packages
 is therefore **2.35** (build host r38), recorded in
 `rt-libs/README.md` together with the labels "linux-x64 (glibc)
 only", "x86-64-v3 CPU" and "Linux kernel >= 6.18 for the
@@ -48,10 +51,10 @@ Recorded run: `scripts/r38-gate.sh so-build` exit 0 (`GATE PASS`),
 - r141 (gating, kernel 7.0):
   `probe_add(40,2)=42 probe_mul(6,7)=42 probe_sum_of_squares(10)=385 probe_apply(cb,5)=57`,
   `PROBE_LOADER_OK`, exit 0. After dlopen + calls:
-  **VmSize 274256 kB, VmRSS 1556 kB** (`VmData 270696 kB` is the
+  **VmSize 274256 kB, VmRSS 1564 kB** (`VmData 270696 kB` is the
   loader's own mappings; VmRSS is the resident row AC5 asks for).
 - r38 (informational, kernel 5.15, non-gating): same four values,
-  `PROBE_LOADER_OK`, VmSize 274344 kB, VmRSS 1240 kB. Recorded,
+  `PROBE_LOADER_OK`, VmSize 274344 kB, VmRSS 1148 kB. Recorded,
   does not gate (AC2).
 
 ## AC4 — proved core / unproved exports split
@@ -69,8 +72,12 @@ Recorded run: `scripts/r38-gate.sh so-build` exit 0 (`GATE PASS`),
   programmes. The user-facing `skott check --mode proved` does not
   yet pass `proofs/` aux files (that is E02-S08), so it is not used
   for this gate; this is stated here rather than silently
-  substituted. Exit 0, theorem artifacts for `skott_probe_core`
-  produced.
+  substituted. **Obligation (tracked to E02-S08):** once E02-S08
+  makes user-facing `skott check` pass `proofs/` aux files, AC4's
+  proved check in this recipe switches to literal
+  `skott check --mode proved` on `core` alone; until then the
+  contracts-way proved build above is the disclosed substitute.
+  Exit 0, theorem artifacts for `skott_probe_core` produced.
 - `exports/` is `proved=False`, depends on the proved core crate,
   and is joined into the shared image by `rattle_join`. It links
   and loads (below).
@@ -107,15 +114,25 @@ Recorded run: `scripts/r38-gate.sh so-build` exit 0 (`GATE PASS`),
   `.so` while host threads may be inside it; load once, call,
   unload at process exit only.
 
-## FFI inventory (AC3) — 52 files
+## FFI inventory (AC3) — 52 files (superset; 36 literal `extern "C"`)
 
-Counting method (stated because the AC's "52 `extern "C"` test
-files" needs one): `grep -rl 'extern' tests --include='*.rt'` over
-the pinned tree on r38 at `/data/skott/src` (rev
-`3237c1496bb7566637d2bacf51c67d8c984d4e56` per `skott.toml`) yields
-exactly **52** `.rt` files. Of those, 36 contain the literal
-`extern "C"`; the rest use `extern "Rust"`/`extern "Rattle"` blocks
-or `extern crate` (each row says which). Row count = 52.
+Measured counts at the pin (rev
+`3237c1496bb7566637d2bacf51c67d8c984d4e56` per `skott.toml`) over
+the pinned tree on r38 at `/data/skott/src`:
+`grep -rl 'extern "C"' tests --include='*.rt'` yields **36 files
+with literal `extern "C"`**, and `grep -rl 'extern'` yields **52
+files with any `extern`**. All 52 files are inventoried below as a
+superset of the 36, each row labelled with its ABI literal. The
+PRD AC3 premise ('52 `extern "C"` test files') does **not** hold
+at this pin — it is corrected here (PRD erratum: 36 literal,
+52 any-extern inventoried as superset). Reconciliation of the
+label count: the table labels **37** rows `extern "C"` = the 36
+grep-literal files **plus row 51** (`random/src/topics/foreign.rt`),
+whose `extern "C"` appears only in macro text — a labelling
+judgement, not a grep-literal match. The remaining rows use
+`extern "Rust"`/`extern "Rattle"` blocks or `extern crate`.
+Row count = 52 = the any-`extern` census; literal-C completeness
+(the 36) is what AC3's premise actually names.
 Classification is by the signature shape in the file (a struct
 type / slice type / fn-pointer type appearing in an extern or
 exported signature), not by internal-only types. `SPK9` marks the
@@ -174,7 +191,7 @@ the shared-image recipe shape.
 | 48 | prover/linked/clauses/declares/src/lib.rt | none (Rattle) | none | |
 | 49 | prover/linked/declares/src/lib.rt | none (Rattle) | none | |
 | 50 | prover/linked/heap/declares/src/lib.rt | none (Rattle) | none | |
-| 51 | random/src/topics/foreign.rt | `extern "C"` (in macro text) | structs, slices, callbacks | |
+| 51 | random/src/topics/foreign.rt | `extern "C"` (macro-text judgement; not grep-literal) | structs, slices, callbacks | |
 | 52 | random/src/topics/names.rt | none (`extern crate`) | none | |
 
 A callback case is chosen from `tests/ffi/callbacks` (row 19) as

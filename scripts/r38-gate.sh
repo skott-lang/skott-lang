@@ -76,7 +76,9 @@ if [ "$DIR" = so-build ]; then
   SO_OUT="/data/skott-run/e02s07/e07s01-project/.skott/out/libskott_probe.so"
   host_facts() { # $1=ssh prefix string $2=label; fixed remote probe, no eval
     local label="$2" out
-    out="$($1 "hostname; id -un; uname -r; grep -m1 -oE 'avx2|bmi2|fma' /proc/cpuinfo | sort -u; ldd --version 2>/dev/null | head -1" 2>/dev/null)" || return 1
+    # Full flags line (not a three-flag substring grep) plus a compile-and-run
+    # gcc -march=x86-64-v3 probe: the recorded evidence for the v3 claim.
+    out="$($1 "hostname; id -un; uname -r; grep -m1 '^flags' /proc/cpuinfo; printf 'int main(void){return 0;}' > /tmp/skott-v3probe.c && gcc -march=x86-64-v3 /tmp/skott-v3probe.c -o /tmp/skott-v3probe && /tmp/skott-v3probe && echo X86_64_V3_PROBE_OK || echo X86_64_V3_PROBE_FAIL; ldd --version 2>/dev/null | head -1" 2>/dev/null)" || return 1
     printf 'FACTS %s\n' "$label"
     printf '%s\n' "$out" | sed 's/^/FACTS /'
   }

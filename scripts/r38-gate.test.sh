@@ -61,30 +61,122 @@ grep -q 'Headline pass = all four steps' "$ROOT/docs/gates/M0-spk3.md"
 check "gate doc headline=all four steps" 0 $?
 
 # 7. E07-S01 so-build mode: recipe spawns ONLY via policy-sandbox
-#    runSandboxed (never a bare bazel/rattle invocation in shell),
-#    and refuses root / non-Linux fail-closed.
-grep -q 'runSandboxed' "$ROOT/scripts/build-so.sh"
-check "build-so.sh uses runSandboxed" 0 $?
+#    runSandboxed (anchored to the actual call site, not a comment),
+#    never a bare bazel/rattle shell invocation (incl. "$BAZEL" build
+#    shapes), and refuses root / non-Linux fail-closed (behavioural).
+# 7a. Anchored spawn check: exactly one `await runSandboxed(` call.
+grep -qE 'await runSandboxed\(spec\)' "$ROOT/scripts/build-so.sh"
+check "build-so.sh spawns via await runSandboxed(spec)" 0 $?
+if [ "$(grep -c 'runSandboxed(' "$ROOT/scripts/build-so.sh")" = "1" ]; then ok=0; else ok=1; fi
+check "build-so.sh has exactly one runSandboxed( call site" 0 $ok
 grep -q 'so-build) DIR=so-build' "$ROOT/scripts/r38-gate.sh"
 check "r38-gate.sh has so-build mode" 0 $?
-if grep -nE '^[^#]*\b(bazel|rattle)( |$)' "$ROOT/scripts/build-so.sh" | grep -qv 'runSandboxed'; then
-  # argv data lines ([bazelPath,...]) are fine; a shell-level bare
-  # `bazel build` invocation is not.
-  if grep -qE '^[[:space:]]*(nice .* )?(bazel|rattle) (build|check)' "$ROOT/scripts/build-so.sh"; then
-    check "build-so.sh has no bare bazel/rattle shell invocation" 1 0
-  else
-    check "build-so.sh has no bare bazel/rattle shell invocation" 0 0
-  fi
+# 7b. Bare-spawn rejection over non-comment, non-log lines: line-initial
+#     bazel/rattle/$BAZEL build|check (incl. nice/env prefixes) and any
+#     "$BAZEL" build / bazel build substring in shell position. The
+#     recipe's console.log progress line and argv-data array are exempt
+#     (they are not shell invocations); everything else must be clean.
+BSO_SHELL="$(grep -vE '^[[:space:]]*(#|//)' "$ROOT/scripts/build-so.sh" | grep -v 'console\.log')"
+bare_spawn=1
+printf '%s\n' "$BSO_SHELL" | grep -qE '^[[:space:]]*(nice[[:space:]][^[:space:]]+([[:space:]][^[:space:]]+)?[[:space:]]+)?(env[[:space:]]+)?"?(\$\{?BAZEL\}?|\$BZ|bazel|rattle)"?[[:space:]]+(build|check)([[:space:]]|$)' && bare_spawn=0
+printf '%s\n' "$BSO_SHELL" | grep -qE '"?\$\{?BAZEL\}?"?[[:space:]]+(build|check)([[:space:]]|$)|\benv[[:space:]]+(bazel|rattle)[[:space:]]+(build|check)([[:space:]]|$)|\b(bazel|rattle)[[:space:]]+(build|check)([[:space:]]|$)' && bare_spawn=0
+if [ "$bare_spawn" = "0" ]; then
+  check "build-so.sh has no bare bazel/rattle shell invocation" 1 0
 else
   check "build-so.sh has no bare bazel/rattle shell invocation" 0 0
 fi
 "$ROOT/scripts/build-so.sh" >/dev/null 2>&1; rc=$?
 if [ "$rc" != 0 ]; then ok=0; else ok=1; fi
 check "build-so.sh fails closed off the Linux build host (rc=$rc)" 0 $ok
+# 7c. Behavioural: root refusal (stubbed id -u = 0) exits 4 before any
+#     other work; deleting the root branch makes this fail.
+STUBBIN="$TMP/stubbin"; mkdir -p "$STUBBIN"
+printf '#!/bin/sh\necho 0\n' > "$STUBBIN/id"; chmod +x "$STUBBIN/id"
+PATH="$STUBBIN:$PATH" "$ROOT/scripts/build-so.sh" >/dev/null 2>&1
+check "build-so.sh refuses root (rc=4)" 4 $?
+# 7d. Behavioural: refusal propagation in the embedded runner. Extract
+#     the generated runner verbatim, drive it with a fake policy dist
+#     whose runSandboxed throws SandboxRefusal(exitCode=7) resp. a
+#     generic Error; the runner must exit 7 resp. 3. Deleting or
+#     breaking the catch branches makes these fail.
+RUNNER_EXTRACT="$TMP/build-so-runner.mjs"
+awk '/<<.RUNNER_EOF./{f=1;next} /^RUNNER_EOF$/{f=0} f' "$ROOT/scripts/build-so.sh" > "$RUNNER_EXTRACT"
+if [ -s "$RUNNER_EXTRACT" ]; then
+  FAKEPOL="$TMP/fake-policy"; mkdir -p "$FAKEPOL"
+  cat > "$FAKEPOL/index.js" <<'FAKE_EOF'
+export class SandboxRefusal extends Error {
+  constructor(message, exitCode) { super(message); this.exitCode = exitCode; }
+}
+export async function runSandboxed() {
+  if (process.env.FAKE_SANDBOX_MODE === "refuse") throw new SandboxRefusal("denied by fake policy", 7);
+  throw new Error("boom from fake policy");
+}
+FAKE_EOF
+  FAKE_TREE="$TMP/tree"; mkdir -p "$FAKE_TREE"
+  run_fake() {
+    FAKE_SANDBOX_MODE="$1" SKOTT_COMPILER_TREE="$FAKE_TREE" SKOTT_BAZEL=/bin/true \
+    SKOTT_OUTPUT_USER_ROOT="$TMP/bazel-root" SKOTT_SO_PROJECT="$TMP/proj" \
+    SKOTT_SO_OUT="$TMP/proj/.skott/out/lib.so" SKOTT_SO_POLICY_DIST="$FAKEPOL/index.js" \
+    SKOTT_SO_CPUSET="0-3" node "$RUNNER_EXTRACT" >/dev/null 2>&1
+  }
+  run_fake refuse; check "runner propagates SandboxRefusal exitCode (7)" 7 $?
+  run_fake error;  check "runner maps generic sandbox error to exit 3" 3 $?
+else
+  check "embedded runner extractable from build-so.sh" 0 1
+fi
+# 7d2. Behavioural loader branches where feasible (Linux + cc only):
+#      wrong argc -> 64, dlopen of a missing file -> 1.
+if [ "$(uname -s)" = "Linux" ] && command -v cc >/dev/null 2>&1; then
+  LOADER_EXTRACT="$TMP/probe_loader.c"
+  awk '/<<.LOADER_EOF./{f=1;next} /^LOADER_EOF$/{f=0} f' "$ROOT/scripts/build-so.sh" > "$LOADER_EXTRACT"
+  if [ -s "$LOADER_EXTRACT" ] && cc -O2 -o "$TMP/probe_loader" "$LOADER_EXTRACT" -ldl 2>/dev/null; then
+    "$TMP/probe_loader" >/dev/null 2>&1; check "loader wrong-argc exits 64" 64 $?
+    "$TMP/probe_loader" "$TMP/no-such-lib.so" >/dev/null 2>&1; check "loader dlopen-missing exits 1" 1 $?
+  else
+    echo "skip loader behavioural leg (extract/compile failed)"
+  fi
+else
+  echo "skip loader behavioural leg (non-Linux or no cc)"
+fi
 head -1 "$ROOT/docs/gates/M5-ffi-inventory.md" | grep -qE '^(PASS|FALLBACK)'
 check "M5 gate doc line 1 is PASS or FALLBACK" 0 $?
-[ "$(grep -cE '^\| [0-9]+ \|' "$ROOT/docs/gates/M5-ffi-inventory.md")" = "52" ]
-check "M5 inventory has exactly 52 rows" 0 $?
+# 7e. Inventory oracles (round 2): not a bare 52 pin. Pin the measured
+#     method at rev 3237c149...: 36 literal extern "C" files, 52
+#     any-extern files inventoried as superset, 37 table rows labelled
+#     extern "C" (36 grep-literal + row 51 macro-text judgement).
+#     Header must state both measured counts and the PRD-premise
+#     correction; rows/labels must match those stated counts.
+INV="$ROOT/docs/gates/M5-ffi-inventory.md"
+tr '\n' ' ' < "$INV" | grep -q '36 files with literal' && tr '\n' ' ' < "$INV" | grep -q '52 files with any'
+check "inventory header states 36 literal + 52 any-extern counts" 0 $?
+grep -q 'does \*\*not\*\* hold' "$INV"
+check "inventory header records PRD premise correction" 0 $?
+if [ "$(grep -cE '^\| [0-9]+ \|' "$INV")" = "52" ]; then ok=0; else ok=1; fi
+check "inventory table covers any-extern superset (52 rows)" 0 $ok
+if [ "$(grep -E '^\| [0-9]+ \|' "$INV" | grep -c 'extern "C"')" = "37" ]; then ok=0; else ok=1; fi
+check "inventory labels 37 extern-C rows (36 literal + 1 macro)" 0 $ok
+[ "$(grep -E '^\| [0-9]+ \|' "$INV" | grep -c 'macro-text judgement')" = "1" ]
+check "exactly one macro-text judgement row (row 51) reconciles 37 vs 36" 0 $?
+# 7f. Set-identity leg when a FULL pinned tests tree is available
+#     (local cache or SKOTT_PINNED_TESTS): (a) every literal-C file
+#     appears in the table; (b) table == any-extern superset. Skipped
+#     (not failed) when only a partial cache is present.
+PIN_TESTS="${SKOTT_PINNED_TESTS:-}"
+if [ -z "$PIN_TESTS" ] && [ -d "$SRC/tests/ffi" ]; then PIN_TESTS="$SRC/tests"; fi
+if [ -n "$PIN_TESTS" ] && [ -d "$PIN_TESTS/ffi" ]; then
+  TABLE_LIST="$(grep -E '^\| [0-9]+ \|' "$INV" | sed -E 's/^\| [0-9]+ \| ([^ |]+).*/\1/' | sort)"
+  LIT_LIST="$(cd "$PIN_TESTS" && grep -rl 'extern "C"' . --include='*.rt' | sed 's|^\./||' | sort)"
+  ANY_LIST="$(cd "$PIN_TESTS" && grep -rl 'extern' . --include='*.rt' | sed 's|^\./||' | sort)"
+  if [ "$(printf '%s\n' "$LIT_LIST" | grep -c .)" = "36" ]; then ok=0; else ok=1; fi
+  check "pinned tree literal extern-C census = 36" 0 $ok
+  MISSING_LIT="$(comm -23 <(printf '%s\n' "$LIT_LIST") <(printf '%s\n' "$TABLE_LIST"))"
+  [ -z "$MISSING_LIT" ]
+  check "every literal extern-C file at pin appears in table" 0 $?
+  [ "$TABLE_LIST" = "$ANY_LIST" ]
+  check "table covers any-extern superset exactly" 0 $?
+else
+  echo "skip inventory set-identity leg (no full pinned tests tree; set SKOTT_PINNED_TESTS)"
+fi
 
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"

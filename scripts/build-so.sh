@@ -220,7 +220,9 @@ async function put(rel, text) {
 async function bazelBuild(target) {
   const readOnlyBinds = bazeliskHome ? [bazeliskHome] : [];
   const spec = {
-    command: "build",
+    // Parity with compiler-adapter specFor (check.ts): RunSpec.command
+    // is a free-form audit label; specFor uses "check" for bazel build.
+    command: "check",
     argv: [bazelPath, `--output_user_root=${outputUserRoot}`, "build", target],
     cwd: tree,
     projectRoot,
