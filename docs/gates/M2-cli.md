@@ -201,3 +201,28 @@ unsandboxed mode available: no
 doctor: failures above (exit 3) — fix hints shown
 → exit 3
 ```
+
+### AC5 follow-up round 4: run floor informational on build hosts
+
+Regression found after round 3: r38 `skott doctor` exited 3 with
+the run-floor row as its sole failure, against E02-S07 AC2 (r38
+doctor all ok). A build host never executes programmes — `skott
+run` routes to `[remote].runHost` (E03-S11 AC3) — so on a
+build-role host the run-floor row is now informational: it shows
+the kernel plus `run routes to the run host` (with `no run host
+configured` when `./skott.toml` has no `[remote].runHost`, as a
+hint) and does not fail. It still gates fail-closed on a
+run-role host. Unit tests cover both roles and both hint
+branches (`adapter-doctor.test.ts`, `cli-surface.test.ts`).
+Reinstalled both hosts and re-ran live doctor as `skott`:
+
+**r38 (build role, kernel 5.15)** — exit 0, all rows ok except
+the informational floor row reads `ok run floor (kernel >=
+6.18): kernel 5.15.0-208-generic is below the 6.18 run floor
+(build host: informational) — run routes to the run host; no run
+host configured` → `doctor: all checks ok`, `DOCTOR_EXIT=0`
+(bazel rows real and ok, `unsandboxed mode available: no`).
+
+**r141 (run role, kernel 7.0)** — unchanged: `run floor: kernel
+7.0.0-29-generic meets the 6.18 run floor`, build rows
+`n/a (run host)`, `doctor: all checks ok`, `DOCTOR_EXIT=0`.

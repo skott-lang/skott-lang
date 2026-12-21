@@ -415,6 +415,26 @@ test("config: host.role round-trips build|run, bogus refused, readHostRole defau
   assert.equal(readHostRole(home), "build");
 });
 
+test("doctor: run floor informational on build host, gating on run host (build-host r38 regression)", async () => {
+  const belowFloor = { ...HEALTHY_PROBE, kernel: "5.15.0-208-generic" };
+  const buildOut: string[] = [];
+  const buildCode = await runDoctorCommand(doctorSeams({ sandboxProbe: () => belowFloor, runHostConfigured: true }) as never, (t) => buildOut.push(t));
+  assert.equal(buildCode, 0, "build host below the floor: doctor all ok (E02-S07 AC2)");
+  assert.match(buildOut.join("\n"), /run floor.*5\.15\.0-208-generic.*run routes to the run host/);
+  const runOut: string[] = [];
+  const runCode = await runDoctorCommand(doctorSeams({ hostRole: "run", sandboxProbe: () => belowFloor }) as never, (t) => runOut.push(t));
+  assert.equal(runCode, 3, "run host below the floor: fails closed");
+  assert.match(runOut.join("\n"), /fail\s+run floor/);
+  // Production-path probe: ./skott.toml [remote].runHost, validated, silent when absent.
+  const { readConfiguredRunHost } = await import("../src/pin.ts");
+  const proj = mkdtempSync(join(tmpdir(), "skott-runhost-"));
+  assert.equal(readConfiguredRunHost(proj), null, "no skott.toml: not configured, no crash");
+  writeFileSync(join(proj, "skott.toml"), '[remote]\nrunHost = "skott@192.168.1.141"\n');
+  assert.equal(readConfiguredRunHost(proj), "skott@192.168.1.141");
+  writeFileSync(join(proj, "skott.toml"), '[remote]\nrunHost = "bad; rm -rf /"\n');
+  assert.equal(readConfiguredRunHost(proj), null, "invalid runHost reads as not configured");
+});
+
 test("config: apiKeyEnv must be an env-var NAME; unknown keys and missing config exit defined codes (AC4)", async () => {
   const home = mkdtempSync(join(tmpdir(), "skott-home-env-"));
   const env = { HOME: home };

@@ -282,6 +282,35 @@ test("doctor run role: userns/bwrap failure still fails closed exit 3, unsandbox
   }
 });
 
+const BELOW_FLOOR_PROBE = { ...HEALTHY_PROBE, kernel: "5.15.0-208-generic" };
+
+test("doctor build role: below-floor kernel is informational (run routes to the run host), exit 0", async () => {
+  const routed = await runDoctor(doctorSeams({ sandboxProbe: () => BELOW_FLOOR_PROBE, runHostConfigured: true }));
+  assert.equal(routed.hostRole, "build");
+  const floor = routed.checks.find((c) => c.id === "run-floor");
+  assert.equal(floor?.ok, true, "build host never executes programmes: the floor must not fail doctor (E02-S07 AC2 on r38)");
+  assert.match(floor?.detail ?? "", /5\.15\.0-208-generic/);
+  assert.match(floor?.detail ?? "", /run routes to the run host/);
+  assert.doesNotMatch(floor?.detail ?? "", /no run host configured/);
+  assert.equal(routed.exitCode, 0);
+
+  const unconfigured = await runDoctor(doctorSeams({ sandboxProbe: () => BELOW_FLOOR_PROBE }));
+  const floor2 = unconfigured.checks.find((c) => c.id === "run-floor");
+  assert.equal(floor2?.ok, true, "still informational without a run host");
+  assert.match(floor2?.detail ?? "", /no run host configured/);
+  assert.match(floor2?.hint ?? "", /no run host configured/);
+  assert.equal(unconfigured.exitCode, 0);
+});
+
+test("doctor run role: below-floor kernel still fails closed exit 3", async () => {
+  const result = await runDoctor(doctorSeams({ hostRole: "run", sandboxProbe: () => ({ ...RUN_HOST_PROBE, kernel: "5.15.0-208-generic" }) }));
+  const floor = result.checks.find((c) => c.id === "run-floor");
+  assert.equal(floor?.ok, false, "a run host executes programmes there: the floor gates");
+  assert.match(floor?.detail ?? "", /5\.15\.0-208-generic/);
+  assert.equal(result.exitCode, 3);
+  assert.equal(result.unsandboxedAvailable, false);
+});
+
 test("doctor build role (default): missing Bazel still fails exit 3", async () => {
   const result = await runDoctor(
     doctorSeams({

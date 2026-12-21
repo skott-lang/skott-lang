@@ -137,6 +137,38 @@ export function readRemoteConfig(projectRoot: string): RemoteConfig {
 }
 
 /**
+ * Best-effort `[remote].runHost` for doctor's informational
+ * build-host run-floor row: returns the validated host or null.
+ * A missing/unreadable skott.toml is a normal doctor state (host
+ * preflight, run from anywhere) and stays silent; an invalid
+ * value logs generically (never echoed) and also reads as null —
+ * doctor must not crash or fail on project config it only words.
+ */
+export function readConfiguredRunHost(projectRoot: string): string | null {
+  let text: string;
+  try {
+    text = readFileSync(join(projectRoot, "skott.toml"), "utf8");
+  } catch {
+    return null;
+  }
+  let inRemote = false;
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("[")) inRemote = trimmed === "[remote]";
+    else if (inRemote) {
+      const m = /^runHost\s*=\s*"([^"]*)"/.exec(trimmed);
+      if (m !== null) {
+        const runHost = m[1] ?? "";
+        if (REMOTE_HOST_RE.test(runHost)) return runHost;
+        console.error("[cli.pin] skott.toml [remote].runHost is not a safe user@host or alias; doctor treats it as not configured");
+        return null;
+      }
+    }
+  }
+  return null;
+}
+
+/**
  * `[remote].cpuset` from skott.toml (AC6), e.g. `"0-23"`. Returns null
  * when the section/key is absent (host default applies). An invalid
  * value is a usage error — never handed to taskset unchecked.

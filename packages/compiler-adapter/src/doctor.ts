@@ -32,6 +32,8 @@ export interface DoctorResult {
 export interface DoctorSeams {
   /** Host role: "build" (default) keeps every toolchain row gating; "run" reports build-only rows n/a and never offers unsandboxed mode. */
   hostRole?: HostRole;
+  /** E03-S11 AC3/AC5: a `[remote].runHost` is configured for `skott run` routing (cli doctor probes ./skott.toml on the production path). Only words the informational build-host run-floor row; default false. */
+  runHostConfigured?: boolean;
   totalMemBytes: () => number;
   detectAvx2: () => boolean;
   freeDiskBytes: (path: string) => number;
@@ -118,7 +120,8 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
   // Role-aware verdict (E03-S11 AC5 follow-up): a run host has no
   // compiler by design, so build-only rows (bazelisk, rustup,
   // Bazel-in-bwrap) report n/a there instead of failing doctor;
-  // every run-tier/userns/bwrap/floor row gates on both roles.
+  // run-tier/userns/bwrap rows gate on both roles, the run-floor
+  // row gates only on run hosts (informational on build hosts).
   const role: HostRole = seams.hostRole ?? "build";
   const isRun = role === "run";
   push({
@@ -267,7 +270,7 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     hint: "install bazel and verify `bwrap --unshare-net … bazel --version` exits 0 (build hosts only)",
   });
   // E03-S11 AC5: run-tier sandbox (userns+bwrap+run argv, no Bazel)
-  // and the 6.18 run floor, listed on every Linux host.
+  // and the 6.18 run floor, listed on every host.
   const runOk = probe.okRun ?? probe.ok;
   push({
     id: "sandbox-run-tier",
@@ -277,17 +280,32 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     hint: "a run host needs working unprivileged userns and bwrap with the run-tier flags; Bazel is NOT required there",
   });
   const floorOk = probe.platform === "linux" && kernelAtLeastRunFloor(probe.kernel);
+  // E03-S11 AC2 (E02-S07): the run floor gates only on a run-role
+  // host (it executes programmes there). On a build host it is
+  // informational: r38 (5.15) builds but never runs — `skott run`
+  // routes to the run host (E03-S11 AC3) — so the row shows the
+  // kernel and the routing fact without failing doctor.
+  const runHostConfigured = seams.runHostConfigured ?? false;
   push({
     id: "run-floor",
     label: `run floor (kernel >= ${RUN_KERNEL_FLOOR})`,
-    ok: floorOk,
+    ok: isRun ? floorOk : true,
     detail:
       probe.platform !== "linux"
         ? `run floor ${RUN_KERNEL_FLOOR}: n/a on ${probe.platform} (run routes to a Linux run host)`
         : floorOk
           ? `kernel ${probe.kernel} meets the ${RUN_KERNEL_FLOOR} run floor`
-          : `kernel ${probe.kernel} is below the ${RUN_KERNEL_FLOOR} run floor — skott run routes to the configured run host or exits 3`,
-    hint: `executed programs need kernel >= ${RUN_KERNEL_FLOOR} (R02); on r38 (5.15) set [remote].runHost to r141`,
+          : isRun
+            ? `kernel ${probe.kernel} is below the ${RUN_KERNEL_FLOOR} run floor — executed programmes need a kernel >= ${RUN_KERNEL_FLOOR} on this run host (exit 3)`
+            : `kernel ${probe.kernel} is below the ${RUN_KERNEL_FLOOR} run floor (build host: informational) — run routes to the run host${runHostConfigured ? " ([remote].runHost configured)" : "; no run host configured"}`,
+    hint:
+      probe.platform !== "linux" || floorOk
+        ? `executed programmes need kernel >= ${RUN_KERNEL_FLOOR} (R02); route run to a host at or above the floor ([remote].runHost)`
+        : isRun
+          ? `executed programmes need kernel >= ${RUN_KERNEL_FLOOR} (R02) on the run host`
+          : runHostConfigured
+            ? `executed programmes need kernel >= ${RUN_KERNEL_FLOOR} (R02); skott run routes to the configured run host ([remote].runHost) — this build host never executes them`
+            : `no run host configured — executed programmes need kernel >= ${RUN_KERNEL_FLOOR} (R02); set [remote].runHost in skott.toml (e.g. "skott@192.168.1.141") or pass --run-host`,
   });
   // E03-S11 AC5: compiler cache size.
   const cacheDir = seams.cacheDir ?? join(homedir(), ".cache", "skott", "compilers");

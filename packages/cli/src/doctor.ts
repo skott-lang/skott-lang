@@ -1,5 +1,6 @@
 import { defaultDoctorSeams, runDoctor, type DoctorResult, type DoctorSeams } from "@skott-lang/compiler-adapter";
 import { readHostRole, resolveHome } from "./config.ts";
+import { readConfiguredRunHost } from "./pin.ts";
 
 /** Render a doctor result as ok/fail lines with fix hints for failures. */
 export function renderDoctor(result: DoctorResult): string {
@@ -27,7 +28,11 @@ export async function runDoctorCommand(
   opts: { json?: boolean; writeErr?: (text: string) => void } = {},
 ): Promise<number> {
   const role = seams?.hostRole ?? readHostRole(resolveHome(process.env));
-  const effective: DoctorSeams = seams === undefined ? defaultDoctorSeams(process.env.PATH ?? "", [], role) : { ...seams, hostRole: seams.hostRole ?? role };
+  // Production path (no caller seams): word the build-host run-floor
+  // row from ./skott.toml's [remote].runHost when one is configured.
+  const effective: DoctorSeams = seams === undefined
+    ? { ...defaultDoctorSeams(process.env.PATH ?? "", [], role), runHostConfigured: readConfiguredRunHost(process.cwd()) !== null }
+    : { ...seams, hostRole: seams.hostRole ?? role };
   const result = await runDoctor(effective);
   if (opts.json === true) {
     for (const c of result.checks) {
