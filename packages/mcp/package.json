@@ -15,7 +15,6 @@
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "1.32.3",
-    "@skott-lang/cli": "workspace:*",
     "@skott-lang/policy-sandbox": "workspace:*",
     "@skott-lang/protocol": "workspace:*"
   },

@@ -99,9 +99,6 @@ importers:
       '@modelcontextprotocol/sdk':
         specifier: 1.32.3
         version: 1.32.3(zod@4.6.7)
-      '@skott-lang/cli':
-        specifier: workspace:*
-        version: link:../cli
       '@skott-lang/policy-sandbox':
         specifier: workspace:*
         version: link:../policy-sandbox
