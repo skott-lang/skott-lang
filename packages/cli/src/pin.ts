@@ -47,6 +47,37 @@ export function readEdition(projectRoot: string): string | null {
   return section?.get("edition") ?? null;
 }
 
+/**
+ * Per-project escalation allow (E04-S07 AC1): true only for an
+ * explicit `[escalation] allow = true` (bare or quoted) in the
+ * project `skott.toml`. A missing/unreadable file is the normal
+ * state and reads as false (fail closed); an invalid value also
+ * reads as false with one generic log line (never echoed).
+ */
+export function readProjectEscalationAllow(projectRoot: string): boolean {
+  const file = join(projectRoot, "skott.toml");
+  let text: string;
+  try {
+    text = readFileSync(file, "utf8");
+  } catch {
+    return false;
+  }
+  let inEscalation = false;
+  for (const rawLine of text.split("\n")) {
+    const line = rawLine.trim();
+    if (line.startsWith("[")) inEscalation = line === "[escalation]";
+    else if (inEscalation) {
+      const m = /^allow\s*=\s*"?([^"\s#]+)"?/.exec(line);
+      if (m !== null) {
+        if (m[1] === "true") return true;
+        if (m[1] !== "false") console.error("[cli.pin] skott.toml [escalation] allow is not true/false; escalation allow treated as off");
+        return false;
+      }
+    }
+  }
+  return false;
+}
+
 function readRemoteSectionLike(projectRoot: string, sectionName: string): Map<string, string> | null {
   let text: string;
   try {

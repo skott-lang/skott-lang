@@ -36,6 +36,25 @@ export {
   type JeevesExecutor,
 } from "./loop.ts";
 
+export { escalationPreviewLine, estimateTokensChars4, type EscalateDecision } from "./escalation.ts";
+export {
+  createHttpLlmProvider,
+  LlmProviderUnavailableError,
+  parseLlmUsage,
+  type HttpLlmProviderConfig,
+} from "./provider.ts";
+
+/** The single provider abstraction (E04-S07 AC1a), canonically typed in protocol. */
+export type {
+  LlmCompletionRequest,
+  LlmCompletionResult,
+  LlmMessage,
+  LlmProvider,
+  LlmToolCall,
+  LlmToolDefinition,
+  LlmUsage,
+} from "@skott-lang/protocol";
+
 export interface JeevesConfig {
   /** Base URL of the OpenAI-compatible endpoint, e.g. `http://127.0.0.1:11434/v1`. */
   endpoint: string;

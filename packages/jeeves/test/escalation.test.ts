@@ -1,0 +1,306 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { defaultGateSeams, type GateSeams } from "../../policy-sandbox/src/index.ts";
+import type {
+  Decision,
+  LlmCompletionRequest,
+  LlmCompletionResult,
+  LlmProvider,
+} from "../../protocol/src/index.ts";
+import {
+  createHttpLlmProvider,
+  escalationPreviewLine,
+  estimateTokensChars4,
+  runExecutionLoop,
+  type ExecutionLoopOptions,
+} from "../src/index.ts";
+
+function gate(over: Partial<GateSeams> = {}): GateSeams {
+  return {
+    ...defaultGateSeams(),
+    stdinIsTTY: false,
+    stdoutIsTTY: false,
+    openDevTty: () => false,
+    promptYes: () => "yes\n",
+    getEuid: () => 1001,
+    hostname: () => "testhost",
+    sandboxAvailable: () => false,
+    now: () => "2026-01-01T00:00:00.000Z",
+    writeStderr: () => {},
+    ...over,
+  };
+}
+
+function capture() {
+  const out: string[] = [];
+  const err: string[] = [];
+  return { out, err, writeOut: (t: string) => out.push(t), writeErr: (t: string) => err.push(t) };
+}
+
+function plan(decisions: (Decision | null)[]) {
+  let i = 0;
+  return async (): Promise<Decision | null> => (i < decisions.length ? decisions[i++]! : null);
+}
+
+const escalate = (rationale = "stuck"): Decision =>
+  ({ kind: "escalate", rationale, reason: "needs-stronger-model" }) as Decision;
+
+/** Counting stub provider (AC1): records requests, answers with fixed usage. */
+class StubProvider implements LlmProvider {
+  readonly provider = "stub-cloud";
+  readonly modelSnapshotId = "stub-snapshot-2026-01-01";
+  readonly temperature = 0;
+  requests: LlmCompletionRequest[] = [];
+  failWith: Error | null = null;
+  async complete(request: LlmCompletionRequest): Promise<LlmCompletionResult> {
+    this.requests.push(request);
+    if (this.failWith !== null) throw this.failWith;
+    return {
+      text: "stub reply",
+      toolCalls: [],
+      usage: { inputTokens: 11, outputTokens: 7, cacheReadTokens: 3, cacheWriteTokens: 2, reasoningTokens: 5 },
+      modelSnapshotId: this.modelSnapshotId,
+      temperature: this.temperature,
+    };
+  }
+}
+
+function loopOpts(root: string, over: Partial<ExecutionLoopOptions>): ExecutionLoopOptions {
+  return { nextDecision: plan([escalate()]), projectRoot: root, gate: gate(), ...over };
+}
+
+function walk(dir: string): string[] {
+  if (!existsSync(dir)) return [];
+  const out: string[] = [];
+  for (const name of readdirSync(dir)) {
+    const path = join(dir, name);
+    if (statSync(path).isDirectory()) out.push(...walk(path));
+    else out.push(path);
+  }
+  return out;
+}
+
+test("AC1/AC1b: preview names payload, provider, snapshot and estimate; 0 requests without --yes (no TTY), 1 with --yes", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-esc-ac1-"));
+  try {
+    const stub = new StubProvider();
+    const payload = "please repair this proof goal";
+    const c1 = capture();
+    const r1 = await runExecutionLoop(loopOpts(root, { escalationProvider: stub, escalationPayload: payload, ...c1 }));
+    assert.equal(r1.exit, 4, "no-TTY without --yes denied (AC3) with exit 4");
+    assert.equal(r1.escalations, 0);
+    assert.equal(stub.requests.length, 0, "0 requests without --yes");
+    const preview = c1.out.find((l) => l.startsWith("escalate preview:"));
+    assert.ok(preview !== undefined, `preview line shown: ${JSON.stringify(c1.out)}`);
+    assert.ok(!preview.includes("\n"), "preview is one line");
+    assert.ok(preview.includes("stub-cloud"), "preview names the provider");
+    assert.ok(preview.includes("stub-snapshot-2026-01-01"), "preview names the model snapshot");
+    assert.ok(preview.includes(payload), "preview names what is sent");
+    assert.ok(preview.includes("estimate"), "token figure labelled estimate (AC1b)");
+    assert.ok(
+      preview.includes(`~${estimateTokensChars4(payload)} tokens (estimate, chars/4)`),
+      `estimate is chars/4: ${preview}`,
+    );
+
+    const c2 = capture();
+    const r2 = await runExecutionLoop(
+      loopOpts(root, { escalationProvider: stub, escalationPayload: payload, yes: true, ...c2 }),
+    );
+    assert.equal(r2.exit, 0);
+    assert.equal(r2.escalations, 1);
+    assert.equal(stub.requests.length, 1, "exactly 1 request with --yes");
+    assert.equal(stub.requests[0]?.messages[0]?.content, payload, "the previewed payload is what was sent");
+    assert.ok(c2.out.some((l) => l.includes("provider-reported usage input 11 output 7")), "usage reported back");
+
+    // Audit: provider + estimate + decision stored, never payload content.
+    const audit = readFileSync(join(root, ".skott", "audit.log"), "utf8");
+    assert.ok(audit.includes('"provider":"stub-cloud"'), "audit stores provider");
+    assert.ok(audit.includes(`"estimateTokens":${estimateTokensChars4(payload)}`), "audit stores estimate");
+    assert.ok(audit.includes('"escalationReason":"needs-stronger-model"'), "audit stores decision reason");
+    assert.ok(!audit.includes(payload), "audit never stores payload content");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC1: per-project allow sends without --yes; TTY yes sends, TTY no denies; dryRun sends nothing", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-esc-allow-"));
+  try {
+    const stub = new StubProvider();
+    const rAllow = await runExecutionLoop(
+      loopOpts(root, { escalationProvider: stub, projectEscalationAllow: true, ...capture() }),
+    );
+    assert.equal(rAllow.exit, 0);
+    assert.equal(stub.requests.length, 1, "per-project allow: 1 request without --yes");
+
+    const ttyYes = new StubProvider();
+    const rTtyYes = await runExecutionLoop(
+      loopOpts(root, {
+        escalationProvider: ttyYes,
+        gate: gate({ stdinIsTTY: true, stdoutIsTTY: true, openDevTty: () => true, promptYes: () => "yes\n" }),
+        ...capture(),
+      }),
+    );
+    assert.equal(rTtyYes.exit, 0);
+    assert.equal(ttyYes.requests.length, 1, "TTY yes: 1 request");
+
+    const ttyNo = new StubProvider();
+    const c3 = capture();
+    const rTtyNo = await runExecutionLoop(
+      loopOpts(root, {
+        escalationProvider: ttyNo,
+        gate: gate({ stdinIsTTY: true, stdoutIsTTY: true, openDevTty: () => true, promptYes: () => "no\n" }),
+        ...c3,
+      }),
+    );
+    assert.equal(rTtyNo.exit, 4, "TTY no denied exit 4");
+    assert.equal(ttyNo.requests.length, 0, "TTY no: 0 requests");
+
+    const dry = new StubProvider();
+    const rDry = await runExecutionLoop(
+      loopOpts(root, { escalationProvider: dry, dryRun: true, yes: true, ...capture() }),
+    );
+    assert.equal(rDry.exit, 0);
+    assert.equal(dry.requests.length, 0, "dryRun previews only: 0 requests");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC4: ceiling 100 refuses escalation naming the ceiling, 0 requests; provider failure exits 3 after exactly 1 attempt", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-esc-ac4-"));
+  try {
+    const stub = new StubProvider();
+    const longPayload = "x".repeat(500); // estimate 125 > ceiling 100
+    const c1 = capture();
+    const r1 = await runExecutionLoop(
+      loopOpts(root, { escalationProvider: stub, escalationPayload: longPayload, tokenCeiling: 100, yes: true, ...c1 }),
+    );
+    assert.equal(r1.exit, 4, "ceiling refusal exits 4");
+    assert.equal(stub.requests.length, 0, "nothing sent when escalation would exceed the ceiling");
+    assert.ok(c1.err.some((l) => l.includes("tokenCeiling") && l.includes("100")), `ceiling named: ${JSON.stringify(c1.err)}`);
+    assert.ok(c1.out.some((l) => l.startsWith("escalate preview:")), "preview still shown before refusal");
+
+    const failing = new StubProvider();
+    failing.failWith = new Error("upstream down");
+    const c2 = capture();
+    const r2 = await runExecutionLoop(loopOpts(root, { escalationProvider: failing, yes: true, ...c2 }));
+    assert.equal(r2.exit, 3, "provider failure exits 3");
+    assert.equal(failing.requests.length, 1, "exactly one attempt, no retry storm");
+    assert.equal(r2.escalations, 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC1/AC2: gated send with no provider configured exits 3 sending nothing; audit failure fails closed (0 requests)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-esc-noprov-"));
+  try {
+    const c1 = capture();
+    const r1 = await runExecutionLoop(loopOpts(root, { yes: true, escalationProviderName: "anthropic", ...c1 }));
+    assert.equal(r1.exit, 3, "no provider wired: exit 3");
+    assert.ok(c1.err.some((l) => l.includes("not configured")), JSON.stringify(c1.err));
+    assert.ok(c1.out.some((l) => l.includes("anthropic")), "preview still names the configured provider");
+
+    // Audit failure: .skott exists as a regular file, so the append cannot proceed.
+    const blocked = mkdtempSync(join(tmpdir(), "skott-esc-audit-"));
+    writeFileSync(join(blocked, ".skott"), "not a directory");
+    const stub = new StubProvider();
+    const r2 = await runExecutionLoop(loopOpts(blocked, { escalationProvider: stub, yes: true, ...capture() }));
+    assert.equal(r2.exit, 3, "audit failure denies exit 3");
+    assert.equal(stub.requests.length, 0, "nothing sent when the audit append fails (fail closed)");
+    rmSync(blocked, { recursive: true, force: true });
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC2: planted key read from the named env var at call time only; absent from .skott/ and config dir after a gated send", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-esc-key-"));
+  const home = mkdtempSync(join(tmpdir(), "skott-esc-home-"));
+  try {
+    mkdirSync(join(home, ".config", "skott"), { recursive: true });
+    writeFileSync(
+      join(home, ".config", "skott", "config.toml"),
+      '[escalation]\nprovider = "stub-cloud"\napiKeyEnv = "PLANTED_ESC_KEY"\n',
+    );
+    // Env starts empty: the provider must read the key at CALL time, not construction time.
+    const env: Record<string, string | undefined> = {};
+    let fetchCalls = 0;
+    let sawAuth: string | undefined;
+    const fakeFetch: typeof fetch = async (_url, init) => {
+      fetchCalls++;
+      const headers = (init?.headers ?? {}) as Record<string, string>;
+      sawAuth = headers.authorization;
+      return new Response(
+        JSON.stringify({
+          model: "stub-snapshot-2026-01-01",
+          choices: [{ message: { content: "ok", tool_calls: [] } }],
+          usage: {
+            prompt_tokens: 20,
+            completion_tokens: 5,
+            prompt_tokens_details: { cached_tokens: 4 },
+            completion_tokens_details: { reasoning_tokens: 2 },
+          },
+        }),
+        { status: 200, headers: { "content-type": "application/json" } },
+      );
+    };
+    const provider = createHttpLlmProvider({
+      provider: "stub-cloud",
+      endpoint: "https://provider.invalid/v1",
+      modelSnapshotId: "stub-snapshot-2026-01-01",
+      apiKeyEnv: "PLANTED_ESC_KEY",
+      env,
+      fetchFn: fakeFetch,
+    });
+    // Missing key at call time: fail closed, transport never touched.
+    await assert.rejects(provider.complete({ messages: [{ role: "user", content: "hi" }] }), /not set/);
+    assert.equal(fetchCalls, 0, "missing key: nothing sent");
+
+    const PLANTED = "sk-planted-escalation-key-0123456789abcdef";
+    env.PLANTED_ESC_KEY = PLANTED;
+    const stubDecisions = plan([escalate()]);
+    const c = capture();
+    const r = await runExecutionLoop({
+      nextDecision: stubDecisions,
+      projectRoot: root,
+      gate: gate(),
+      yes: true,
+      escalationProvider: provider,
+      escalationPayload: "send this context please",
+      ...c,
+    });
+    assert.equal(r.exit, 0);
+    assert.equal(r.escalations, 1);
+    assert.equal(fetchCalls, 1, "exactly one provider request");
+    assert.equal(sawAuth, `Bearer ${PLANTED}`, "key read from env at call time and used as bearer");
+    assert.ok(c.out.some((l) => l.includes("cache-write 0") && l.includes("reasoning 2")), "usage buckets normalised");
+
+    const searched = [...walk(join(root, ".skott")), ...walk(join(home, ".config", "skott"))];
+    assert.ok(searched.length > 0, "audit/config files exist to grep");
+    for (const file of searched) {
+      assert.ok(!readFileSync(file, "utf8").includes(PLANTED), `${file} must not contain the planted key`);
+    }
+    for (const line of [...c.out, ...c.err]) {
+      assert.ok(!line.includes(PLANTED), "key never appears in output");
+    }
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("AC1a/AC1b units: preview builder is one line with estimate; estimateTokensChars4 rounds up", () => {
+  const d = escalate("why") as Extract<Decision, { kind: "escalate" }>;
+  const line = escalationPreviewLine({ decision: d, payload: "line one\nline two", provider: "prov", modelSnapshotId: "snap-1" });
+  assert.ok(!line.includes("\n"), "one line even for multi-line payloads");
+  assert.ok(line.includes("line one line two"), "payload snippet flattened");
+  assert.ok(line.includes("(estimate, chars/4)"), "estimate labelled");
+  assert.equal(estimateTokensChars4(""), 0);
+  assert.equal(estimateTokensChars4("abcd"), 1);
+  assert.equal(estimateTokensChars4("abcde"), 2);
+});

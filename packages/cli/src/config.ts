@@ -37,6 +37,9 @@ export const CONFIG_KEYS = [
   "jeeves.tokenCeiling",
   "jeeves.apiKeyEnv",
   "escalation.provider",
+  "escalation.endpoint",
+  "escalation.model",
+  "escalation.temperature",
   "escalation.apiKeyEnv",
   "host.role",
 ] as const;
@@ -134,7 +137,7 @@ function renderConfig(values: Map<string, string>): string {
   const sections: [string, string[]][] = [
     ["ssh", ["alias"]],
     ["jeeves", ["endpoint", "model", "temperature", "maxSteps", "tokenCeiling", "apiKeyEnv"]],
-    ["escalation", ["provider", "apiKeyEnv"]],
+    ["escalation", ["provider", "endpoint", "model", "temperature", "apiKeyEnv"]],
     ["host", ["role"]],
   ];
   const lines: string[] = [];
@@ -245,21 +248,21 @@ export function validateConfigSet(key: string, value: string): string | null {
   if (key === "ssh.alias" && !/^[A-Za-z0-9._-]+(@[A-Za-z0-9._-]+)?$/.test(value)) {
     return `config set refused: ssh.alias ${JSON.stringify(value)} is not a safe user@host or ssh alias`;
   }
-  if (key === "jeeves.endpoint") {
+  if (key === "jeeves.endpoint" || key === "escalation.endpoint") {
     let url: URL;
     try {
       url = new URL(value);
     } catch {
-      return `config set refused: jeeves.endpoint is not a valid URL`;
+      return `config set refused: ${key} is not a valid URL`;
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") {
-      return `config set refused: jeeves.endpoint must be http(s), got protocol ${url.protocol}`;
+      return `config set refused: ${key} must be http(s), got protocol ${url.protocol}`;
     }
   }
-  if (key === "jeeves.temperature") {
+  if (key === "jeeves.temperature" || key === "escalation.temperature") {
     const n = Number(value);
     if (!Number.isFinite(n) || n < 0 || n > 2) {
-      return `config set refused: jeeves.temperature must be a number in [0, 2], got ${JSON.stringify(value)}`;
+      return `config set refused: ${key} must be a number in [0, 2], got ${JSON.stringify(value)}`;
     }
   }
   if (key === "jeeves.maxSteps" || key === "jeeves.tokenCeiling") {
@@ -267,7 +270,7 @@ export function validateConfigSet(key: string, value: string): string | null {
       return `config set refused: ${key} must be a positive integer, got ${JSON.stringify(value)}`;
     }
   }
-  if ((key === "jeeves.model" || key === "escalation.provider") && /\s/.test(value)) {
+  if ((key === "jeeves.model" || key === "escalation.provider" || key === "escalation.model") && /\s/.test(value)) {
     return `config set refused: ${key} must be a single token without whitespace`;
   }
   return null;

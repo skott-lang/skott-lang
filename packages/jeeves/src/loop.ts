@@ -18,11 +18,19 @@
  * (AC5). An empty plan prints "nothing to do" (AC5). The loop stops
  * at `maxSteps` and at `tokenCeiling`, naming the ceiling hit (AC4).
  *
+ * `escalate` decisions (E04-S07): one-line preview first (payload,
+ * provider, `estimate`d chars/4 tokens), refused naming the
+ * ceiling when the estimate would exceed it, denied with no TTY
+ * and no `--yes`/project allow (exit 4), and only then sent once
+ * through the single protocol `LlmProvider`.
+ *
  * Spawning is the executor's job: callers inject `execute` (the CLI
  * dispatches through its own command table). With no executor the
  * loop previews and validates but spawns nothing.
  */
 import {
+  appendAuditRecord,
+  argvHashFor,
   argvToPolicyRequest,
   auditRefusalRecord,
   classify,
@@ -32,7 +40,16 @@ import {
   type GateSeams,
   type PolicyRequest,
 } from "@skott-lang/policy-sandbox";
-import { validateDecision, type Decision, type LemmaIndex } from "@skott-lang/protocol";
+import {
+  AuditRecordSchema,
+  SCHEMA_VERSION,
+  validateDecision,
+  type AuditRecord,
+  type Decision,
+  type LemmaIndex,
+  type LlmProvider,
+} from "@skott-lang/protocol";
+import { escalationPreviewLine, estimateTokensChars4 } from "./escalation.ts";
 
 export const PACKAGE_NAME = "@skott-lang/jeeves" as const;
 
@@ -66,6 +83,16 @@ export interface ExecutionLoopOptions {
   mapper?: (argv: unknown, ctx: ArgvMapperContext) => ReturnType<typeof argvToPolicyRequest>;
   /** AnTT lemma index for `lemma-pick` validation; real index wires in at E03-S06. */
   lemmaIndex?: LemmaIndex;
+  /** Escalation provider (E04-S07): the single protocol LlmProvider. Absent = preview only, nothing can be sent. */
+  escalationProvider?: LlmProvider;
+  /** Preview label for the escalation provider when no provider object is wired. */
+  escalationProviderName?: string;
+  /** Preview model snapshot label when no provider object is wired. */
+  escalationModelSnapshotId?: string;
+  /** Per-project allow from skott.toml `[escalation] allow = true` (E04-S07 AC1). */
+  projectEscalationAllow?: boolean;
+  /** Exact payload text an escalation would send; defaults to the decision JSON. */
+  escalationPayload?: string;
   gate?: GateSeams;
   writeOut?: (text: string) => void;
   writeErr?: (text: string) => void;
@@ -75,12 +102,84 @@ export interface ExecutionLoopResult {
   exit: number;
   steps: number;
   executed: number;
+  /** `escalate` decisions actually sent to the escalation provider (E04-S07). */
+  escalations: number;
   /** "maxSteps" | "tokenCeiling" when a ceiling stopped the loop (AC4). */
   ceilingHit?: "maxSteps" | "tokenCeiling";
 }
 
 function defaultEstimateTokens(decision: Decision): number {
-  return Math.ceil(JSON.stringify(decision).length / 4);
+  return estimateTokensChars4(JSON.stringify(decision));
+}
+
+function isValidCompletionResult(result: unknown): result is Awaited<ReturnType<LlmProvider["complete"]>> {
+  if (result === null || typeof result !== "object") return false;
+  const r = result as { text?: unknown; usage?: Record<string, unknown>; modelSnapshotId?: unknown; temperature?: unknown };
+  if (typeof r.text !== "string") return false;
+  if (typeof r.modelSnapshotId !== "string" || r.modelSnapshotId.length === 0) return false;
+  if (typeof r.temperature !== "number" || !Number.isFinite(r.temperature)) return false;
+  if (r.usage === null || typeof r.usage !== "object") return false;
+  for (const key of ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens"] as const) {
+    const v = r.usage[key];
+    if (typeof v !== "number" || !Number.isFinite(v) || v < 0) return false;
+  }
+  return true;
+}
+
+/**
+ * The ONE confirmation seam (E04-S02/E04-S07): injected confirm fn,
+ * else the policy-sandbox TTY gate seams (`/dev/tty` prompt). No
+ * TTY and no confirm fn denies fail-closed.
+ */
+async function confirmPreview(preview: string, opts: ExecutionLoopOptions, gate: GateSeams): Promise<boolean> {
+  if (opts.confirm !== undefined) {
+    try {
+      return (await opts.confirm(preview)) === true;
+    } catch (error) {
+      console.error("[jeeves.loop] confirmation failed", error);
+      return false;
+    }
+  }
+  if (gate.stdinIsTTY && gate.stdoutIsTTY && gate.openDevTty()) {
+    gate.writeStderr(`${preview} — execute? Type "yes" to continue: `);
+    return gate.promptYes().trim() === "yes";
+  }
+  return false;
+}
+
+/**
+ * Append the E04-S07 escalation audit record: provider + estimate +
+ * decision, never payload content or any key. Throws so the caller
+ * fails closed before anything is sent.
+ */
+function appendEscalationAudit(args: {
+  projectRoot: string;
+  gate: GateSeams;
+  provider: string;
+  estimateTokens: number;
+  reason: string;
+  decision: AuditRecord["decision"];
+  userConfirmed: boolean;
+}): void {
+  const record: AuditRecord = AuditRecordSchema.parse({
+    schemaVersion: SCHEMA_VERSION,
+    ts: args.gate.now(),
+    actor: "jeeves",
+    command: "escalate",
+    argvHash: argvHashFor("escalate", [
+      `provider=${args.provider}`,
+      `estimateTokens=${args.estimateTokens}`,
+      `decision=escalate:${args.reason}`,
+    ]),
+    tier: "ask-first",
+    decision: args.decision,
+    userConfirmed: args.userConfirmed,
+    host: args.gate.hostname(),
+    provider: args.provider,
+    estimateTokens: args.estimateTokens,
+    escalationReason: args.reason,
+  });
+  appendAuditRecord(args.projectRoot, record);
 }
 
 function previewLine(decision: Extract<Decision, { kind: "command" }>): string {
@@ -96,21 +195,22 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
   const maxSteps = opts.maxSteps ?? DEFAULT_MAX_STEPS;
   if (!Number.isInteger(maxSteps) || maxSteps < 1) {
     writeErr("jeeves: maxSteps must be a positive integer; refusing to run (fail closed)");
-    return { exit: 4, steps: 0, executed: 0 };
+    return { exit: 4, steps: 0, executed: 0, escalations: 0 };
   }
   if (opts.tokenCeiling !== undefined && (!Number.isFinite(opts.tokenCeiling) || opts.tokenCeiling < 0)) {
     writeErr("jeeves: tokenCeiling must be a non-negative finite number; refusing to run (fail closed)");
-    return { exit: 4, steps: 0, executed: 0 };
+    return { exit: 4, steps: 0, executed: 0, escalations: 0 };
   }
 
   let steps = 0;
   let executed = 0;
+  let escalations = 0;
   let tokens = 0;
 
   for (;;) {
     if (steps >= maxSteps) {
       writeErr(`jeeves: maxSteps ceiling hit (${maxSteps} steps); stopping`);
-      return { exit: 0, steps, executed, ceilingHit: "maxSteps" };
+      return { exit: 0, steps, executed, escalations, ceilingHit: "maxSteps" };
     }
     writeErr(`[jeeves] thinking (step ${steps + 1})`);
     let raw: Decision | null;
@@ -122,11 +222,11 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
       if (error instanceof Error && error.name === "JeevesUnavailableError") throw error;
       console.error("[jeeves.loop] decision provider failed", error);
       writeErr("jeeves: decision provider failed; stopping (see stderr log)");
-      return { exit: 3, steps, executed };
+      return { exit: 3, steps, executed, escalations };
     }
     if (raw === null) {
       if (steps === 0) writeOut("nothing to do");
-      return { exit: 0, steps, executed };
+      return { exit: 0, steps, executed, escalations };
     }
     // Include the provider's runtime value in token accounting even
     // when it is not a well-formed Decision.
@@ -134,7 +234,7 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
     if (Number.isFinite(est) && est > 0) tokens += est;
     if (opts.tokenCeiling !== undefined && tokens > opts.tokenCeiling) {
       writeErr(`jeeves: tokenCeiling ceiling hit (${opts.tokenCeiling} tokens, ~${Math.round(tokens)} estimated); stopping`);
-      return { exit: 0, steps, executed, ceilingHit: "tokenCeiling" };
+      return { exit: 0, steps, executed, escalations, ceilingHit: "tokenCeiling" };
     }
     const checked = validateDecision(raw, opts.lemmaIndex);
     if (!checked.ok) {
@@ -142,7 +242,7 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
       // same exit 4 as a policy refusal, so a CLI run that executed
       // nothing because the decision was invalid never reports success.
       writeErr(`refused: invalid decision (${checked.reason})`);
-      return { exit: POLICY_REFUSED_EXIT, steps, executed };
+      return { exit: POLICY_REFUSED_EXIT, steps, executed, escalations };
     }
     const decision = checked.decision;
     steps++;
@@ -150,12 +250,93 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
 
     if (decision.kind === "refuse") {
       writeOut(`refused: ${decision.rationale}`);
-      return { exit: 0, steps, executed };
+      return { exit: 0, steps, executed, escalations };
     }
     if (decision.kind === "escalate") {
-      // Sending is E04-S07's story: show the preview, send nothing.
+      // E04-S07: one-line preview first (what is sent, provider,
+      // estimated tokens labelled `estimate`), then fail-closed
+      // gates — token ceiling (AC4), --yes / per-project allow /
+      // the shared TTY confirmation seam (AC1/AC3) — and only then
+      // exactly one provider call. The audit record (written before
+      // any send, fail-closed) carries provider + estimate +
+      // decision, never payload content or a key.
       writeOut(JSON.stringify(decision));
-      writeOut(`escalate preview: ${decision.reason} (nothing sent; needs --yes at escalation time)`);
+      const payload =
+        typeof opts.escalationPayload === "string" && opts.escalationPayload.length > 0
+          ? opts.escalationPayload
+          : JSON.stringify(decision);
+      const providerName = opts.escalationProvider?.provider ?? opts.escalationProviderName ?? "none configured";
+      const snapshotId = opts.escalationProvider?.modelSnapshotId ?? opts.escalationModelSnapshotId ?? "unconfigured";
+      const preview = escalationPreviewLine({ decision, payload, provider: providerName, modelSnapshotId: snapshotId });
+      writeOut(preview);
+      const estimateTokens = estimateTokensChars4(payload);
+      const auditEscalation = (auditDecision: AuditRecord["decision"], userConfirmed: boolean): boolean => {
+        try {
+          appendEscalationAudit({
+            projectRoot: opts.projectRoot,
+            gate,
+            provider: providerName,
+            estimateTokens,
+            reason: decision.reason,
+            decision: auditDecision,
+            userConfirmed,
+          });
+          return true;
+        } catch (error) {
+          console.error("[jeeves.loop] escalation audit failed", error);
+          return false;
+        }
+      };
+      if (opts.tokenCeiling !== undefined && tokens + estimateTokens > opts.tokenCeiling) {
+        writeErr(
+          `refused: escalation would exceed the tokenCeiling ceiling (${opts.tokenCeiling} tokens; estimate ~${estimateTokens} tokens (estimate, chars/4) on top of ~${Math.round(tokens)} already counted); nothing sent`,
+        );
+        auditEscalation("refuse", false);
+        return { exit: POLICY_REFUSED_EXIT, steps, executed, escalations };
+      }
+      if (opts.dryRun === true) continue;
+      const allowedByFlag = opts.yes === true || opts.projectEscalationAllow === true;
+      const confirmed = allowedByFlag || (await confirmPreview(preview, opts, gate));
+      if (!confirmed) {
+        writeErr(
+          "refused by policy: escalation needs --yes, a per-project allow in skott.toml, or an in-session confirmation (no TTY/no --yes denied, fail closed); nothing sent",
+        );
+        auditEscalation("refuse", false);
+        return { exit: POLICY_REFUSED_EXIT, steps, executed, escalations };
+      }
+      if (opts.escalationProvider === undefined) {
+        writeErr(
+          "jeeves: escalation provider not configured (set escalation.provider/endpoint/model in ~/.config/skott/config.toml); nothing sent",
+        );
+        auditEscalation("refuse", true);
+        return { exit: 3, steps, executed, escalations };
+      }
+      if (!auditEscalation("allow", true)) {
+        writeErr("jeeves: escalation audit failed; nothing sent (fail closed; see stderr log)");
+        return { exit: 3, steps, executed, escalations };
+      }
+      let result: Awaited<ReturnType<LlmProvider["complete"]>>;
+      try {
+        result = await opts.escalationProvider.complete({
+          messages: [{ role: "user", content: payload }],
+          temperature: opts.escalationProvider.temperature,
+        });
+      } catch (error) {
+        console.error("[jeeves.loop] escalation provider failed", error);
+        writeErr("jeeves: escalation provider failed; nothing more sent (see stderr log)");
+        return { exit: 3, steps, executed, escalations };
+      }
+      if (!isValidCompletionResult(result)) {
+        console.error("[jeeves.loop] escalation provider returned an invalid result (usage/model snapshot)");
+        writeErr("jeeves: escalation provider returned an invalid result; stopping (see stderr log)");
+        return { exit: 3, steps, executed, escalations };
+      }
+      escalations++;
+      tokens += result.usage.inputTokens + result.usage.outputTokens;
+      writeOut(
+        `escalate sent to ${providerName} (${result.modelSnapshotId}): provider-reported usage input ${result.usage.inputTokens} output ${result.usage.outputTokens} cache-read ${result.usage.cacheReadTokens} cache-write ${result.usage.cacheWriteTokens} reasoning ${result.usage.reasoningTokens} tokens`,
+      );
+      if (result.text.length > 0) writeOut(`escalate reply: ${result.text}`);
       continue;
     }
     if (decision.kind !== "command") {
@@ -181,31 +362,20 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
       } catch (error) {
         console.error("[jeeves.loop] audit of mapper refusal failed", error);
       }
-      return { exit: POLICY_REFUSED_EXIT, steps, executed };
+      return { exit: POLICY_REFUSED_EXIT, steps, executed, escalations };
     }
     const request = mapped.request;
     const policy = validate(request, gate);
     if (!policy.allow) {
       writeErr(`refused by policy: ${policy.reason ?? "denied by the allow-list"}`);
-      return { exit: policy.exit === 3 ? 3 : POLICY_REFUSED_EXIT, steps, executed };
+      return { exit: policy.exit === 3 ? 3 : POLICY_REFUSED_EXIT, steps, executed, escalations };
     }
     if (opts.dryRun === true) continue;
     if (opts.execute === undefined) continue;
 
     const tier = classify(request.command, request);
     if (tier !== "read" && opts.yes !== true) {
-      let confirmed = false;
-      if (opts.confirm !== undefined) {
-        try {
-          confirmed = await opts.confirm(preview);
-        } catch (error) {
-          console.error("[jeeves.loop] confirmation failed", error);
-          confirmed = false;
-        }
-      } else if (gate.stdinIsTTY && gate.stdoutIsTTY && gate.openDevTty()) {
-        gate.writeStderr(`${preview} — execute? Type "yes" to continue: `);
-        confirmed = gate.promptYes().trim() === "yes";
-      }
+      const confirmed = await confirmPreview(preview, opts, gate);
       if (!confirmed) {
         writeErr("refused by policy: beyond-read execution needs --yes or an in-session confirmation (no TTY/no --yes denied, fail closed)");
         try {
@@ -222,7 +392,7 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
         } catch (error) {
           console.error("[jeeves.loop] audit of confirmation refusal failed", error);
         }
-        return { exit: POLICY_REFUSED_EXIT, steps, executed };
+        return { exit: POLICY_REFUSED_EXIT, steps, executed, escalations };
       }
     }
     let code: number;
@@ -231,10 +401,10 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
     } catch (error) {
       console.error("[jeeves.loop] executor failed", error);
       writeErr("jeeves: execution failed unexpectedly; stopping (see stderr log)");
-      return { exit: 3, steps, executed };
+      return { exit: 3, steps, executed, escalations };
     }
     executed++;
     if (!Number.isInteger(code) || code < 0 || code > 4) code = 1;
-    if (code !== 0) return { exit: code, steps, executed };
+    if (code !== 0) return { exit: code, steps, executed, escalations };
   }
 }

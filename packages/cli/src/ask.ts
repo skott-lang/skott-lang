@@ -14,6 +14,7 @@
  * by the CLI dispatch (production: re-dispatch through main()).
  */
 import {
+  createHttpLlmProvider,
   decide,
   JeevesUnavailableError,
   runExecutionLoop,
@@ -21,11 +22,13 @@ import {
   type DecisionProvider,
   type JeevesConfig,
   type JeevesExecutor,
+  type LlmProvider,
 } from "@skott-lang/jeeves";
 import { argvToPolicyRequest, type GateSeams } from "@skott-lang/policy-sandbox";
 import type { LemmaIndex } from "@skott-lang/protocol";
 import { readUserConfigDetailed } from "./config.ts";
 import { EXIT_CODES } from "./exit-codes.ts";
+import { readProjectEscalationAllow } from "./pin.ts";
 
 export type JeevesSettingsRead =
   | { status: "ok"; settings: JeevesConfig }
@@ -86,6 +89,51 @@ export function readJeevesSettings(homeDir: string, env: Record<string, string |
   };
 }
 
+/**
+ * Escalation settings from the user config (E04-S07): provider,
+ * endpoint, model snapshot, temperature and the NAME of the env
+ * var holding the key (`escalation.apiKeyEnv`) — never a key value.
+ * A present-but-invalid temperature is reported in `invalid` and
+ * blocks provider construction (fail closed) rather than guessing.
+ */
+export interface EscalationSettings {
+  provider?: string;
+  endpoint?: string;
+  model?: string;
+  temperature?: number;
+  apiKeyEnv?: string;
+}
+
+export type EscalationSettingsRead =
+  | { status: "ok"; settings: EscalationSettings; invalid: string[] }
+  | { status: "unreadable" };
+
+export function readEscalationSettings(homeDir: string): EscalationSettingsRead {
+  const read = readUserConfigDetailed(homeDir);
+  if (read.status === "unreadable") return { status: "unreadable" };
+  if (read.status === "missing") return { status: "ok", settings: {}, invalid: [] };
+  const values = read.values;
+  const invalid: string[] = [];
+  let temperature: number | undefined;
+  const rawTemperature = values.get("escalation.temperature");
+  if (rawTemperature !== undefined) {
+    const parsed = Number(rawTemperature);
+    if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2) invalid.push("escalation.temperature (must be a number in [0, 2])");
+    else temperature = parsed;
+  }
+  const settings: EscalationSettings = {};
+  const provider = values.get("escalation.provider");
+  if (provider !== undefined && provider.trim().length > 0) settings.provider = provider;
+  const endpoint = values.get("escalation.endpoint");
+  if (endpoint !== undefined && endpoint.trim().length > 0) settings.endpoint = endpoint;
+  const model = values.get("escalation.model");
+  if (model !== undefined && model.trim().length > 0) settings.model = model;
+  if (temperature !== undefined) settings.temperature = temperature;
+  const apiKeyEnv = values.get("escalation.apiKeyEnv");
+  if (apiKeyEnv !== undefined && apiKeyEnv.length > 0) settings.apiKeyEnv = apiKeyEnv;
+  return { status: "ok", settings, invalid };
+}
+
 export function noModelLines(reason: string): string[] {
   return [
     `Jeeves: ${reason}`,
@@ -120,6 +168,12 @@ export interface AskSeams {
   lemmaIndex?: LemmaIndex;
   maxSteps?: number;
   tokenCeiling?: number;
+  /** Escalation provider override (tests/stub); default built from escalation config. */
+  escalationProvider?: LlmProvider;
+  /** Per-project skott.toml escalation allow override; default reads the project file. */
+  projectEscalationAllow?: boolean;
+  /** Exact escalation payload text; defaults to the ask text. */
+  escalationPayload?: string;
 }
 
 /** Returns EXIT_CODES.envMissing (3) for every no-model state. */
@@ -147,9 +201,30 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
         if (step > 0) return null;
         return decideFn(text, settings, seams.lemmaIndex !== undefined ? { lemmaIndex: seams.lemmaIndex } : {});
       });
+    const projectRoot = seams.projectRoot ?? process.cwd();
+    const escRead = readEscalationSettings(seams.homeDir);
+    const escSettings: EscalationSettings = escRead.status === "ok" ? escRead.settings : {};
+    const escInvalid = escRead.status === "ok" ? escRead.invalid : ["escalation config unreadable"];
+    let escalationProvider: LlmProvider | undefined = seams.escalationProvider;
+    if (
+      escalationProvider === undefined &&
+      escInvalid.length === 0 &&
+      escSettings.provider !== undefined &&
+      escSettings.endpoint !== undefined &&
+      escSettings.model !== undefined
+    ) {
+      escalationProvider = createHttpLlmProvider({
+        provider: escSettings.provider,
+        endpoint: escSettings.endpoint,
+        modelSnapshotId: escSettings.model,
+        ...(escSettings.temperature !== undefined ? { temperature: escSettings.temperature } : {}),
+        ...(escSettings.apiKeyEnv !== undefined ? { apiKeyEnv: escSettings.apiKeyEnv } : {}),
+        env: seams.env,
+      });
+    }
     const result = await runExecutionLoop({
       nextDecision,
-      projectRoot: seams.projectRoot ?? process.cwd(),
+      projectRoot,
       // The CLI passes the one policy-sandbox mapper accessor explicitly (AC2a).
       mapper: argvToPolicyRequest,
       ...(seams.yes === true ? { yes: true } : {}),
@@ -160,6 +235,11 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
       ...(seams.confirm !== undefined ? { confirm: seams.confirm } : {}),
       ...(seams.lemmaIndex !== undefined ? { lemmaIndex: seams.lemmaIndex } : {}),
       ...(seams.gate !== undefined ? { gate: seams.gate } : {}),
+      ...(escalationProvider !== undefined ? { escalationProvider } : {}),
+      ...(escSettings.provider !== undefined ? { escalationProviderName: escSettings.provider } : {}),
+      ...(escSettings.model !== undefined ? { escalationModelSnapshotId: escSettings.model } : {}),
+      projectEscalationAllow: seams.projectEscalationAllow ?? readProjectEscalationAllow(projectRoot),
+      escalationPayload: seams.escalationPayload ?? text,
       writeOut: seams.writeOut,
       writeErr: seams.writeErr,
     });

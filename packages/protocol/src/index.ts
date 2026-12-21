@@ -218,6 +218,12 @@ export const AuditRecordSchema = z.strictObject({
   userConfirmed: z.boolean(),
   host: z.string().min(1),
   jobId: z.string().min(1).optional(),
+  /** Escalation records only (E04-S07): provider name — never content or key. */
+  provider: z.string().min(1).optional(),
+  /** Escalation records only: estimated tokens (chars/4) for the payload. */
+  estimateTokens: z.number().int().min(0).optional(),
+  /** Escalation records only: the escalate decision's reason enum value. */
+  escalationReason: z.string().min(1).optional(),
 });
 export type AuditRecord = z.infer<typeof AuditRecordSchema>;
 
@@ -487,6 +493,72 @@ export function validateDecision(value: unknown, lemmaIndex?: LemmaIndex): Decis
     }
   }
   return { ok: true, decision: parsed.data };
+}
+
+/**
+ * The single LLM provider abstraction (E04-S07 AC1a), owned by the
+ * E04 epic and exported here through protocol so `packages/bench`
+ * (E05) consumes this interface instead of building a second one.
+ * A provider covers tool calling, provider-reported usage per call,
+ * the model snapshot id and the temperature.
+ */
+export const LlmUsageSchema = z.strictObject({
+  inputTokens: z.number().int().min(0),
+  outputTokens: z.number().int().min(0),
+  cacheReadTokens: z.number().int().min(0),
+  cacheWriteTokens: z.number().int().min(0),
+  reasoningTokens: z.number().int().min(0),
+  totalTokens: z.number().int().min(0).optional(),
+});
+export type LlmUsage = z.infer<typeof LlmUsageSchema>;
+
+export const LlmMessageSchema = z.strictObject({
+  role: z.enum(["system", "user", "assistant", "tool"]),
+  content: z.string(),
+  toolCallId: z.string().min(1).optional(),
+});
+export type LlmMessage = z.infer<typeof LlmMessageSchema>;
+
+export const LlmToolDefinitionSchema = z.strictObject({
+  name: z.string().min(1),
+  description: z.string().optional(),
+  parameters: z.record(z.string(), z.unknown()),
+});
+export type LlmToolDefinition = z.infer<typeof LlmToolDefinitionSchema>;
+
+export const LlmToolCallSchema = z.strictObject({
+  id: z.string().min(1),
+  name: z.string().min(1),
+  arguments: z.unknown(),
+});
+export type LlmToolCall = z.infer<typeof LlmToolCallSchema>;
+
+export interface LlmCompletionRequest {
+  messages: readonly LlmMessage[];
+  tools?: readonly LlmToolDefinition[];
+  /** Sampling temperature; the provider's configured temperature applies when unset. */
+  temperature?: number;
+  signal?: AbortSignal;
+}
+
+export interface LlmCompletionResult {
+  text: string;
+  toolCalls: readonly LlmToolCall[];
+  /** Provider-reported usage for this single call (never a local estimate). */
+  usage: LlmUsage;
+  /** Dated snapshot id of the model that answered, as reported by the provider. */
+  modelSnapshotId: string;
+  temperature: number;
+}
+
+export interface LlmProvider {
+  /** Provider name shown in escalation previews (e.g. `anthropic`). */
+  readonly provider: string;
+  /** Dated model snapshot id this provider is pinned to. */
+  readonly modelSnapshotId: string;
+  /** Configured sampling temperature. */
+  readonly temperature: number;
+  complete(request: LlmCompletionRequest): Promise<LlmCompletionResult>;
 }
 
 /**

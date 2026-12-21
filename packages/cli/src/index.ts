@@ -21,7 +21,7 @@ import {
 } from "@skott-lang/policy-sandbox";
 import { SCHEMA_VERSION, type JobSpec, type LemmaIndex } from "@skott-lang/protocol";
 import { COMMANDS, USAGE, UsageError, parseArgv, unsafeScopeError, type ParsedArgs } from "./argv.ts";
-import type { decide as jeevesDecideFn, DecisionProvider, JeevesExecutor } from "@skott-lang/jeeves";
+import type { decide as jeevesDecideFn, DecisionProvider, JeevesExecutor, LlmProvider } from "@skott-lang/jeeves";
 import { runAskCommand } from "./ask.ts";
 import { runConfigCommand, resolveHome } from "./config.ts";
 import { coreBuild, coreCheck, coreSetup } from "./core.ts";
@@ -79,6 +79,8 @@ export interface MainSeams {
   jeevesNextDecision?: DecisionProvider;
   /** AnTT lemma index for lemma-pick validation (real index wires in at E03-S06). */
   jeevesLemmaIndex?: LemmaIndex;
+  /** Escalation provider override (tests inject a counting stub); default built from escalation config. */
+  jeevesEscalationProvider?: LlmProvider;
 }
 
 /**
@@ -984,6 +986,7 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
           ...(seams.jeevesDecide !== undefined ? { decideFn: seams.jeevesDecide } : {}),
           ...(seams.jeevesNextDecision !== undefined ? { nextDecision: seams.jeevesNextDecision } : {}),
           ...(seams.jeevesLemmaIndex !== undefined ? { lemmaIndex: seams.jeevesLemmaIndex } : {}),
+          ...(seams.jeevesEscalationProvider !== undefined ? { escalationProvider: seams.jeevesEscalationProvider } : {}),
         }),
       );
     }
