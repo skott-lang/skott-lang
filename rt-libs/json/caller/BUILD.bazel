@@ -1,0 +1,10 @@
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "json_caller",
+    proved = False,
+    deps = [
+        "//library/std",
+        "//tests/skott_json/core:skott_json_core",
+    ],
+)

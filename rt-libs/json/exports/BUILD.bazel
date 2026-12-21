@@ -1,0 +1,31 @@
+load("@rules_cc//cc:cc_binary.bzl", "cc_binary")
+load("//bazel:rules.bzl", "rattle_exports", "rattle_join", "rattle_library")
+
+# The trusted boundary: the only unproved library crate. Listed in
+# skott.toml [audit] trusted (format owned by E03-S06).
+rattle_library(
+    name = "skott_json_exports",
+    proved = False,
+    deps = [
+        "//library/std",
+        "//tests/skott_json/core:skott_json_core",
+    ],
+)
+
+rattle_exports(
+    name = "json_exports_c",
+    crate = ":skott_json_exports",
+)
+
+cc_binary(
+    name = "json_shared_image",
+    linkshared = True,
+    tags = ["manual"],
+    deps = [":json_exports_c"],
+)
+
+rattle_join(
+    name = "json_shared",
+    crate = ":skott_json_exports",
+    image = ":json_shared_image",
+)

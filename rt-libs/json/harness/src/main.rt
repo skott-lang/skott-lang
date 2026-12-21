@@ -1,0 +1,108 @@
+//! E07-S02 conformance harness (test tooling, proved=False binary):
+//! reads stdin bytes, prints one line:
+//! `validate=ok|err:C:O parse=ok|err:C:O type=N span=...`
+//! where span is `str:s:e`, `num:s:e`, or `-`. Exit 3 only on IO error.
+
+use skott_json_core::{Document, ValueKind, parse, validate};
+use std::io::{Read, Write};
+
+fn kind_code(k: ValueKind) -> u8 {
+    match k {
+        ValueKind::Null => b'0',
+        ValueKind::Bool => b'1',
+        ValueKind::Number => b'2',
+        ValueKind::String => b'3',
+        ValueKind::Array => b'4',
+        ValueKind::Object => b'5',
+        ValueKind::Invalid => b'6',
+    }
+}
+
+fn push_result(out: &mut Vec<u8>, label: &[u8], r: &Result<Document, skott_json_core::JsonError>) {
+    out.extend_from_slice(label);
+    match r {
+        Ok(_) => out.extend_from_slice(b"ok"),
+        Err(e) => {
+            out.extend_from_slice(b"err:");
+            out.extend_from_slice(e.code.to_string().as_bytes());
+            out.extend_from_slice(b":");
+            out.extend_from_slice(e.offset.to_string().as_bytes());
+        }
+    }
+}
+
+fn main() -> u8 {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut input = std::io::stdin();
+    if input.read_to_end(&mut buf).is_err() {
+        return 3;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let v = validate(&buf);
+    out.extend_from_slice(b"validate=");
+    match &v {
+        Ok(()) => out.extend_from_slice(b"ok"),
+        Err(e) => {
+            out.extend_from_slice(b"err:");
+            out.extend_from_slice(e.code.to_string().as_bytes());
+            out.extend_from_slice(b":");
+            out.extend_from_slice(e.offset.to_string().as_bytes());
+        }
+    }
+    out.extend_from_slice(b" ");
+    let p = parse(&buf);
+    push_result(&mut out, b"parse=", &p);
+    out.extend_from_slice(b" type=");
+    match &p {
+        Ok(doc) => {
+            out.push(kind_code(doc.value_type()));
+            out.extend_from_slice(b" span=");
+            match doc.string_span() {
+                Some((s, e)) => {
+                    out.extend_from_slice(b"str:");
+                    out.extend_from_slice(s.to_string().as_bytes());
+                    out.extend_from_slice(b":");
+                    out.extend_from_slice(e.to_string().as_bytes());
+                }
+                None => match doc.number_span() {
+                    Some((s, e)) => {
+                        out.extend_from_slice(b"num:");
+                        out.extend_from_slice(s.to_string().as_bytes());
+                        out.extend_from_slice(b":");
+                        out.extend_from_slice(e.to_string().as_bytes());
+                    }
+                    None => out.extend_from_slice(b"-"),
+                },
+            }
+            out.extend_from_slice(b" arr=");
+            out.extend_from_slice(doc.array_len().to_string().as_bytes());
+            out.extend_from_slice(b" item0=");
+            match doc.array_item(0) {
+                Some((s, e)) => {
+                    out.extend_from_slice(s.to_string().as_bytes());
+                    out.extend_from_slice(b":");
+                    out.extend_from_slice(e.to_string().as_bytes());
+                }
+                None => out.extend_from_slice(b"-"),
+            }
+            out.extend_from_slice(b" obja=");
+            match doc.object_get(b"a") {
+                Some((s, e)) => {
+                    out.extend_from_slice(s.to_string().as_bytes());
+                    out.extend_from_slice(b":");
+                    out.extend_from_slice(e.to_string().as_bytes());
+                }
+                None => out.extend_from_slice(b"-"),
+            }
+        }
+        Err(_) => {
+            out.extend_from_slice(b"- span=-");
+        }
+    }
+    out.push(b'\n');
+    let mut stdout = std::io::stdout();
+    if stdout.write_all(&out).is_err() {
+        return 3;
+    }
+    0
+}

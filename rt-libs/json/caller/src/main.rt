@@ -1,0 +1,26 @@
+//! E07-S02 AC7 caller crate: compiles against the documented core
+//! signature `validate(&[u8]) -> Result<(), JsonError{code, offset}>`
+//! and `parse`. Exit 0 iff the sample validates, parses, and its
+//! top-level value type is Array.
+
+use skott_json_core::{JsonError, ValueKind, parse, validate};
+
+fn sample() -> &'static [u8] {
+    b"[1, 2.5, \"x\", true, null]"
+}
+
+fn main() -> u8 {
+    let bytes: &[u8] = sample();
+    let checked: Result<(), JsonError> = validate(bytes);
+    match checked {
+        Ok(()) => {}
+        Err(_) => return 1,
+    }
+    match parse(bytes) {
+        Ok(doc) => match doc.value_type() {
+            ValueKind::Array => 0,
+            _ => 2,
+        },
+        Err(_) => 3,
+    }
+}

@@ -1,0 +1,197 @@
+//! E07-S02 C ABI export crate: the trusted boundary.
+//!
+//! `proved = False` (see `BUILD.bazel`): this is the ONLY unproved
+//! library crate, listed in `skott.toml` `[audit] trusted`. It does
+//! no JSON logic of its own beyond marshalling pointers/lengths and
+//! converting a number span to f64; all validation/parsing is the
+//! proved `skott_json_core`. No theorem covers the joined `.so`.
+//! Authored for Skott; not copied from any upstream Rattle test.
+
+use skott_json_core::{Document, JsonError, ValueKind, parse, validate};
+use std::alloc::Heap;
+
+#[global_allocator]
+static HEAP: Heap = Heap;
+
+/// ABI version reported by `skott_json_abi_version`.
+pub const ABI_VERSION: u32 = 1;
+
+/// C layout mirror of the core error record (`{code: u32, offset: u64}`).
+#[repr(C)]
+pub struct SkottJsonError {
+    pub code: u32,
+    pub offset: u64,
+}
+
+fn write_error(out: *mut SkottJsonError, e: JsonError) {
+    if !out.is_null() {
+        unsafe {
+            (*out).code = e.code;
+            (*out).offset = e.offset;
+        }
+    }
+}
+
+/// Validate raw bytes. Returns 0 on ok, else the stable error code;
+/// `out` (if non-null) receives `{code, offset}`.
+#[unsafe(no_mangle)]
+pub extern "C" fn skott_json_validate(
+    ptr: *const u8,
+    len: u64,
+    out: *mut SkottJsonError,
+) -> u32 {
+    if ptr.is_null() && len > 0 {
+        write_error(out, JsonError { code: 2, offset: 0 });
+        return 2;
+    }
+    let bytes: &[u8] = if len == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(ptr, len as usize) }
+    };
+    match validate(bytes) {
+        Ok(()) => 0,
+        Err(e) => {
+            write_error(out, e);
+            e.code
+        }
+    }
+}
+
+/// Parse raw bytes into an owned handle, or null on error (with
+/// `out` filled like `skott_json_validate`). Free with
+/// `skott_json_free_handle`.
+#[unsafe(no_mangle)]
+pub extern "C" fn skott_json_parse(
+    ptr: *const u8,
+    len: u64,
+    out: *mut SkottJsonError,
+) -> *mut Document {
+    if ptr.is_null() && len > 0 {
+        write_error(out, JsonError { code: 2, offset: 0 });
+        return core::ptr::null_mut();
+    }
+    let bytes: &[u8] = if len == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(ptr, len as usize) }
+    };
+    match parse(bytes) {
+        Ok(doc) => Box::into_raw(Box::new(doc)),
+        Err(e) => {
+            write_error(out, e);
+            core::ptr::null_mut()
+        }
+    }
+}
+
+/// Free a handle from `skott_json_parse` (null is a no-op).
+#[unsafe(no_mangle)]
+pub extern "C" fn skott_json_free_handle(handle: *mut Document) {
+    if !handle.is_null() {
+        unsafe {
+            drop(Box::from_raw(handle));
+        }
+    }
+}
+
+/// Value-kind code of the top-level value: 0 null, 1 bool, 2 number,
+/// 3 string, 4 array, 5 object, 6 invalid/handle-null.
+#[unsafe(no_mangle)]
+pub extern "C" fn skott_json_value_type(handle: *const Document) -> u32 {
+    if handle.is_null() {
+        return 6;
+    }
+    let doc: &Document = unsafe { &*handle };
+    match doc.value_type() {
+        ValueKind::Null => 0,
+        ValueKind::Bool => 1,
+        ValueKind::Number => 2,
+        ValueKind::String => 3,
+        ValueKind::Array => 4,
+        ValueKind::Object => 5,
+        ValueKind::Invalid => 6,
+    }
+}
+
+/// Raw inner span of a top-level string: writes start/len and
+/// returns 1, or returns 0 if the value is not a string.
+#[unsafe(no_mangle)]
+pub extern "C" fn skott_json_string_span(
+    handle: *const Document,
+    start_out: *mut u64,
+    len_out: *mut u64,
+) -> u32 {
+    if handle.is_null() {
+        return 0;
+    }
+    let doc: &Document = unsafe { &*handle };
+    match doc.string_span() {
+        Some((start, end)) => {
+            if !start_out.is_null() {
+                unsafe { *start_out = start as u64 };
+            }
+            if !len_out.is_null() {
+                unsafe { *len_out = (end - start) as u64 };
+            }
+            1
+        }
+        None => 0,
+    }
+}
+
+/// Exact text span of a top-level number: writes start/len and
+/// returns 1, or returns 0 if the value is not a number.
+#[unsafe(no_mangle)]
+pub extern "C" fn skott_json_number_span(
+    handle: *const Document,
+    start_out: *mut u64,
+    len_out: *mut u64,
+) -> u32 {
+    if handle.is_null() {
+        return 0;
+    }
+    let doc: &Document = unsafe { &*handle };
+    match doc.number_span() {
+        Some((start, end)) => {
+            if !start_out.is_null() {
+                unsafe { *start_out = start as u64 };
+            }
+            if !len_out.is_null() {
+                unsafe { *len_out = (end - start) as u64 };
+            }
+            1
+        }
+        None => 0,
+    }
+}
+
+/// f64 value of a top-level number, or NaN if not a number. This is
+/// boundary (tested, unproved) code: the proved core keeps numbers
+/// as text and never does float arithmetic.
+#[unsafe(no_mangle)]
+pub extern "C" fn skott_json_number_f64(handle: *const Document) -> f64 {
+    if handle.is_null() {
+        return f64::NAN;
+    }
+    let doc: &Document = unsafe { &*handle };
+    match doc.number_span() {
+        Some((start, end)) => {
+            let text = match core::str::from_utf8(&doc.as_bytes()[start..end]) {
+                Ok(t) => t,
+                Err(_) => return f64::NAN,
+            };
+            match text.parse::<f64>() {
+                Ok(v) => v,
+                Err(_) => f64::NAN,
+            }
+        }
+        None => f64::NAN,
+    }
+}
+
+/// The C ABI version of this library.
+#[unsafe(no_mangle)]
+pub extern "C" fn skott_json_abi_version() -> u32 {
+    ABI_VERSION
+}
