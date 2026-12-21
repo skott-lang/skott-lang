@@ -46,10 +46,11 @@
 #   - secret shapes: PRIVATE KEY blocks, ghp_/gho_/... tokens (36+ chars),
 #     github_pat_ (22+), AKIA[0-9A-Z]{16}, xox[baprs]- tokens,
 #     sk-/sk-proj- keys (32+), api_key/access_token/client_secret values.
-#     Documented non-hits: AKIAIOSFODNN7EXA is AWS's published documentation
-#     example key (detector test fixture); the ghp_ detector fixture in
-#     packages/cli/test/cli-surface.test.ts is 24 chars (real classic PATs
-#     are 36) and below the length threshold.
+#     Documented non-hits: packages/cli/test/cli-surface.test.ts is the
+#     secret-detector's own test; its AKIA-shaped and ghp_-shaped inputs are
+#     synthetic fixtures (the ghp_ one is 24 chars, real classic PATs are
+#     36, below the length threshold; the AKIA one is exempted for that one
+#     file only). Any other file matching these shapes still fails.
 #   - persona words (word-boundary, case-insensitive) in tree files outside
 #     corpus/programs/**, and in any commit message.
 #   - absolute home paths /Users/nutoan, /home/skott remaining in the tree.
@@ -202,15 +203,15 @@ SECRET_PATS = [
     ("sk- key", re.compile(rb"\bsk-(proj-)?[A-Za-z0-9]{32,}\b")),
     ("key=value secret", re.compile(rb"(?i)\b(api[_-]?key|access[_-]?token|client[_-]?secret)\b\s*[:=]\s*[\"']?[A-Za-z0-9_\-]{16,}")),
 ]
-# AWS documentation example key (detector test fixture, not a credential).
-AKIA_ALLOW = {b"AKIAIOSFODNN7EXA"}
+# Synthetic detector fixtures live only in the detector's own test file.
+AKIA_EXEMPT_FILE = "packages/cli/test/cli-surface.test.ts"
 HOME_PATS = [re.compile(rb"/Users/nutoan"), re.compile(rb"/home/skott")]
 MAX_BYTES = 5 * 1024 * 1024
 
 def scan_text(label, data, check_persona):
     for name, pat in SECRET_PATS:
         for m in pat.finditer(data):
-            if name == "AKIA key" and m.group(0) in AKIA_ALLOW:
+            if name == "AKIA key" and label == AKIA_EXEMPT_FILE:
                 continue
             fail(f"{label}: {name} shape at byte {m.start()}")
     if check_persona:
