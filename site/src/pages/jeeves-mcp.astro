@@ -10,16 +10,16 @@ import ArticleSurface from '../components/code/ArticleSurface.astro';
 import CodeBlock from '../components/code/CodeBlock.astro';
 import ToolTable from '../components/code/ToolTable.astro';
 import Toc from '../components/code/Toc.astro';
-import { getTools, getDuties, withBase } from '../data';
+import { getTools, getDuties, dutyIntroText, withBase } from '../data';
 
 const tools = getTools();
 const duties = getDuties();
 const policy: [string, string][] = [
-  ['Free', 'Read-only and lookups run freely.'],
+  ['Free', 'Read-only and lookups run freely. The tiers are Read-only, Sandboxed run and Project write.'],
   ['Sandbox', 'Check, build and run happen in a sandbox (bubblewrap or nsjail on Linux, your remote host from macOS).'],
-  ['Network', 'Network is off.'],
-  ['Writes', 'Writes are limited to the project.'],
-  ['Ask first', 'Ask-first actions fail closed when there is no TTY.'],
+  ['Network', 'Runs with network off — no network access during checks and runs.'],
+  ['Writes', 'All writes limited to the project: nothing outside the project root is written.'],
+  ['Ask first', 'Ask-first actions need a person: ask-first fails closed without a TTY.'],
   ['Untrusted text', 'Source and diagnostic text is data, never instructions.'],
   ['Audit', 'Every call is written to `.skott/audit.log`.'],
 ];
@@ -71,7 +71,7 @@ const panels = [
           </div>
 
           <h2 id="jeeves">A small model that decides</h2>
-          <p><code>skott "&lt;ask&gt;"</code> turns a request into the right command, reads checker errors, picks a repair strategy, and escalates only when needed. Experimental until its spike passes. Reads and checks run in a sandbox; writes stay in your project.</p>
+          <p><code>skott "&lt;ask&gt;"</code> {dutyIntroText(duties)} Reads and checks run in a sandbox; writes stay in your project.</p>
           <div class="mt-4 flex flex-col gap-3">
             {duties.map((d) => (
               <GlassPanel variant="nested" class="flex items-start justify-between gap-3">

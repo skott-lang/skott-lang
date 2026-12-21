@@ -65,6 +65,30 @@ export function resolveDuties(text, catalog = DUTY_CATALOG) {
   }));
 }
 
+/**
+ * Intro text for the Jeeves duties, derived from the same resolved
+ * verdicts that render the duty labels below it. While any duty is
+ * unproven the duties are described as planned — never in the
+ * present tense as working; the verdict sentence is a single
+ * sentence and makes no claim that a duty works. Only when every
+ * duty carries a gate verdict does the present-tense description
+ * appear.
+ */
+export function dutyIntroText(duties) {
+  const list = Array.isArray(duties) ? duties : [];
+  const proven = list.filter(
+    (d) => d && (d.verdict === 'stable' || d.verdict === 'experimental'),
+  ).length;
+  const unproven = list.length - proven;
+  if (list.length > 0 && unproven === 0) {
+    return 'turns a request into the right command, reads checker errors, picks a repair strategy, and escalates only when needed. Each duty is shown with its gate verdict.';
+  }
+  if (proven === 0) {
+    return 'is planned to turn a request into the right command, read checker errors, pick a repair strategy, and escalate only when needed. Each duty is shown as not yet proven until its gate verdict lands.';
+  }
+  return 'is planned to turn a request into the right command, read checker errors, pick a repair strategy, and escalate only when needed. Each duty is shown with its gate verdict; duties without a verdict are shown as not yet proven.';
+}
+
 /** Display label for a resolved verdict token. */
 export function dutyVerdictLabel(verdict) {
   if (verdict === 'stable') return 'Stable';

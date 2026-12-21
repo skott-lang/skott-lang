@@ -8,16 +8,18 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
 import {
   DUTY_CATALOG,
+  dutyIntroText,
   dutyVerdictLabel,
   parseDutyVerdicts,
   resolveDuties,
 } from '../src/lib/duty-verdicts.mjs';
+import { parseGeneratedTools } from '../src/lib/generated-tools.mjs';
 
 const siteRoot = join(dirname(fileURLToPath(import.meta.url)), '..');
 const repoRoot = join(siteRoot, '..');
@@ -134,19 +136,139 @@ test('AC2: three snippets present and their skott argv parses with the CLI parse
   assert.throws(() => parseArgv(['mcp', '--bogus-flag']), /unknown flag/);
 });
 
-test('AC3: execution policy lists tiers, sandbox, network off, writes limited, ask-first fail-closed', { skip }, () => {
+test('AC3: execution policy uses the exact AC phrases, names tiers and sandbox', { skip }, () => {
+  // 4 exact phrases, grepped in the built page (raw dist HTML, tags aside the
+  // phrases are contiguous text nodes; pageText normalizes the same text).
+  const exactPhrases = [
+    'network off',
+    'writes limited to the project',
+    'ask-first fails closed without a TTY',
+    'in a sandbox',
+  ];
+  for (const s of exactPhrases) {
+    assert.ok(pageText.includes(s), `exact AC phrase missing from built page: ${s}`);
+    assert.ok(pageHtml.includes(s), `exact AC phrase missing from dist HTML: ${s}`);
+  }
   for (const s of [
     'Read-only and lookups run freely.',
     'Check, build and run happen in a sandbox (bubblewrap or nsjail on Linux, your remote host from macOS).',
-    'Network is off.',
-    'Writes are limited to the project.',
-    'Ask-first actions fail closed when there is no TTY.',
     'Source and diagnostic text is data, never instructions.',
+    // tiers named in the tool table
+    'Read-only',
+    'Sandboxed run',
+    'Project write',
   ]) {
-    assert.ok(pageText.includes(s), `policy statement missing: ${s}`);
+    assert.ok(pageText.includes(s), `policy/tier statement missing: ${s}`);
   }
   assert.ok(pageText.includes('8 tools'), 'tool count line missing');
   assert.ok(!pageText.includes('skott_translate'), 'unshipped skott_translate rendered on the page');
+});
+
+test('AC1 negative: getTools missing/malformed snapshot fails with a named error, not a raw throw', () => {
+  // Missing snapshot (readFirstExisting -> null in data/index.ts).
+  for (const absent of [null, undefined]) {
+    assert.throws(
+      () => parseGeneratedTools(absent),
+      (error) =>
+        error instanceof Error &&
+        /\[data\.getTools\] generated tool list missing: site\/src\/data\/generated\/tools\.json/.test(error.message) &&
+        !/ENOENT/.test(error.message),
+      'missing snapshot must throw the named [data.getTools] error',
+    );
+  }
+  // Malformed snapshot: invalid JSON keeps the parse error as cause.
+  assert.throws(
+    () => parseGeneratedTools('not json'),
+    (error) =>
+      error instanceof Error &&
+      error.message === '[data.getTools] generated tool list is not valid JSON' &&
+      error.cause instanceof Error,
+    'malformed snapshot must throw the named [data.getTools] error with cause',
+  );
+  // Empty snapshot fails closed, named.
+  assert.throws(
+    () => parseGeneratedTools('{"tools":[]}'),
+    /\[data\.getTools\] generated tool list has no tools/,
+  );
+  // A well-formed snapshot still parses (schema strings derived).
+  const ok = parseGeneratedTools(
+    JSON.stringify({ tools: [{ name: 'skott_check', inputSchema: { type: 'object' }, outputSchema: { type: 'object' } }] }),
+  );
+  assert.equal(ok[0].schemaIn, '{\n  "type": "object"\n}');
+});
+
+test('AC1 negative: gen-tools --check fails named when the generated file is missing or malformed', () => {
+  const script = join(repoRoot, 'scripts/gen-tools.ts');
+  const outPath = join(siteRoot, 'src/data/generated/tools.json');
+  const backupPath = `${outPath}.bak-test`;
+  const runCheck = () =>
+    spawnSync(process.execPath, [script, '--check'], { cwd: repoRoot, encoding: 'utf8', timeout: 120_000 });
+  const original = read(outPath);
+  try {
+    // Missing generated file.
+    renameSync(outPath, backupPath);
+    const missing = runCheck();
+    assert.notEqual(missing.status, 0, '--check must fail when tools.json is missing');
+    assert.match(missing.stderr, /\[gen-tools\] generated tool list missing/, 'missing-file failure must name gen-tools');
+    assert.doesNotMatch(missing.stderr, /ENOENT/, 'missing-file failure must not be a raw ENOENT throw');
+    renameSync(backupPath, outPath);
+    // Malformed generated file (not JSON): header-hash verify fails, named.
+    writeFileSync(outPath, 'not json\n');
+    const malformed = runCheck();
+    assert.notEqual(malformed.status, 0, '--check must fail when tools.json is malformed');
+    assert.match(malformed.stderr, /\[gen-tools\] sourceHash/, 'malformed-file failure must name gen-tools');
+  } finally {
+    if (existsSync(backupPath)) renameSync(backupPath, outPath);
+    writeFileSync(outPath, original);
+  }
+  const restored = runCheck();
+  assert.equal(restored.status, 0, restored.stderr);
+});
+
+test('AC4: duty intro is derived from verdicts — planned/not-yet-proven while unproven, never present-tense working', () => {
+  const presentTense =
+    'turns a request into the right command, reads checker errors, picks a repair strategy, and escalates only when needed';
+  const unproven = dutyIntroText(resolveDuties(null));
+  assert.match(unproven, /is planned to turn a request into the right command, read checker errors/);
+  assert.ok(
+    unproven.includes('Each duty is shown as not yet proven until its gate verdict lands.'),
+    'unproven intro must carry the single derived verdict sentence',
+  );
+  assert.ok(!unproven.includes(presentTense), 'unproven duties must not be described as working');
+  assert.ok(!unproven.includes('Experimental until its spike passes'), 'stale hard-coded claim must be gone');
+  const allProven = dutyIntroText(
+    resolveDuties(
+      JSON.stringify({
+        schemaVersion: 1,
+        duties: Object.fromEntries(DUTY_CATALOG.map((d) => [d.id, { label: 'stable', evidence: 'docs/gates/fixture.md' }])),
+      }),
+    ),
+  );
+  assert.ok(allProven.includes(presentTense), 'all-proven intro derives the present-tense description');
+});
+
+test('AC4: built pages do not describe unproven duties as working while the gate file is absent', { skip }, () => {
+  const gatePath = join(repoRoot, 'docs/gates/E04-duty-verdicts.json');
+  if (existsSync(gatePath)) return; // intro derivation covered by the unit test above
+  const presentTense =
+    'turns a request into the right command, reads checker errors, picks a repair strategy, and escalates only when needed';
+  assert.ok(
+    pageText.includes('is planned to turn a request into the right command, read checker errors'),
+    'jeeves-mcp page must describe unproven duties as planned',
+  );
+  assert.ok(
+    pageText.includes('Each duty is shown as not yet proven until its gate verdict lands.'),
+    'jeeves-mcp page must carry the derived verdict sentence',
+  );
+  assert.ok(!pageText.includes(presentTense), 'jeeves-mcp page describes unproven duties as working');
+  assert.ok(!pageText.includes('Experimental until its spike passes'), 'stale claim rendered on jeeves-mcp page');
+  const homePath = join(dist, 'index.html');
+  if (existsSync(homePath)) {
+    const homeText = textOf(read(homePath));
+    assert.ok(homeText.includes('is planned to turn a request into the right command'), 'home Jeeves section must use the derived intro');
+    assert.ok(!homeText.includes(presentTense), 'home page describes unproven duties as working');
+    assert.ok(!homeText.includes('Experimental until its spike passes'), 'stale claim rendered on home page');
+  }
 });
 
 test('AC4: absent gate file / missing duty resolves to "not yet proven", never stable', () => {

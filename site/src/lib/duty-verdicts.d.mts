@@ -17,3 +17,4 @@ export function dutyVerdict(
 ): DutyVerdict;
 export function resolveDuties(text: string | null | undefined, catalog?: DutyCatalogEntry[]): ResolvedDuty[];
 export function dutyVerdictLabel(verdict: DutyVerdict): string;
+export function dutyIntroText(duties: readonly ResolvedDuty[]): string;

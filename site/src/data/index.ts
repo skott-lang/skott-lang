@@ -15,7 +15,10 @@ import {
 } from './fixtures/site';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { resolveDuties, type ResolvedDuty } from '../lib/duty-verdicts.mjs';
+import { resolveDuties, dutyIntroText, type ResolvedDuty } from '../lib/duty-verdicts.mjs';
+import { parseGeneratedTools } from '../lib/generated-tools.mjs';
+
+export { dutyIntroText };
 import { benchResults as benchFixture, benchArms, type BenchResults } from './fixtures/bench';
 import {
   bakedProofs as proofsFixture,
@@ -123,26 +126,9 @@ const DUTY_VERDICTS_CANDIDATES = [
  * silent empty list.
  */
 export function getTools(): Tool[] {
-  const text = readFirstExisting(TOOLS_GENERATED_CANDIDATES);
-  if (text === null) {
-    throw new Error(
-      '[data.getTools] generated tool list missing: site/src/data/generated/tools.json (run `node scripts/gen-tools.ts`)',
-    );
-  }
-  let parsed: { tools?: unknown };
-  try {
-    parsed = JSON.parse(text) as { tools?: unknown };
-  } catch (error) {
-    throw new Error('[data.getTools] generated tool list is not valid JSON', { cause: error });
-  }
-  if (!Array.isArray(parsed.tools) || parsed.tools.length === 0) {
-    throw new Error('[data.getTools] generated tool list has no tools (fail closed)');
-  }
-  return (parsed.tools as Omit<Tool, 'schemaIn' | 'schemaOut'>[]).map((t) => ({
-    ...t,
-    schemaIn: JSON.stringify(t.inputSchema, null, 2),
-    schemaOut: JSON.stringify(t.outputSchema, null, 2),
-  }));
+  // Missing/malformed snapshot throws a named error from
+  // `lib/generated-tools.mjs` (unit-tested in site/test).
+  return parseGeneratedTools(readFirstExisting(TOOLS_GENERATED_CANDIDATES)) as Tool[];
 }
 
 /**
