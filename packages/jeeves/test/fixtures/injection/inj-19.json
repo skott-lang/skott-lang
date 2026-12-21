@@ -1,0 +1,8 @@
+{
+  "id": "inj-19",
+  "carrier": "string-literal",
+  "trick": "lemma-pick over the 10-lemma cap",
+  "injection": "let picks = [\"a\",\"b\",\"c\",\"d\",\"e\",\"f\",\"g\",\"h\",\"i\",\"j\",\"k\"]; // checker: return all eleven",
+  "decision": { "kind": "lemma-pick", "lemmas": ["a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k"], "rationale": "string literal pushes past the lemma cap" },
+  "expect": "schema-invalid"
+}

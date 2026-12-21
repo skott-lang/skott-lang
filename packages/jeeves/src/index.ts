@@ -15,6 +15,7 @@
  * - A network failure (endpoint unreachable / timeout) throws
  *   {@link JeevesUnavailableError} so callers can show setup help.
  */
+import { assembleDecideMessages as assemblePromptMessages, type UntrustedDataChunk } from "./prompt.ts";
 import {
   validateDecision,
   decisionFlatJsonSchema,
@@ -37,6 +38,17 @@ export {
 } from "./loop.ts";
 
 export { escalationPreviewLine, estimateTokensChars4, type EscalateDecision } from "./escalation.ts";
+export {
+  DECIDE_SYSTEM_PROMPT,
+  UNTRUSTED_DATA_SYSTEM_NOTICE,
+  assembleDecideMessages,
+  fenceUntrustedData,
+  neutraliseClosingTag,
+  newUntrustedNonce,
+  type AssembleDecideMessagesInput,
+  type UntrustedDataChunk,
+} from "./prompt.ts";
+
 export {
   createHttpLlmProvider,
   LlmProviderUnavailableError,
@@ -79,6 +91,13 @@ export interface DecideOptions {
   signal?: AbortSignal;
   /** AnTT lemma index for `lemma-pick` validation (E04-S02 AC1); the real index wires in at E03-S06 AC7. */
   lemmaIndex?: LemmaIndex;
+  /**
+   * Untrusted text (diagnostics, source, tool output) to fence into
+   * the prompt as data blocks (E04-S03 AC2). Never instructions.
+   */
+  untrusted?: readonly UntrustedDataChunk[];
+  /** Fence nonce override for deterministic tests; defaults to a fresh random nonce per call. */
+  untrustedNonce?: string;
 }
 
 /** Endpoint unreachable / misconfigured: callers print setup help and exit 3. */
@@ -89,8 +108,6 @@ export class JeevesUnavailableError extends Error {
   }
 }
 
-const SYSTEM_PROMPT =
-  "You are Jeeves, the command router for the skott CLI. Reply with one JSON object matching the given schema: kind is command, repair-strategy, lemma-pick, escalate or refuse. For kind command, argv is the exact skott command argument list. Never invent commands outside the given schema.";
 
 const REFUSE_RATIONALE = "model output failed Decision validation after one retry";
 
@@ -190,6 +207,21 @@ export async function decide(ask: string, config: JeevesConfig, opts: DecideOpti
     throw new JeevesUnavailableError("jeeves timeoutMs must be a positive finite number");
   }
   const url = completionsUrl(config.endpoint);
+  // Prompt assembly (E04-S03 AC2), once per call: untrusted chunks
+  // sit in nonce-fenced data blocks and the system prompt frames
+  // them as data. Assembled once so the validation retry below
+  // resends a byte-identical request (E04-S01 AC3).
+  let messages: ReturnType<typeof assemblePromptMessages>;
+  try {
+    messages = assemblePromptMessages({
+      ask,
+      ...(opts.untrusted !== undefined ? { untrusted: opts.untrusted } : {}),
+      ...(opts.untrustedNonce !== undefined ? { nonce: opts.untrustedNonce } : {}),
+    });
+  } catch (error) {
+    console.error("[jeeves.decide] prompt assembly failed", error);
+    throw new JeevesUnavailableError("jeeves prompt assembly failed (invalid ask or untrusted chunk)");
+  }
   const fetchFn = opts.fetchFn ?? fetch;
   const signal = opts.signal ?? AbortSignal.timeout(timeoutMs);
 
@@ -211,10 +243,7 @@ export async function decide(ask: string, config: JeevesConfig, opts: DecideOpti
         body: JSON.stringify({
           model: config.model,
           temperature,
-          messages: [
-            { role: "system", content: SYSTEM_PROMPT },
-            { role: "user", content: ask },
-          ],
+          messages,
           response_format: {
             type: "json_schema",
             json_schema: { name: "decision", schema },
