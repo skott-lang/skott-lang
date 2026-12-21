@@ -139,8 +139,10 @@ test("remote wrapper: fixed safe ssh options, rsync excludes job state, unsafe h
   assert.ok(!ssh.includes("StrictHostKeyChecking=no"));
   assert.throws(() => buildSshArgs("host; rm -rf /", ["true"]));
   const rsync = buildRsyncArgs(["proj"], "skott@192.168.1.40", "/data/skott/sessions/s1");
-  // Whole local .skott/ excluded (audit.log, remote/ fetches, out/) — remote creates its own.
-  assert.equal(rsync[rsync.indexOf("--exclude") + 1], ".skott");
+  // Whole local .skott/ excluded ANCHORED at the transfer root (audit.log,
+  // remote/ fetches, out/) — remote creates its own; a nested .skott ships.
+  assert.equal(rsync[rsync.indexOf("--exclude") + 1], "/.skott");
+  assert.ok(!rsync.includes(".skott"), "unanchored exclude would silently drop nested .skott dirs");
   assert.ok(!rsync.includes(".skott/jobs"));
   assert.ok(rsync[rsync.length - 1]?.startsWith("skott@192.168.1.40:/data/skott/sessions/s1/"));
   assert.throws(() => buildRsyncArgs(["proj"], "skott@h", "relative/path"));
@@ -193,6 +195,29 @@ test("cli main: check/build --dry-run prints the sandbox argv, spawns nothing (A
   }
   assert.ok(argv.some((a, i) => a === "-c" && argv[i + 1] === "0-23"), "cpuset from [remote] in argv");
   assert.ok(argv.some((a, i) => a === "-n" && argv[i + 1] === "15"), "nice 15 in argv");
+});
+
+test("cli main: SKOTT_COMPILER_TREE without MODULE.bazel exits 3 with one plain line naming the path, spawns nothing", async () => {
+  resetUnsafeConfirmationForTests();
+  const root = mkdtempSync(join(tmpdir(), "skott-cli-badtree-"));
+  writeFileSync(join(root, "skott.toml"), `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n`);
+  writeFileSync(join(root, "main.rt"), "x");
+  const badTree = mkdtempSync(join(tmpdir(), "skott-not-a-workspace-")); // no MODULE.bazel (the tree/ parent shape)
+  const errs: string[] = [];
+  const code = await main(["check", "main.rt"], {
+    platform: "linux",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: badTree, PATH: "/usr/bin:/bin" },
+    gate: fakeGate(),
+    writeOut: () => {},
+    writeErr: (t) => errs.push(t),
+  });
+  assert.equal(code, 3);
+  assert.equal(errs.length, 1, `exactly one plain line, got: ${errs.join(" | ")}`);
+  assert.ok(errs[0]?.includes(badTree), "line names the offending tree path");
+  assert.match(errs[0] ?? "", /MODULE\.bazel/);
+  assert.ok(!/Error:|at \w+ \(/.test(errs[0] ?? ""), "no stack in the plain line");
+  assert.deepEqual(auditDecisions(root), ["refuse"], "refusal audited like the unset-tree branch");
 });
 
 test("cli main: setup --dry-run prints network-on argv limited to the cache dir (AC1)", async () => {

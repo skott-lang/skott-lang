@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** `skott` CLI entry point: argv -> core services (actor "cli" defaulted by the parser only). */
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildCheckSandboxArgv, compilerCacheDir, FIRST_BUILD_MESSAGE, sanitizedCrateName } from "@skott-lang/compiler-adapter";
@@ -256,6 +256,25 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
     const argv = buildCheckSandboxArgv({ ...checkCompilerOpts, actor: parsed.actor }, target);
     (seams.writeOut ?? console.log)(JSON.stringify(argv));
     return 0;
+  }
+  // Before spawning anything: SKOTT_COMPILER_TREE must be the Bazel
+  // workspace itself (the directory containing MODULE.bazel), not
+  // its parent — bazel with cwd at the parent dies with "must be
+  // invoked from within a workspace", which used to surface as an
+  // opaque RATTLE-UNCLASSIFIED diagnostic per column.
+  if (!existsSync(join(compilerTree, "MODULE.bazel"))) {
+    auditRefusalRecord(
+      {
+        command: parsed.command,
+        argv: [bazelPath, "build"],
+        projectRoot: root,
+        actor: parsed.actor,
+        ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
+      },
+      gate,
+    );
+    writeErr(`skott: SKOTT_COMPILER_TREE ${compilerTree} has no MODULE.bazel — point it at the Bazel workspace directory containing MODULE.bazel`);
+    return 3;
   }
   try {
     const result = await coreCheck({

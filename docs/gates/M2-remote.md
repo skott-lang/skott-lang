@@ -41,11 +41,14 @@ cache (mirrored outside `$HOME` by install-remote).
   `ls /data/skott-run` shows both ulid dirs among the others; a
   `remote-tail --since 1` replay parses line-by-line against
   `RemoteEventSchema` (`PARSE_OK lines=7`). Both jobs reached a
-  terminal `result` event. Exit 1 (rejected) — the identical verdict
-  the same program (`corpus/contracts/c03_bool_true/main.rt` WITHOUT
-  its `proofs/` aux files, which user-facing `check` does not yet
-  carry — E02-S07 adapter-API scope) produces from a purely local
-  r38 `skott check`: transport/sandbox parity, not a remote defect.
+  terminal `result` event. Exit 1 (rejected) — **corrected
+  2026-12-21 (round 5): this was a remote defect after all, not
+  parity.** The install wrapper pointed `SKOTT_COMPILER_TREE` at
+  `/data/skott-run/e02s07/tree`, the PARENT of the Bazel workspace;
+  bazel ran with cwd there and died in ~1 s ("must be invoked from
+  within a workspace"), surfaced as `RATTLE-UNCLASSIFIED`. See the
+  round-5 section below; the identical local verdict claim was
+  wrong because a local run is given the workspace root directly.
 - **AC4 ssh kill + reconnect (r38):** JobSpec
   `{command:"run", args:["sleep","120"]}` →
   session `01MAAZHDV4D242448D3DBD6646`, job `01MAAZHDXF50B03F19B8A87AB4`,
@@ -82,6 +85,40 @@ cache (mirrored outside `$HOME` by install-remote).
   no `[remote].host` → exit 3, `macOS never runs check/build locally
   — remote mode only (exit 3)` + `scripts/install-remote.sh …` +
   `[remote].host` setup hint. No local attempt.
+- **Round 5 — compiler-tree workspace + anchored rsync + nested
+  sandbox HOME (2026-12-21):** three layered causes stopped every
+  remote `skott check`:
+  1. `SKOTT_COMPILER_TREE` pointed at the workspace parent
+     (`e02s07/tree`, no `MODULE.bazel`). Wrapper now exports
+     `e02s07/tree/rattle` (the dir with `MODULE.bazel`, as
+     `scripts/r38-gate.sh` uses `$SRC/rattle`); the e02s07 copy also
+     lacked the seed binary, so `rattle/build/rattle` was copied
+     from the pinned tree exactly as the gate prepares its copy
+     (`cp /data/skott/src/rattle/build/rattle …`), and the stray
+     `tree/tests/skott_e02s07` crate the failed runs wrote was
+     removed (`rm -rf` as skott). The CLI now refuses a tree
+     without `MODULE.bazel` before spawning: exit 3, one plain line
+     naming the path, audited (unit test in `doctor-argv.test.ts`).
+  2. The inner (nested) sandbox inherited `HOME=/nonexistent-home`
+     from the outer job sandbox; `osHomedir()` returned that
+     sentinel and bwrap died `Can't mkdir /nonexistent-home` under
+     the outer RO root — both columns `RATTLE-UNCLASSIFIED`.
+     `buildSandboxArgv` maps the sentinel homedir to the existing
+     `/tmp` tmpfs (unit test in `sandboxed.test.ts`).
+  3. Session rsync exclude anchored to `/.skott` (root only):
+     verified live — a nested `fixtures/.skott/keep.txt` in the
+     local project shipped to the remote session intact.
+  Reinstalled on r38 + r141 (`install-remote.sh`), then from this
+  Mac: (a) corpus dev program (`corpus/programs/dev/grades.skott`
+  transpiled to `main.rt`, i.e. `corpus/tools/out/grades.rt`) via
+  `skott check --remote skott@192.168.1.40 main.rt` → **exit 0,
+  `unproved=ok proved=ok verdict=accepted`** (session
+  `01MAB0ZMX5D1142F3E08F010EF`). (b) Contract programs without
+  `proofs/` aux: `c10_bound_add` and `c04_and_times` both reach
+  `unproved=ok` and fail only the proved column with
+  `RATTLE-PROOF-OBLIGATION … goals that proofs/ doesn't answer` —
+  no contract program proves without its aux (user-facing `check`
+  does not carry `proofs/` yet; that is E02-S08, not this story).
 - **AC2/AC3 units:** ssh argv asserted exactly (`BatchMode=yes`,
   `ConnectTimeout=10`, `ServerAliveInterval=15`,
   `ServerAliveCountMax=4`, `-T`, `LogLevel=ERROR`, argv arrays only,

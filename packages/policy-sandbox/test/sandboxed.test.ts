@@ -104,6 +104,12 @@ test("argv: clearenv allow-list — planted secret and SSH_AUTH_SOCK absent, HOM
   assert.ok(argv.some((a, j) => a === "HOME" && argv[j + 1] === "/nonexistent-home"), "HOME hidden");
 });
 
+test("argv: nested sandbox — homedir /nonexistent-home (outer sentinel) mounts tmpfs on existing /tmp, not the sentinel", () => {
+  const argv = buildSandboxArgv(spec(), { env: ENV, homeDir: "/nonexistent-home" });
+  assert.ok(!argv.some((a, i) => a === "--tmpfs" && argv[i + 1] === "/nonexistent-home"), "no tmpfs on a path that does not exist under the outer RO root (bwrap: Can't mkdir)");
+  assert.ok(argv.some((a, j) => a === "HOME" && argv[j + 1] === "/nonexistent-home"), "HOME env still the synthetic sentinel");
+});
+
 test("argv: feature-detected absence — no --unshare-user/--cap-drop when bwrap lacks them", () => {
   const argv = buildSandboxArgv(spec(), { env: ENV, features: { ...ALL_BWRAP_FEATURES, unshareUser: false, capDrop: false } });
   assert.ok(!argv.includes("--unshare-user"));

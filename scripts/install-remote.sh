@@ -55,7 +55,7 @@ export PATH="/data/skott/toolchain/bin:/data/skott/toolchain/cargo/bin:$HOME/.lo
 # Remote build-host compiler env (r38 tree; no-ops where absent, e.g. r141).
 # The sandbox hides $HOME, so caches/toolchains must live outside it:
 # install-remote mirrors the bazelisk cache to /data/skott-run/bazelisk-cache.
-if [ -z "${SKOTT_COMPILER_TREE:-}" ] && [ -d /data/skott-run/e02s07/tree ]; then export SKOTT_COMPILER_TREE=/data/skott-run/e02s07/tree; fi
+if [ -z "${SKOTT_COMPILER_TREE:-}" ] && [ -d /data/skott-run/e02s07/tree/rattle ]; then export SKOTT_COMPILER_TREE=/data/skott-run/e02s07/tree/rattle; fi
 if [ -d /data/skott-run/bazelisk-cache ]; then
   export BAZELISK_HOME=${BAZELISK_HOME:-/data/skott-run/bazelisk-cache}
   if [ -z "${SKOTT_BAZEL:-}" ]; then

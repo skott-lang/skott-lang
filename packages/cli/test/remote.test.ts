@@ -132,7 +132,7 @@ test("remote --dry-run prints argv arrays and spawns nothing (AC2)", async () =>
     const argv = JSON.parse(line) as string[];
     assert.ok(Array.isArray(argv) && argv.every((a) => typeof a === "string"));
   }
-  assert.ok(outs[0]?.includes("BatchMode=yes") && outs[1]?.includes("rsync") === false && outs[1]?.includes('"--exclude",".skott"'));
+  assert.ok(outs[0]?.includes("BatchMode=yes") && outs[1]?.includes("rsync") === false && outs[1]?.includes('"--exclude","/.skott"'));
   assert.ok(outs.join("\n").includes("/data/skott-run/01ARZ3NDEKTSV4RRFFQ69G5FAV"));
 });
 

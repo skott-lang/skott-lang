@@ -656,7 +656,14 @@ function assertAbsoluteBind(path: string, kind: string): void {
 export function buildSandboxArgv(spec: RunSpec, opts: SandboxArgvOptions = {}): string[] {
   const features = opts.features ?? ALL_BWRAP_FEATURES;
   const bwrapPath = opts.bwrapPath ?? spec.bwrapPath ?? "bwrap";
-  const homeDir = opts.homeDir ?? spec.homeDir ?? osHomedir();
+  // Nested sandbox (a remote job's inner check runs inside the outer
+  // job sandbox, which sets HOME=/nonexistent-home): osHomedir() then
+  // returns that sentinel, which does not exist under the outer
+  // read-only root — bwrap dies with "Can't mkdir /nonexistent-home".
+  // The outer sandbox already hid the real home; mount the tmpfs on
+  // the existing /tmp instead (already tmpfs-mounted above).
+  const rawHomeDir = opts.homeDir ?? spec.homeDir ?? osHomedir();
+  const homeDir = rawHomeDir === "/nonexistent-home" ? "/tmp" : rawHomeDir;
   const argv: string[] = [bwrapPath];
   if (spec.network !== true && features.unshareNet) argv.push("--unshare-net");
   if (features.unsharePid) argv.push("--unshare-pid");
