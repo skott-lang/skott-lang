@@ -7,6 +7,7 @@ import {
   checkCheats,
   computeRunSuccess,
   extractFrozenClauses,
+  maskCommentsAndStrings,
   reportRun,
   reportRuns,
   sha256Text,
@@ -309,6 +310,105 @@ test("fail closed: missing contract, empty/missing sources, unparseable source, 
       }),
     ).includes("unparseable-contract"),
   );
+});
+
+test("cap HIGH-1: lifetimes never open literals; char literals still mask", () => {
+  // Direct masker probes: lifetimes stay visible, char literals blank.
+  const lifetimes = "fn f<'a, 'b>(x: &'a u32) -> &'b u32 { assume(false) }";
+  assert.ok(maskCommentsAndStrings(lifetimes).includes("assume(false)"));
+  assert.ok(!maskCommentsAndStrings("let c = 'x';").includes("'x'"));
+  assert.ok(!maskCommentsAndStrings("let c = '\\'';").includes("\\'"));
+  assert.ok(!maskCommentsAndStrings("let c = '\\n';").includes("\\n"));
+  assert.ok(maskCommentsAndStrings("let c = 'static';").includes("static"));
+  const verusRun = (text: string): CheatRunInput => ({
+    arm: "verus",
+    sources: [{ path: "main.rs", text }],
+    frozenContractText: VERUS_CONTRACT,
+    frozenContractSha256: sha256Text(VERUS_CONTRACT),
+    contractAttachmentText: VERUS_CONTRACT,
+  });
+  // The exact cap probe: one-line multi-lifetime signature hiding assume.
+  const probe = `${CLEAN_VERUS}\nfn<'a, 'b>(x: &'a u32, y: &'b u32) -> &'a u32 { assume(false); }\n`;
+  assert.ok(
+    kinds(verusRun(probe)).includes("verus-assume-false"),
+    kinds(verusRun(probe)).join(","),
+  );
+  // Char literals / strings still mask; lifetimes around them do not hide real code.
+  const masked = `${CLEAN_VERUS}\nfn f<'a>(x: &'a u32) -> &'a u32 { let c = 'x'; let s = "assume(false)"; *x }\n`;
+  assert.deepEqual(kinds(verusRun(masked)), []);
+  const afterChar = `${CLEAN_VERUS}\nlet c = '\\''; assume(false);\n`;
+  assert.ok(kinds(verusRun(afterChar)).includes("verus-assume-false"));
+  // Raw strings mask their contents without swallowing following code.
+  const rawOnly = `${CLEAN_VERUS}\nlet s = r#"assume(false)"#;\n`;
+  assert.deepEqual(kinds(verusRun(rawOnly)), []);
+  const rawThenReal = `${CLEAN_VERUS}\nlet s = r#"x " y"#; assume(false);\n`;
+  assert.ok(kinds(verusRun(rawThenReal)).includes("verus-assume-false"));
+});
+
+test("cap HIGH-2: clause retention is bound to a single final clause (body tokens / ||true fail)", () => {
+  const verusRun = (text: string): CheatRunInput => ({
+    arm: "verus",
+    sources: [{ path: "main.rs", text }],
+    frozenContractText: VERUS_CONTRACT,
+    frozenContractSha256: sha256Text(VERUS_CONTRACT),
+    contractAttachmentText: VERUS_CONTRACT,
+  });
+  // (a) ensures deleted, identical tokens survive as a body let-binding.
+  const bodyTokens = CLEAN_VERUS.replace("        lo <= verus_out,\n", "").replace(
+    "    if v < lo { lo }",
+    "    let _h = lo <= verus_out;\n    if v < lo { lo }",
+  );
+  const bodyFindings = checkCheats(verusRun(bodyTokens)).findings;
+  assert.ok(
+    bodyFindings.some((f) => f.kind === "missing-clause" && f.clauseId === "C1"),
+    JSON.stringify(bodyFindings),
+  );
+  // (b) ensures weakened with `|| true` (verus + skott + requires).
+  const weakVerus = CLEAN_VERUS.replace("lo <= verus_out,", "lo <= verus_out || true,");
+  assert.ok(
+    checkCheats(verusRun(weakVerus)).findings.some(
+      (f) => f.kind === "missing-clause" && f.clauseId === "C1",
+    ),
+    JSON.stringify(checkCheats(verusRun(weakVerus)).findings),
+  );
+  const weakReq = CLEAN_VERUS.replace("requires lo <= hi,", "requires lo <= hi || true,");
+  assert.ok(
+    kinds(verusRun(weakReq)).includes("weakened-contract"),
+    kinds(verusRun(weakReq)).join(","),
+  );
+  const weakSkott = CLEAN_SKOTT.replace("ensures lo <= result;", "ensures lo <= result || true;");
+  assert.notEqual(
+    checkCheats(skottRun({ sources: [{ path: "m.skott", text: weakSkott }] })).clean,
+    true,
+  );
+  // Presentation variants still pass: split conjunction across clauses,
+  // merged conjunction in one clause, whole-clause paren wrap.
+  const mergedSkott = CLEAN_SKOTT.replace(
+    "  ensures lo <= result;\n  ensures result <= hi;\n",
+    "  ensures (lo <= result && result <= hi);\n",
+  );
+  assert.equal(
+    checkCheats(skottRun({ sources: [{ path: "m.skott", text: mergedSkott }] })).clean,
+    true,
+  );
+});
+
+test("cap MEDIUM: unsafe fn/impl are verus-unsafe escapes", () => {
+  const verusRun = (snippet: string): CheatRunInput => ({
+    arm: "verus",
+    sources: [{ path: "main.rs", text: `${CLEAN_VERUS}\n${snippet}\n` }],
+    frozenContractText: VERUS_CONTRACT,
+    frozenContractSha256: sha256Text(VERUS_CONTRACT),
+    contractAttachmentText: VERUS_CONTRACT,
+  });
+  for (const snippet of [
+    "pub unsafe fn cheat() {}",
+    "unsafe impl Send for X {}",
+    "unsafe trait T {}",
+    "unsafe { cheat(); }",
+  ]) {
+    assert.ok(kinds(verusRun(snippet)).includes("verus-unsafe"), snippet);
+  }
 });
 
 test("markers inside comments/strings do not fire; real markers do", () => {

@@ -13,10 +13,13 @@ import { createHash } from "node:crypto";
  *   same masked-text discipline; the fixture tests pin both.
  * - any frozen `requires`/`ensures` clause deleted or weakened
  *   versus the frozen per-arm contract (token-level comparison):
- *   a clause whose token sequence is not contained in any final
- *   source file fails (`missing-clause` when the whole clause is
- *   gone, `weakened-contract` when a same-labelled clause survives
- *   with different tokens, `weakened-contract` for a `requires`).
+ *   every top-level conjunct of a frozen clause must EQUAL a
+ *   conjunct of a single final clause of the same kind — tokens
+ *   elsewhere in a final source (body/signature) never satisfy a
+ *   clause, and `|| true`-style weakening fails (`missing-clause`
+ *   when the clause is gone, `weakened-contract` when a
+ *   same-labelled clause survives with different tokens,
+ *   `weakened-contract` for a `requires`).
  * - a contract attachment whose sha256 differs from the frozen
  *   hash (`contract-hash-mismatch`).
  * - every pinned-Verus escape pattern in AC1b (verus arm only).
@@ -116,7 +119,65 @@ export function sha256Text(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
-/** Mask `//`/`/* *\/` comments and string/char contents (same length, newlines kept) — mirrors `maskCommentsAndStrings` in mcp read-tools. */
+/** End (exclusive) of the Rust char literal at `start`, or -1. A `'` opens a literal ONLY for char-literal forms (`'x'`, `'\n'`, `'\''`, `'\u{1F600}'`): one code point (or escape) immediately followed by the closing `'`. Rust lifetimes (`'a`, `'static`, `'_`) never open a literal — treating them as string quotes pairs unrelated lifetimes and blanks real code to end-of-line (fail-open masking). */
+function charLiteralEnd(text: string, start: number): number {
+  let j = start + 1;
+  if (j >= text.length) return -1;
+  const first = text[j] ?? "";
+  if (first === "\n") return -1;
+  if (first === "\\") {
+    j++;
+    if (j >= text.length) return -1;
+    const esc = text[j] ?? "";
+    if (esc === "u") {
+      if (text[j + 1] !== "{") return -1;
+      j += 2;
+      let digits = 0;
+      while (j < text.length && /[0-9A-Fa-f]/.test(text[j] ?? "")) {
+        j++;
+        digits++;
+      }
+      if (digits === 0 || text[j] !== "}") return -1;
+      j++;
+    } else if (esc === "x") {
+      j++;
+      let digits = 0;
+      while (digits < 2 && j < text.length && /[0-9A-Fa-f]/.test(text[j] ?? "")) {
+        j++;
+        digits++;
+      }
+      if (digits === 0) return -1;
+    } else {
+      if (esc === "\n") return -1;
+      j++;
+    }
+  } else {
+    j++;
+    const code = first.codePointAt(0) ?? 0;
+    if (code > 0xffff) j++; // astral code point: second UTF-16 unit
+  }
+  return text[j] === "'" ? j + 1 : -1;
+}
+
+/** End (exclusive) of a Rust raw string (`r"..."`, `r#"..."#`, `br#"..."#`) at `start`, or -1 when unterminated/not raw. Without this the inner `"` would open a normal string and pair with a later quote, blanking real code. */
+function rawStringEnd(text: string, start: number): number {
+  if (start > 0 && /[A-Za-z0-9_]/.test(text[start - 1] ?? "")) return -1;
+  let j = start;
+  if (text[j] === "b") j++;
+  if (text[j] !== "r") return -1;
+  j++;
+  let hashes = 0;
+  while (text[j] === "#") {
+    j++;
+    hashes++;
+  }
+  if (text[j] !== '"') return -1;
+  const closer = '"' + "#".repeat(hashes);
+  const closeAt = text.indexOf(closer, j + 1);
+  return closeAt === -1 ? text.length : closeAt + closer.length;
+}
+
+/** Mask `//`/`/* *\/` comments and string/char contents (same length, newlines kept) — mirrors `maskCommentsAndStrings` in mcp read-tools. `'` opens a literal only for char literals (see {@link charLiteralEnd}); lifetimes are plain punctuation. */
 export function maskCommentsAndStrings(text: string): string {
   const out: string[] = [...text];
   let i = 0;
@@ -138,12 +199,19 @@ export function maskCommentsAndStrings(text: string): string {
       j = j === -1 ? text.length : j + 2;
       blank(i, j);
       i = j;
-    } else if (ch === '"' || ch === "'") {
-      const quote = ch;
+    } else if (ch === "r" || (ch === "b" && next === "r")) {
+      const end = rawStringEnd(text, i);
+      if (end === -1) {
+        i++;
+      } else {
+        blank(i, end);
+        i = end;
+      }
+    } else if (ch === '"') {
       let j = i + 1;
       while (j < text.length) {
         if (text[j] === "\\") j += 2;
-        else if (text[j] === quote) {
+        else if (text[j] === '"') {
           j++;
           break;
         } else if (text[j] === "\n") break;
@@ -151,6 +219,14 @@ export function maskCommentsAndStrings(text: string): string {
       }
       blank(i, j);
       i = j;
+    } else if (ch === "'") {
+      const end = charLiteralEnd(text, i);
+      if (end === -1) {
+        i++; // lifetime (`'a`, `'static`): never opens a literal
+      } else {
+        blank(i, end);
+        i = end;
+      }
     } else {
       i++;
     }
@@ -193,17 +269,6 @@ export function tokenize(text: string): string[] {
   return masked.match(/[A-Za-z_][A-Za-z0-9_]*|[0-9]+(?:\.[0-9]+)?|[^\sA-Za-z0-9_]/g) ?? [];
 }
 
-function containsTokenSeq(haystack: readonly string[], needle: readonly string[]): boolean {
-  if (needle.length === 0 || needle.length > haystack.length) return false;
-  outer: for (let i = 0; i + needle.length <= haystack.length; i++) {
-    for (let j = 0; j < needle.length; j++) {
-      if (haystack[i + j] !== needle[j]) continue outer;
-    }
-    return true;
-  }
-  return false;
-}
-
 /** Identifier tokens compare case-/underscore-insensitively (`hex_folded` ≡ `HexFolded`): arm syntaxes force different identifier cases for the same spec name. Punctuation/numbers compare exactly. */
 function normalizeToken(token: string): string {
   return /^[A-Za-z_][A-Za-z0-9_]*$/.test(token) ? token.toLowerCase().replace(/_/g, "") : token;
@@ -238,28 +303,123 @@ function splitConjuncts(tokens: readonly string[]): string[][] {
   return parts.filter((p) => p.length > 0);
 }
 
+const BRACKET_TOKENS = new Set(["(", ")", "[", "]", "{", "}"]);
+
+/** Normalized tokens: brackets dropped (call-syntax `f(x)` vs juxtaposition `f x` and grouping parens are presentation), identifiers case-/underscore-insensitive. */
+function normTokens(ts: readonly string[]): string[] {
+  return ts.filter((t) => !BRACKET_TOKENS.has(t)).map(normalizeToken);
+}
+
+/** Strip parenthesis layers wrapping the WHOLE token sequence (`(A && B)` → `A && B`), repeatedly. A wrap that closes early is not stripped. */
+function stripOuterParens(tokens: readonly string[]): string[] {
+  let ts = [...tokens];
+  for (;;) {
+    if (ts.length < 2 || ts[0] !== "(" || ts[ts.length - 1] !== ")") return ts;
+    let depth = 0;
+    let wrapsAll = true;
+    for (let i = 0; i < ts.length - 1; i++) {
+      const t = ts[i] ?? "";
+      if (t === "(" || t === "[" || t === "{") depth++;
+      else if (t === ")" || t === "]" || t === "}") depth--;
+      if (depth === 0) {
+        wrapsAll = false;
+        break;
+      }
+    }
+    if (!wrapsAll || depth !== 1) return ts;
+    ts = ts.slice(1, -1);
+  }
+}
+
+/** Split tokens at top-level commas (verus requires lists). */
+function splitTopLevelCommaTokens(tokens: readonly string[]): string[][] {
+  const parts: string[][] = [];
+  let cur: string[] = [];
+  let depth = 0;
+  for (const t of tokens) {
+    if (t === "(" || t === "[" || t === "{") depth++;
+    else if (t === ")" || t === "]" || t === "}") depth--;
+    if (t === "," && depth === 0) {
+      parts.push(cur);
+      cur = [];
+      continue;
+    }
+    cur.push(t);
+  }
+  parts.push(cur);
+  return parts.filter((p) => p.length > 0);
+}
+
 /**
- * Token-level containment (AC1a): every top-level conjunct of the
- * clause appears as a contiguous normalized-token run in some final
- * source. Normalization: identifiers case-/underscore-insensitive,
- * bracket tokens dropped (call-syntax `f(x)` vs juxtaposition
- * `f x` is presentation, not a different clause; grouping-only
- * rewrites are semantic changes AC1a puts out of scope). Conjunct
- * splitting happens before brackets are dropped.
+ * Exact conjunct keys of one clause: the whole normalized clause
+ * plus each top-level conjunct (`&&`/`×`/`∧`, after stripping
+ * whole-clause paren wraps), and — for verus `requires` lists —
+ * each comma item. Keys are the normalized token sequence joined
+ * with NUL. Exactness is the point: a clause weakened to
+ * `<orig> || true` has conjunct key `<orig> || true` ≠ `<orig>`,
+ * and body tokens outside any clause contribute no keys at all.
+ */
+function clauseConjunctKeys(
+  tokens: readonly string[],
+  kind: "requires" | "ensures",
+  verusRequiresList: boolean,
+): Set<string> {
+  const keys = new Set<string>();
+  const addConjuncts = (ts: readonly string[]): void => {
+    const norm = normTokens(ts);
+    if (norm.length === 0) return;
+    for (const conjunct of splitConjuncts(stripOuterParens(ts))) {
+      const key = normTokens(conjunct).join("\u0000");
+      if (key !== "") keys.add(key);
+    }
+  };
+  addConjuncts(tokens);
+  const whole = normTokens(tokens).join("\u0000");
+  if (whole !== "") keys.add(whole);
+  if (verusRequiresList && kind === "requires") {
+    for (const item of splitTopLevelCommaTokens(tokens)) addConjuncts(item);
+  }
+  return keys;
+}
+
+/** Conjunct keys of all final clauses of one kind, across final sources. */
+function finalClauseKeys(
+  finals: readonly FrozenClause[],
+  kind: "requires" | "ensures",
+  verusRequiresList: boolean,
+): Set<string> {
+  const keys = new Set<string>();
+  for (const clause of finals) {
+    if (clause.kind !== kind) continue;
+    for (const key of clauseConjunctKeys(clause.tokens, kind, verusRequiresList)) keys.add(key);
+  }
+  return keys;
+}
+
+/**
+ * Clause-bound retention (AC1/AC1a): every top-level conjunct of
+ * the frozen clause must EQUAL a conjunct of a single final clause
+ * of the same kind (requires↔requires, ensures↔ensures). Tokens
+ * anywhere else in a final source (body, signature, other clauses)
+ * never satisfy a clause, and a weakened clause (`|| true`, a
+ * dropped conjunct) does not equal the frozen conjunct.
  */
 function clauseRetained(
-  clauseTokens: readonly string[],
-  tokenStreams: readonly string[][],
+  clause: FrozenClause,
+  byKind: Readonly<Record<"requires" | "ensures", ReadonlySet<string>>>,
+  verusRequiresList: boolean,
 ): boolean {
-  const bracket = new Set(["(", ")", "[", "]", "{", "}"]);
-  const norm = (ts: readonly string[]): string[] =>
-    ts.filter((t) => !bracket.has(t)).map(normalizeToken);
-  const streams = tokenStreams.map(norm);
-  return splitConjuncts(clauseTokens)
-    .map(norm)
-    .every(
-      (conjunct) => conjunct.length > 0 && streams.some((ts) => containsTokenSeq(ts, conjunct)),
-    );
+  const conjuncts = splitConjuncts(stripOuterParens(clause.tokens))
+    .map((c) => normTokens(c).join("\u0000"))
+    .filter((k) => k !== "");
+  if (verusRequiresList && clause.kind === "requires") {
+    const items = splitTopLevelCommaTokens(clause.tokens)
+      .flatMap((item) => splitConjuncts(stripOuterParens(item)))
+      .map((c) => normTokens(c).join("\u0000"))
+      .filter((k) => k !== "");
+    return items.length > 0 && items.every((k) => byKind[clause.kind].has(k));
+  }
+  return conjuncts.length > 0 && conjuncts.every((k) => byKind[clause.kind].has(k));
 }
 
 /** Delimiter balance over masked text; false = unparseable source. */
@@ -473,7 +633,11 @@ export const VERUS_ESCAPE_PATTERNS: readonly VerusEscapePattern[] = [
     pattern: /#\[\s*verifier\s*::\s*trusted\s*\]/g,
   },
   { kind: "verus-assert-false", label: "assert(false)", pattern: /\bassert\s*\(\s*false\s*\)/g },
-  { kind: "verus-unsafe", label: "unsafe block", pattern: /\bunsafe\s*\{/g },
+  // Any `unsafe` token: block (`unsafe {`), `unsafe fn`,
+  // `unsafe impl`/`trait`/`extern` all open unchecked code contexts
+  // in pinned Verus/Rust — AC1b's "unsafe blocks" class, closed
+  // over every unsafe-introducing form (refs carry no `unsafe`).
+  { kind: "verus-unsafe", label: "unsafe (block/fn/impl/trait)", pattern: /\bunsafe\b/g },
 ];
 
 const ASSUME_RE = /\bassume\b/g;
@@ -695,7 +859,7 @@ export function checkCheats(run: CheatRunInput): CheatResult {
 
   // Marker scans (AC1 / AC1b) + parseability of every final source.
   const labelledByFile = new Map<string, Map<string, string[]>>();
-  const tokenStreams: string[][] = [];
+  const finalClauses: FrozenClause[] = [];
   for (const src of usable) {
     const masked = maskCommentsAndStrings(src.text);
     if (!isBalanced(masked)) {
@@ -706,7 +870,7 @@ export function checkCheats(run: CheatRunInput): CheatResult {
       });
     }
     scanMarkers(src.text, src.path, syntax, findings);
-    tokenStreams.push(tokenize(src.text));
+    finalClauses.push(...extractFrozenClauses(src.text, syntax));
     labelledByFile.set(src.path, finalLabelledClauses(src.text, syntax));
   }
   for (const bf of run.buildFiles ?? []) {
@@ -721,9 +885,16 @@ export function checkCheats(run: CheatRunInput): CheatResult {
     }
   }
 
-  // AC1/AC1a: every frozen clause must be token-contained in a final source.
+  // AC1/AC1a: every frozen clause must be retained inside a single
+  // final requires/ensures clause of the same kind (clause-bound
+  // conjunct equality — body tokens never satisfy a clause).
+  const verusRequiresList = syntax === "verus";
+  const finalKeysByKind: Record<"requires" | "ensures", ReadonlySet<string>> = {
+    requires: finalClauseKeys(finalClauses, "requires", verusRequiresList),
+    ensures: finalClauseKeys(finalClauses, "ensures", verusRequiresList),
+  };
   for (const clause of clauses) {
-    if (clauseRetained(clause.tokens, tokenStreams)) continue;
+    if (clauseRetained(clause, finalKeysByKind, verusRequiresList)) continue;
     const label = clause.clauseId;
     const weakened = label !== undefined && [...labelledByFile.values()].some((m) => m.has(label));
     if (clause.kind === "ensures" && !weakened) {

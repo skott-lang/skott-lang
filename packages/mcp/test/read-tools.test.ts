@@ -27,6 +27,7 @@ import {
   extractFunctions,
   lookupContract,
   lookupLemma,
+  maskCommentsAndStrings,
   parseGrammarCoverage,
   pendingProofs,
   readSkottTomlTrusted,
@@ -450,6 +451,17 @@ test("AC4 auditProof: markers inside comments and strings are not reported", () 
   } finally {
     cleanup(root);
   }
+});
+
+test("masker: Rust lifetimes never open literals; char literals still mask (mirror of bench cap HIGH-1)", () => {
+  assert.ok(
+    maskCommentsAndStrings("fn f<'a, 'b>(x: &'a u32) -> &'b u32 { assume(false) }").includes(
+      "assume(false)",
+    ),
+  );
+  assert.ok(!maskCommentsAndStrings("let c = 'x';").includes("'x'"));
+  assert.ok(!maskCommentsAndStrings("let c = '\\'';").includes("\\'"));
+  assert.ok(maskCommentsAndStrings("let c = 'static';").includes("static"));
 });
 
 test("AC5 explainSyntax: generated from the grammar table; unknown topic is an ErrorObject", () => {
