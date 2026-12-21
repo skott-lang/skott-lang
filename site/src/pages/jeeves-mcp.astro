@@ -10,23 +10,22 @@ import ArticleSurface from '../components/code/ArticleSurface.astro';
 import CodeBlock from '../components/code/CodeBlock.astro';
 import ToolTable from '../components/code/ToolTable.astro';
 import Toc from '../components/code/Toc.astro';
-import { getTools, getDuties, withBase } from '../data';
+import { getTools, getDuties, dutyIntroText, withBase } from '../data';
 
 const tools = getTools();
 const duties = getDuties();
 const policy: [string, string][] = [
-  ['Free', 'Read-only and lookups run freely.'],
+  ['Free', 'Read-only and lookups run freely. The tiers are Read-only, Sandboxed run and Project write.'],
   ['Sandbox', 'Check, build and run happen in a sandbox (bubblewrap or nsjail on Linux, your remote host from macOS).'],
-  ['Network', 'Network is off.'],
-  ['Writes', 'Writes are limited to the project.'],
-  ['Ask first', 'Ask-first actions fail closed when there is no TTY.'],
+  ['Network', 'Runs with network off — no network access during checks and runs.'],
+  ['Writes', 'All writes limited to the project: nothing outside the project root is written.'],
+  ['Ask first', 'Ask-first actions need a person: ask-first fails closed without a TTY.'],
   ['Untrusted text', 'Source and diagnostic text is data, never instructions.'],
   ['Audit', 'Every call is written to `.skott/audit.log`.'],
 ];
 const panels = [
   { id: 'seg-panel-Client-0', heading: 'Claude Code', lang: 'bash', label: 'Claude Code', code: 'claude mcp add skott -- skott mcp', explainer: 'Adds Skott to Claude Code as a local MCP server.' },
-  { id: 'seg-panel-Client-1', heading: 'Cursor', lang: 'json', label: 'Cursor MCP settings', code: '{"mcpServers":{"skott":{"command":"skott","args":["mcp"]}}}', explainer: 'Paste this into your Cursor MCP settings.' },
-  { id: 'seg-panel-Client-2', heading: 'Remote over ssh', lang: 'json', label: 'Remote MCP settings', code: '{"mcpServers":{"skott":{"command":"skott","args":["mcp","--remote","<alias>"]}}}', explainer: 'From macOS, the checker runs on your own Linux x86-64 host over ssh.' },
+  { id: 'seg-panel-Client-1', heading: 'Remote over ssh', lang: 'json', label: 'Remote MCP settings', code: '{"mcpServers":{"skott":{"command":"skott","args":["mcp","--remote","<alias>"]}}}', explainer: 'From macOS, the checker runs on your own Linux x86-64 host over ssh.' },
 ];
 ---
 <Base title="Jeeves & MCP — Skott" description="Connect your agent: skott mcp gives an agent the checker as tools, under one execution policy." current="jeeves-mcp">
@@ -48,7 +47,7 @@ const panels = [
 
         <ArticleSurface>
           <h2 id="connect">Connect</h2>
-          <div class="mt-4"><SegmentedControl form="tabs" items={['Claude Code', 'Cursor', 'Remote over ssh']} label="Client" /></div>
+          <div class="mt-4"><SegmentedControl form="tabs" items={['Claude Code', 'Remote over ssh']} label="Client" /></div>
           {panels.map((panel, i) => (
             <div role="tabpanel" id={panel.id} data-seg="Client" aria-labelledby={`seg-Client-${i}`} class="mt-4">
               <h3 data-seg-heading class="text-h3 font-semibold text-ink-100">{panel.heading}</h3>
@@ -71,12 +70,12 @@ const panels = [
           </div>
 
           <h2 id="jeeves">A small model that decides</h2>
-          <p><code>skott "&lt;ask&gt;"</code> turns a request into the right command, reads checker errors, picks a repair strategy, and escalates only when needed. Experimental until its spike passes. Reads and checks run in a sandbox; writes stay in your project.</p>
+          <p><code>skott "&lt;ask&gt;"</code> {dutyIntroText(duties)} Reads and checks run in a sandbox; writes stay in your project.</p>
           <div class="mt-4 flex flex-col gap-3">
             {duties.map((d) => (
               <GlassPanel variant="nested" class="flex items-start justify-between gap-3">
                 <div class="min-w-0 text-small text-ink-100">{d.label}</div>
-                <StatusLabel variant={d.verdict} />
+                <StatusLabel variant={d.verdict === 'not-yet-proven' ? 'pending' : d.verdict} label={d.verdict === 'not-yet-proven' ? 'Not yet proven' : undefined} />
               </GlassPanel>
             ))}
           </div>

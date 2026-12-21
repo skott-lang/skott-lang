@@ -30,7 +30,9 @@ export type {
 } from "./read-tools.ts";
 export {
   McpToolError,
+  TOOL_TIERS,
   createSkottMcpServer,
+  type ShippedToolName,
   mcpToolError,
   redirectConsoleToStderr,
   runSkottMcpStdio,
