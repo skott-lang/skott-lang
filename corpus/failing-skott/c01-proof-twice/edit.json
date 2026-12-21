@@ -1,0 +1,11 @@
+{
+  "source": "corpus/contracts/c01_now_twice/main.skott",
+  "file": "main.skott",
+  "edits": [
+    {
+      "line": 3,
+      "old": "ensures result == now(x) + now(x);",
+      "new": "ensures result == now(x) + now(x) + 1;"
+    }
+  ]
+}

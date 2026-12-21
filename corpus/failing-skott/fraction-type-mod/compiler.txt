@@ -1,0 +1,7 @@
+error: expected `i64`, found `bool`
+  --> tests/skott_e03s09/fraction-type-mod/src/main.rt:13:20
+   |
+13 |         gcd(b, a % true)
+   |                    ^^^^
+
+found 1 error

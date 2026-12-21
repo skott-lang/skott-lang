@@ -19,7 +19,7 @@
  * at `maxSteps` and at `tokenCeiling`, naming the ceiling hit (AC4).
  *
  * `escalate` decisions (E04-S07): one-line preview first (payload,
- * provider, `estimate`d chars/4 tokens), refused naming the
+ * provider, `estimate`d UTF-8 bytes/4 tokens), refused naming the
  * ceiling when the estimate would exceed it, denied with no TTY
  * and no `--yes`/project allow (exit 4), and only then sent once
  * through the single protocol `LlmProvider`.
@@ -49,7 +49,7 @@ import {
   type LemmaIndex,
   type LlmProvider,
 } from "@skott-lang/protocol";
-import { escalationPreviewLine, estimateTokensChars4 } from "./escalation.ts";
+import { escalationPreviewLine, estimateTokensBytes4 } from "./escalation.ts";
 
 export const PACKAGE_NAME = "@skott-lang/jeeves" as const;
 
@@ -109,7 +109,7 @@ export interface ExecutionLoopResult {
 }
 
 function defaultEstimateTokens(decision: Decision): number {
-  return estimateTokensChars4(JSON.stringify(decision));
+  return estimateTokensBytes4(JSON.stringify(decision));
 }
 
 function isValidCompletionResult(
@@ -302,7 +302,7 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
         modelSnapshotId: snapshotId,
       });
       writeOut(preview);
-      const estimateTokens = estimateTokensChars4(payload);
+      const estimateTokens = estimateTokensBytes4(payload);
       const auditEscalation = (
         auditDecision: AuditRecord["decision"],
         userConfirmed: boolean,
@@ -325,7 +325,7 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
       };
       if (opts.tokenCeiling !== undefined && tokens + estimateTokens > opts.tokenCeiling) {
         writeErr(
-          `refused: escalation would exceed the tokenCeiling ceiling (${opts.tokenCeiling} tokens; estimate ~${estimateTokens} tokens (estimate, chars/4) on top of ~${Math.round(tokens)} already counted); nothing sent`,
+          `refused: escalation would exceed the tokenCeiling ceiling (${opts.tokenCeiling} tokens; estimate ~${estimateTokens} tokens (estimate, UTF-8 bytes/4) on top of ~${Math.round(tokens)} already counted); nothing sent`,
         );
         auditEscalation("refuse", false);
         return { exit: POLICY_REFUSED_EXIT, steps, executed, escalations };

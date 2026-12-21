@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/word_frequency.skott",
+  "file": "word_frequency.skott",
+  "edits": [
+    {
+      "line": 34,
+      "old": "fn main() {",
+      "new": "rt { fn broken_s09( ; }\nfn main() {"
+    }
+  ]
+}

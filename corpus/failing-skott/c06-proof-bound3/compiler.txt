@@ -1,0 +1,43 @@
+error: `bound3` has goals that its tactic doesn't prove
+ --> tests/skott_e03s09/c06-proof-bound3/src/main.rt:2:1
+  |
+2 | pub fn bound3(n: u32) -> u32
+  | ^
+      this-call : ThisCall
+      args : { n : ℕ; }
+      requires : ⟦n ≡ 3⟧ where n = args.n
+      ranges : { n : args.n < (2 ^ 32); }
+    goal returns, line 5 : ⟦result ≡ 4⟧ where result = 3
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.c06_proof_bound3.contracts.bound3-ensures-as-written {𝓁} record {} known.this-call known.args.n 3`, at `known.args.n` = `3`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.c06_proof_bound3.crate.needs use bound3-returns-goal
+      pub bound3-returns {𝓁} : bound3-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      bound3-returns known = grind_qf
+
+error: `main` has goals that its tactic doesn't prove
+ --> tests/skott_e03s09/c06-proof-bound3/src/main.rt:8:1
+  |
+8 | fn main() -> u8
+  | ^
+      this-call : ThisCall
+      lock_limit : main-lock_limit ≤ this-call.lock_limit
+      bound3 : { result : ℕ; ensures : { value : ⟦result ≡ 4⟧ where result = bound3.result; }; range : bound3.result < (2 ^ 32); }
+    goal returns, line 10 : ⟦result ≡ 3⟧ where result = bound3.result
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.c06_proof_bound3.contracts.main-ensures-as-written {𝓁} record {} known.this-call known.bound3.result`, at `known.bound3.result`
+      -- = `4`, `known.this-call.lock_limit` = `4294967296`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.c06_proof_bound3.crate.needs use main-returns-goal
+      pub main-returns {𝓁} : main-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      main-returns known = grind_qf
+
+found 2 errors

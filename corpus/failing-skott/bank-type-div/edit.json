@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/bank.skott",
+  "file": "bank.skott",
+  "edits": [
+    {
+      "line": 36,
+      "old": "cents / 100",
+      "new": "cents / true"
+    }
+  ]
+}

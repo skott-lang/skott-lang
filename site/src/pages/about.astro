@@ -6,7 +6,7 @@ import PageHeader from '../components/layout/PageHeader.astro';
 import ArticleSurface from '../components/code/ArticleSurface.astro';
 import CodeBlock from '../components/code/CodeBlock.astro';
 import Toc from '../components/code/Toc.astro';
-import { getCredits } from '../data';
+import { getCredits, withBase } from '../data';
 
 // The single full copy of the BSD-3 text, read from the vendor file (never retyped).
 const bsd3 = readFileSync(join(process.cwd(), 'public/vendor/black_hole_shader/LICENSE'), 'utf8');
@@ -25,10 +25,10 @@ const ext = (href: string) => ({ href, target: '_blank', rel: 'noopener noreferr
           <p>Skott is not affiliated with Anthropic or Rattle's authors.</p>
 
           <h2 id="license">License</h2>
-          <p>Code is Apache-2.0. Docs are CC BY 4.0.</p>
+          <p>Code is Apache-2.0. Docs prose is CC BY 4.0.</p>
           <p>
-            <a {...ext('https://github.com/skott-lang/skott/blob/main/LICENSE')}>LICENSE on GitHub <span class="sr-only">(opens in a new tab)</span></a>{' · '}
-            <a {...ext('https://github.com/skott-lang/skott/blob/main/NOTICE')}>NOTICE on GitHub <span class="sr-only">(opens in a new tab)</span></a>
+            <a {...ext('https://github.com/skott-lang/skott-lang/blob/main/LICENSE')}>LICENSE on GitHub <span class="sr-only">(opens in a new tab)</span></a>{' · '}
+            <a {...ext('https://github.com/skott-lang/skott-lang/blob/main/NOTICE')}>NOTICE on GitHub <span class="sr-only">(opens in a new tab)</span></a>
           </p>
 
           <h2 id="credits">Credits</h2>
@@ -39,16 +39,29 @@ const ext = (href: string) => ({ href, target: '_blank', rel: 'noopener noreferr
               </li>
             ))}
           </ul>
-          <p>This site does not claim endorsement by the shader's author.</p>
+          <p>The star tiles are self-hosted. The fallback stills derived from the Gaia sky map are labelled CC BY-SA 3.0 IGO. The Gaia tiles and the stills are separate works under CC BY-SA 3.0 IGO, not part of the Apache-2.0 code.</p>
+          <p>There is no endorsement by the shader's author.</p>
+          <p>
+            Licence files collected for this site:{' '}
+            <a href={withBase('/licenses/syncopate-LICENSE')}>Syncopate</a>{' · '}
+            <a href={withBase('/licenses/geist-sans-LICENSE')}>Geist Sans</a>{' · '}
+            <a href={withBase('/licenses/geist-mono-LICENSE')}>Geist Mono</a>{' · '}
+            <a href={withBase('/licenses/lucide-LICENSE')}>Lucide</a>{' · '}
+            <a href={withBase('/licenses/pagefind-LICENSE')}>Pagefind</a>{' · '}
+            <a href={withBase('/licenses/pagefind-LICENSE-vscode-ripgrep')}>vscode-ripgrep (via Pagefind)</a>{' · '}
+            <a href={withBase('/licenses/black_hole_shader-LICENSE.txt')}>black_hole_shader</a>{' · '}
+            <a href={withBase('/licenses/gaia_sky_map-LICENSE.md')}>Gaia sky map</a>{' · '}
+            <a href={withBase('/licenses/gaia_stills-LICENSE.md')}>Gaia stills</a>
+          </p>
           <CodeBlock code={bsd3.trim()} lang="plaintext" nested label="black_hole_shader LICENSE (BSD-3-Clause)" class="mt-4" />
 
           <h2 id="privacy">Privacy</h2>
-          <p>No accounts. No cookies. No analytics. No third-party requests. The CLI sends no telemetry. Only a model you configure for escalation, and the compiler download, use the network.</p>
+          <p>No accounts, no cookies, no analytics, no third-party requests, and zero telemetry in the CLI. Only a user-configured escalation and the compiler fetch use the network.</p>
 
           <h2 id="security">Security</h2>
           <p>
-            Report a vulnerability through <a {...ext('https://github.com/skott-lang/skott/security/advisories/new')}>GitHub private vulnerability reporting <span class="sr-only">(opens in a new tab)</span></a>.
-            The maintainers are listed on <a {...ext('https://github.com/skott-lang/skott/graphs/contributors')}>GitHub <span class="sr-only">(opens in a new tab)</span></a>.
+            Report a vulnerability through <a {...ext('https://github.com/skott-lang/skott-lang/security/advisories/new')}>GitHub private vulnerability reporting <span class="sr-only">(opens in a new tab)</span></a>.
+            The maintainers are listed on <a {...ext('https://github.com/skott-lang/skott-lang/graphs/contributors')}>GitHub <span class="sr-only">(opens in a new tab)</span></a>.
           </p>
         </ArticleSurface>
       </div>

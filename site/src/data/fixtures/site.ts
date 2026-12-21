@@ -15,16 +15,16 @@ export const navItems: NavItem[] = [
   { key: 'benchmark', label: 'Benchmark', href: '/benchmark/' },
   { key: 'jeeves-mcp', label: 'Jeeves & MCP', href: '/jeeves-mcp/' },
   { key: 'blog', label: 'Blog', href: '/blog/' },
-  { key: 'github', label: 'GitHub', href: 'https://github.com/skott-lang/skott', external: true },
+  { key: 'github', label: 'GitHub', href: 'https://github.com/skott-lang/skott-lang', external: true },
 ];
 
 export const footerLinks: FooterLink[] = [
   { label: 'About', href: '/about/' },
-  { label: 'License', href: 'https://github.com/skott-lang/skott/blob/main/LICENSE', external: true },
+  { label: 'License', href: 'https://github.com/skott-lang/skott-lang/blob/main/LICENSE', external: true },
   { label: 'Docs', href: '/docs/' },
   { label: 'Benchmark', href: '/benchmark/' },
   { label: 'Blog', href: '/blog/' },
   { label: 'Credits', href: '/about/#credits' },
-  { label: 'GitHub', href: 'https://github.com/skott-lang/skott', external: true },
+  { label: 'GitHub', href: 'https://github.com/skott-lang/skott-lang', external: true },
   { label: 'llms.txt', href: '/llms.txt' },
 ];

@@ -1,0 +1,7 @@
+error: expected a pattern
+  --> tests/skott_e03s09/bank-parse-main/src/main.rt:52:17
+   |
+52 |  fn broken_s09( ; 
+   |                 ^
+
+found 1 error

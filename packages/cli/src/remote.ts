@@ -509,6 +509,7 @@ export function buildInnerRunSpec(jobSpec: JobSpec, sessionDir: string): RunSpec
   const hostRole = jobSpec.command === "run" ? ("run" as const) : undefined;
   return {
     command: jobSpec.command,
+    ...(jobSpec.command === "check" || jobSpec.command === "build" ? { mode: jobSpec.mode } : {}),
     argv,
     projectRoot: sessionDir,
     cwd: sessionDir,

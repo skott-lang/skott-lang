@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/meter_ring_buffer.skott",
+  "file": "meter_ring_buffer.skott",
+  "edits": [
+    {
+      "line": 65,
+      "old": "fn main() {",
+      "new": "rt { fn broken_s09( ; }\nfn main() {"
+    }
+  ]
+}

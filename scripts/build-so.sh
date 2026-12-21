@@ -262,10 +262,20 @@ const joinTarget = process.env.SKOTT_SO_JOIN_TARGET || "probe_shared";
 await rm(join(tree, base), { recursive: true, force: true });
 if (extCoreDir && extExportsDir) {
   // External crates (E07-S02 json): copy the authored core/exports
-  // trees (src/, proofs/, BUILD.bazel) into the compiler tree.
+  // trees (src/, BUILD.bazel) into the compiler tree. proofs/ aux
+  // lives beside the core source (src/proofs/, the layout
+  // `skott check` discovery reads); Bazel reads crate-root
+  // proofs/, so map it there and drop the in-src copy.
   const { cp } = await import("node:fs/promises");
   await cp(extCoreDir, join(tree, `${base}/core`), { recursive: true });
   await cp(extExportsDir, join(tree, `${base}/exports`), { recursive: true });
+  const inSrcProofs = join(tree, `${base}/core/src/proofs`);
+  try {
+    await cp(inSrcProofs, join(tree, `${base}/core/proofs`), { recursive: true });
+    await rm(inSrcProofs, { recursive: true, force: true });
+  } catch (e) {
+    if (e && e.code !== "ENOENT") throw e;
+  }
 } else {
   await put(`${base}/core/src/lib.rt`, CORE_LIB);
   await put(`${base}/core/proofs/Lib.antt`, CORE_PROOF);
@@ -274,12 +284,13 @@ if (extCoreDir && extExportsDir) {
   await put(`${base}/exports/BUILD.bazel`, EXPORTS_BUILD);
 }
 
-// Step 1 (AC4): proved check of core alone. This is the contracts-way
-// proved check (scripts/r38-gate.sh contracts): building the proved
-// rattle_library target with proofs/ aux present in the crate. The
-// user-facing `skott check --mode proved` does not pass proofs/ aux
-// files yet (that is E02-S08), so it is NOT used here; the gate doc
-// says so.
+// Step 1 (AC4): proved check of core alone. For the E07-S02 json
+// crates this is the multi-crate Bazel build (exports imports the
+// core by crate name); the literal single-source proved check is
+// `skott check --mode proved` on core/src/skott_json_core.rt
+// (E02-S08 passes proofs/ aux beside the source). The embedded
+// E07-S01 probe crates below have no repo source files, so their
+// proved check stays this Bazel build.
 await bazelBuild(`//${base}/core:${coreTarget}`);
 // Step 2 (AC1/AC4): join exports (proved=False) into the shared image.
 await bazelBuild(`//${base}/exports:${joinTarget}`);

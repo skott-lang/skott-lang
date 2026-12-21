@@ -69,15 +69,18 @@ Recorded run: `scripts/r38-gate.sh so-build` exit 0 (`GATE PASS`),
 - Proved check of `core` alone: **contracts-way**, i.e. building the
   proved `rattle_library` target with `proofs/` aux present — the
   same way `scripts/r38-gate.sh contracts` proves contract
-  programmes. The user-facing `skott check --mode proved` does not
-  yet pass `proofs/` aux files (that is E02-S08), so it is not used
-  for this gate; this is stated here rather than silently
-  substituted. **Obligation (tracked to E02-S08):** once E02-S08
-  makes user-facing `skott check` pass `proofs/` aux files, AC4's
-  proved check in this recipe switches to literal
-  `skott check --mode proved` on `core` alone; until then the
-  contracts-way proved build above is the disclosed substitute.
-  Exit 0, theorem artifacts for `skott_probe_core` produced.
+  programmes. Exit 0, theorem artifacts for `skott_probe_core`
+  produced. **Obligation discharged (E02-S08 landed, d87058f):**
+  the literal check was run on r38 in E07-S02 round 4 — the probe
+  core extracted from `scripts/build-so.sh`'s embedded strings
+  into a temp project, wrapped in one `rt{}` block with a `main`
+  trailer (a bare library `.rt` fails the CLI's `rattle_binary`
+  verdict for want of `main-claim`), proofs beside the source:
+  `skott check --mode proved src/skott_probe_core.skott` →
+  `proved=ok verdict=accepted`, exit 0. The `.so` recipe itself
+  still builds the proved target via Bazel because the joined
+  image needs the two-crate graph the CLI does not generate; the
+  core-alone proved check is literal-capable and demonstrated.
 - `exports/` is `proved=False`, depends on the proved core crate,
   and is joined into the shared image by `rattle_join`. It links
   and loads (below).

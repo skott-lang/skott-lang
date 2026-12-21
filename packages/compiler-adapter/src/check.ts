@@ -82,6 +82,8 @@ export interface CheckOptions {
   cpuset?: string | null;
   /** Bazelisk home env name forwarded through the env allow-list extension. */
   bazeliskHome?: string;
+  /** Check mode persisted on every RunSpec this check mints (spec.json; read by skott_pending_proofs). */
+  mode?: "both" | "unproved" | "proved";
 }
 
 export function sourceKindOf(path: string): SourceKind {
@@ -191,6 +193,7 @@ function specFor(opts: CheckOptions, target: string): RunSpec {
   if (opts.bazeliskHome !== undefined) env.BAZELISK_HOME = opts.bazeliskHome;
   return {
     command: "check",
+    ...(opts.mode !== undefined ? { mode: opts.mode } : {}),
     argv: [opts.bazelPath, `--output_user_root=${opts.outputUserRoot}`, "build", target],
     cwd: opts.compilerTree,
     projectRoot: opts.projectRoot,
@@ -259,11 +262,9 @@ export async function checkSources(
   opts: CheckOptions & { mode?: "both" | "unproved" | "proved" },
 ): Promise<CheckResult> {
   if (sources.length === 0) throw new TypeError("checkSources: at least one source is required");
-  // MODULE.bazel guard at the adapter chokepoint (E02-S08 backlog (d)):
-  // resolves parent-or-workspace tree shapes and refuses exit 3 before
-  // any crate write or spawn, for CLI and MCP callers alike.
   const eff: CheckOptions & { mode?: "both" | "unproved" | "proved" } = {
     ...opts,
+    mode: opts.mode ?? "both",
     compilerTree: assertCompilerWorkspace(opts.compilerTree),
   };
   const mode = eff.mode ?? "both";
@@ -319,6 +320,7 @@ export async function checkSources(
 export async function buildSource(source: SourceInput, opts: CheckOptions): Promise<BuildResult> {
   const eff: CheckOptions = {
     ...opts,
+    mode: opts.mode ?? "proved",
     compilerTree: assertCompilerWorkspace(opts.compilerTree),
   };
   const kind = sourceKindOf(source.path);

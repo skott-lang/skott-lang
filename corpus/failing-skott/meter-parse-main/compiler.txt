@@ -1,0 +1,7 @@
+error: expected a pattern
+  --> tests/skott_e03s09/meter-parse-main/src/main.rt:50:17
+   |
+50 |  fn broken_s09( ; 
+   |                 ^
+
+found 1 error

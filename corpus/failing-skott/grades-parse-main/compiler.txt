@@ -1,0 +1,7 @@
+error: expected a pattern
+  --> tests/skott_e03s09/grades-parse-main/src/main.rt:41:17
+   |
+41 |  fn broken_s09( ; 
+   |                 ^
+
+found 1 error

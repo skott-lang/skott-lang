@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/fraction_arithmetic.skott",
+  "file": "fraction_arithmetic.skott",
+  "edits": [
+    {
+      "line": 13,
+      "old": "Gcd(b, a % b)",
+      "new": "Gcd(b, a % true)"
+    }
+  ]
+}

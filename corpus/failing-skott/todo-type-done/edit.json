@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/todo.skott",
+  "file": "todo.skott",
+  "edits": [
+    {
+      "line": 52,
+      "old": "?.Done = true;",
+      "new": "?.Done = 1;"
+    }
+  ]
+}

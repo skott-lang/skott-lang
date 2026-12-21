@@ -7,4 +7,4 @@ Credit: "ESA/Gaia/DPAC". Licence: CC BY-SA 3.0 IGO.
 
 These tiles are kept as separate works (mere aggregation) under their own
 licence; they are not part of this repository's Apache-2.0 code. Levels 1-2
-are intentionally not shipped (LOD cap, see feasibility-review L-E06-1).
+are intentionally not shipped (LOD cap).

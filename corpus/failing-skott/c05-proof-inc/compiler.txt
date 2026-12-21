@@ -1,0 +1,44 @@
+error: `inc` has goals that its tactic doesn't prove
+ --> tests/skott_e03s09/c05-proof-inc/src/main.rt:2:1
+  |
+2 | pub fn inc(x: u32) -> u32
+  | ^
+      this-call : ThisCall
+      args : { x : ℕ; }
+      requires : ⟦x < 255⟧ where x = args.x
+      ranges : { x : args.x < (2 ^ 32); }
+    goal returns, line 5 : ⟦result ≡ specs.inc x + 1⟧ where x = args.x, result = args.x + 1
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.c05_proof_inc.contracts.inc-ensures-as-written {𝓁} record {} known.this-call known.args.x (Prim.Native.Nat.◌+◌ known.args.x 1)`
+      -- at `known.args.x` = `0`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.c05_proof_inc.crate.needs use inc-returns-goal
+      pub inc-returns {𝓁} : inc-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      inc-returns known = grind_qf
+
+error: `main` has goals that its tactic doesn't prove
+ --> tests/skott_e03s09/c05-proof-inc/src/main.rt:8:1
+  |
+8 | fn main() -> u8
+  | ^
+      this-call : ThisCall
+      lock_limit : main-lock_limit ≤ this-call.lock_limit
+      inc : { result : ℕ; ensures : { value : ⟦result ≡ specs.inc x + 1⟧ where x = 2, result = inc.result; }; range : inc.result < (2 ^ 32); }
+    goal returns, line 10 : ⟦result ≡ 3⟧ where result = inc.result
+      -- change the statement, or bring in a hypothesis that rules out the values shown — `grind_qf`: the goal does not follow.
+      -- The hypotheses hold, and the goal fails, where it asks for `Rattle.c05_proof_inc.contracts.main-ensures-as-written {𝓁} record {} known.this-call known.inc.result`, at `known.inc.result` = `4`
+      -- `known.this-call.lock_limit` = `4294967296`
+    if a goal is false, fix the code, its contract or an invariant
+    otherwise answer each goal in proofs/, like this:
+      from RattleGenerated.Prelude use ThisTarget
+      mod proofs ⦃this_target : ThisTarget⦄ where
+      from Rattle.c05_proof_inc.crate.needs use main-returns-goal
+      pub main-returns {𝓁} : main-returns-goal {𝓁}
+      -- A tactic sees inside an `unfoldable` spec only with the line `unfolding NAME` here.
+      main-returns known = grind_qf
+
+found 2 errors

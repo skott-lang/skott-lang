@@ -5,6 +5,11 @@
 // damped scroll-following camera, adaptive DPR, halation + fx2d dust/streaks.
 import { model, Bloom, TextureManager, ShaderManager } from './blackhole.js';
 
+// Legal header for the bundled stage chunk (E06-S10 AC5): the minifier strips
+// comments, so the /*! */ notice travels as an exported string and survives
+// into dist/_astro/stage js verbatim.
+export const BLACK_HOLE_SHADER_LEGAL_NOTICE = '/*! black_hole_shader — Copyright (c) 2020 Eric Bruneton. BSD-3-Clause. Full notice: vendor/black_hole_shader/LICENSE.txt */';
+
 function tok(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
 function tokRgb(name) { const h = tok(name); const m = h.match(/^#([0-9a-f]{6})$/i); if (!m) return [255, 233, 210]; const n = parseInt(m[1], 16); return [(n >> 16) & 255, (n >> 8) & 255, n & 255]; }
 const D2R = Math.PI / 180;

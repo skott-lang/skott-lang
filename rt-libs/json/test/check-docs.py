@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """E07-S02 AC6+AC7 static checks:
 - README error-code table == the `pub const NAME: u32 = N;` codes in
-  core/src/lib.rt (extraction diff; names and numbers, in order).
+  core/src/skott_json_core.rt (extraction diff; names and numbers, in order).
 - README/package wording: contains "core proved, boundary tested
   (1M calls, fuzz)", states the joined .so is not covered by a
   theorem, and never says "fully verified".
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-lib = (ROOT / "core" / "src" / "lib.rt").read_text()
+lib = (ROOT / "core" / "src" / "skott_json_core.rt").read_text()
 readme = (ROOT / "README.md").read_text()
 
 src_codes = re.findall(r"pub const ([A-Z_]+): u32 = (\d+);", lib)

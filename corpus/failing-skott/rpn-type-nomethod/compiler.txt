@@ -1,0 +1,7 @@
+error: `Vec<i64, Global>` has no method `push_missing` in scope
+  --> tests/skott_e03s09/rpn-type-nomethod/src/main.rt:23:19
+   |
+23 |             stack.push_missing(n);
+   |                   ^^^^^^^^^^^^
+
+found 1 error

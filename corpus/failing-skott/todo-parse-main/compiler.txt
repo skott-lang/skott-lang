@@ -1,0 +1,7 @@
+error: expected a pattern
+  --> tests/skott_e03s09/todo-parse-main/src/main.rt:71:17
+   |
+71 |  fn broken_s09( ; 
+   |                 ^
+
+found 1 error

@@ -810,7 +810,15 @@ test("AC5 wiring: a CLI check with a pending compiler keeps emitting progress li
     ...c,
   });
   try {
-    for (let i = 0; i < 200 && runnerCalls === 0; i++) await new Promise((r) => setImmediate(r));
+    // Wall-clock bound, not a turn count: under parallel-gate load 200
+    // setImmediate turns elapse before the check path's IO completes,
+    // which read as a flaky "spawn never pending" failure. The
+    // assertion below is unchanged — a spawn that never happens
+    // still fails this test once the deadline passes.
+    const deadline = Date.now() + 10_000;
+    while (runnerCalls === 0 && Date.now() < deadline) {
+      await new Promise((r) => setImmediate(r));
+    }
     assert.equal(runnerCalls, 1, "compiler spawn is pending");
     assert.equal(intervalMs, 30_000);
     assert.ok(tickFn !== null, "CLI wired the progress timer into the pending check");

@@ -1,0 +1,11 @@
+{
+  "source": "corpus/contracts/c06_quantifier/main.skott",
+  "file": "main.skott",
+  "edits": [
+    {
+      "line": 4,
+      "old": "pub total fn Bound3(n: u32): u32\n  requires n == 3;\n  ensures result == 3;",
+      "new": "pub total fn Bound3(n: u32): u32\n  requires n == 3;\n  ensures result == 4;"
+    }
+  ]
+}

@@ -24,8 +24,10 @@ on r141 inside the sandbox. Builds used the `stdnet` block of
 `contracts` mechanics: a default (proved) `rattle_binary` target plus a
 `<name>_unproved` (`proved = False`) twin where applicable, built with
 `nice -n 15 taskset -c 0-23` as `skott`, never root. **Mechanics note (AC1):**
-user-facing `skott check --mode proved` does not yet pass `proofs/` aux
-(E02-S08), so probes 6–7 use those bazel-target mechanics, not `skott check`;
+user-facing `skott check --mode proved` did not yet pass `proofs/` aux
+at the time of this run (E02-S08 has since landed at d87058f; see
+`docs/gates/M5-json-core.md` for the literal-check pattern — re-running
+probes 6–7 through it is E09 work, not done here), so probes 6–7 use those bazel-target mechanics, not `skott check`;
 say which = r38-gate `contracts` mechanics (`scripts/r38-gate.sh`, `contracts`
 set pattern). The proved binaries were copied from `bazel-bin` and run.
 

@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/grades.skott",
+  "file": "grades.skott",
+  "edits": [
+    {
+      "line": 55,
+      "old": "student.Scores.Iter()",
+      "new": "student.Scores.Iter(1)"
+    }
+  ]
+}

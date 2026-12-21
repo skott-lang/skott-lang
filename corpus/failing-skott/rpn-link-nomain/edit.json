@@ -1,0 +1,11 @@
+{
+  "source": "corpus/programs/dev/rpn.skott",
+  "file": "rpn.skott",
+  "edits": [
+    {
+      "line": 55,
+      "old": "fn main() {",
+      "new": "fn not_main() {"
+    }
+  ]
+}

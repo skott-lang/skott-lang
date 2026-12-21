@@ -56,6 +56,26 @@ export {
 } from "./doctor.ts";
 
 export {
+  Bm25Index,
+  NAME_TOKEN_BOOST,
+  MAX_STATEMENT_CHARS,
+  anttIndexCacheDir,
+  anttIndexKey,
+  buildAnttRecords,
+  buildBm25Index,
+  ensureAnttIndex,
+  extractAnttRecords,
+  findAnttFiles,
+  isValidAnttRecords,
+  libraryForPath,
+  stemToken,
+  tokenizeForBm25,
+  type AnttRecord,
+  type AnttSourceFile,
+  type Bm25Hit,
+  type EnsureAnttIndexResult,
+} from "./antt-index.ts";
+export {
   REV_PREFIX,
   COLUMN_UNIT,
   CODE_PARSE,
@@ -63,6 +83,8 @@ export {
   CODE_PROOF_OBLIGATION,
   CODE_BUILD_LINK,
   CODE_UNCLASSIFIED,
+  CLASS_HINTS,
+  hintForCode,
   parseRattle3237c149,
 } from "./parsers/3237c149.ts";
 
