@@ -1,5 +1,11 @@
 // Hand-written recursive-descent / Pratt parser for the Skott spike subset.
-import { findRtBlockClose, lex, LexError, type Token } from "./lexer.ts";
+import {
+  findRtBlockClose,
+  lexWithRtBlocks,
+  LexError,
+  type RtBlockSpan,
+  type Token,
+} from "./lexer.ts";
 import type {
   Contract,
   Expr,
@@ -362,7 +368,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "passthrough",
     syntax: "rt { ... }",
     notes:
-      "Escape hatch (E02-S04 AC2): the lexer masks the body before lexing (brace matching respects strings, char literals and comments), so raw Rattle/AnTT symbols never reach the Skott lexer; body emitted byte-verbatim into .rt, mapped as ONE SourceMapV1 segment; an unterminated block is SKOTT-T002 with span. Valid at item level (top level and inside mod blocks).",
+      "Escape hatch (E02-S04 AC2): the lexer masks the body before lexing (brace matching respects strings, char literals and comments), so raw Rattle/AnTT symbols never reach the Skott lexer; body emitted byte-verbatim into .rt, mapped as ONE SourceMapV1 segment; an unterminated block is SKOTT-T002 with span. Supported at item level (top level, mod/impl/trait bodies), as a statement, and as an expression; in any other position (type, pattern, macro tokens, raw captures) it is SKOTT-T004 — a masked body is never silently dropped (parser guard).",
   },
   {
     name: "parseRtImport",
@@ -397,12 +403,18 @@ export class Parser {
   structLitAllowed = true;
   /** Raw source (for verbatim `rt { ... }` bodies). */
   src: string;
+  /** Every `rt { ... }` body the lexer masked, in source order. */
+  maskedRtBlocks: RtBlockSpan[];
+  /** Body-start offsets actually captured as rt{} by this parse. */
+  capturedRtBlocks = new Set<number>();
   lineStarts: number[];
 
   constructor(src: string) {
     this.src = src;
     try {
-      this.toks = lex(src);
+      const lexed = lexWithRtBlocks(src);
+      this.toks = lexed.toks;
+      this.maskedRtBlocks = lexed.rtBlocks;
     } catch (err) {
       // A coded LexError (unterminated rt{} masking, SKOTT-T002) surfaces
       // as a classified ParseError so transpile() returns a diagnostic.
@@ -494,6 +506,9 @@ export class Parser {
       }
       out.push(t);
     }
+    // Raw captures (attrs, macro arguments, use paths) re-emit tokens, so a
+    // masked rt body inside one would be dropped — reject it coded.
+    this.assertNoRtInTokens(out);
     return out;
   }
 
@@ -502,9 +517,12 @@ export class Parser {
     this.expect("<");
     const parts: string[] = [];
     let depth = 1;
+    let prev: Token | null = null;
     for (;;) {
       const t = this.next();
       if (t.t === "eof") throw new ParseError("unterminated '<'", t.line);
+      if (prev?.t === "id" && prev.v === "rt" && t.v === "{") throw this.rtUnsupported(prev);
+      prev = t;
       if (t.v === "<") depth++;
       else if (t.v === ">") {
         depth--;
@@ -525,6 +543,47 @@ export class Parser {
     return parts.join(" ").trim();
   }
 
+  /** True when the cursor sits on `rt` immediately followed by `{`. */
+  isRtAhead(): boolean {
+    return this.isKw("rt") && this.peek(1).v === "{";
+  }
+
+  /** SKOTT-T004: an rt{} body in a position that cannot carry it verbatim. */
+  rtUnsupported(tok: Token): ParseError {
+    return new ParseError(
+      "`rt { ... }` escape block is only supported at item, statement or expression level; it cannot appear here — move it to statement/item position",
+      tok.line,
+      { code: "SKOTT-T004", col: tok.col, endCol: tok.col + Math.max(1, tok.v.length) },
+    );
+  }
+
+  /** Reject an `rt {` token pair inside a raw-captured token run (macro/attr/generics/where). */
+  assertNoRtInTokens(toks: readonly Token[]): void {
+    for (let i = 0; i + 1 < toks.length; i++) {
+      if (toks[i]!.t === "id" && toks[i]!.v === "rt" && toks[i + 1]!.v === "{") {
+        throw this.rtUnsupported(toks[i]!);
+      }
+    }
+  }
+
+  /**
+   * End-of-parse guard: every body the lexer masked must have been captured
+   * as a verbatim rt{} (item, statement or expression). A masked body that
+   * survived parsing uncaptured was silently dropped — reject it coded
+   * (SKOTT-T004) instead of ever emitting output without it.
+   */
+  assertAllRtBlocksCaptured(): void {
+    for (const span of this.maskedRtBlocks) {
+      if (!this.capturedRtBlocks.has(span.bodyStart)) {
+        throw new ParseError(
+          "`rt { ... }` escape block is only supported at item, statement or expression level; it cannot appear here — move it to statement/item position",
+          span.line,
+          { code: "SKOTT-T004", col: span.col, endCol: span.col + 1 },
+        );
+      }
+    }
+  }
+
   parseFile(): FileAst {
     const items: Item[] = [];
     let first = true;
@@ -543,11 +602,25 @@ export class Parser {
         break;
       }
     }
+    this.assertAllRtBlocksCaptured();
     return { items };
   }
 
-  /** `rt { ... }` escape hatch: body captured verbatim from raw source. */
+  /** `rt { ... }` escape hatch at item level: body captured verbatim. */
   parseRtBlock(line: number): Item {
+    const { body, srcSpan } = this.captureRtBody();
+    return { k: "rtBlock", body, line, srcSpan };
+  }
+
+  /**
+   * Consume `rt { ... }` at the cursor and return the verbatim body plus
+   * its source span, recording the capture for the end-of-parse guard.
+   * Shared by item, statement and expression positions.
+   */
+  captureRtBody(): {
+    body: string;
+    srcSpan: { startLine: number; startCol: number; endLine: number; endCol: number };
+  } {
     this.next(); // 'rt'
     const open = this.expect("{");
     const bodyStart = this.offsetOf(open.line, open.col) + 1;
@@ -562,6 +635,7 @@ export class Parser {
       });
     }
     const body = this.src.slice(bodyStart, closeIdx);
+    this.capturedRtBlocks.add(bodyStart);
     // Advance the token cursor past the matching '}' token.
     while (!this.atEof() && this.offsetOf(this.peek().line, this.peek().col) <= closeIdx) {
       this.next();
@@ -569,9 +643,7 @@ export class Parser {
     const s = this.posOf(bodyStart);
     const e = this.posOf(closeIdx);
     return {
-      k: "rtBlock",
       body,
-      line,
       srcSpan: { startLine: s.line, startCol: s.col, endLine: e.line, endCol: e.col },
     };
   }
@@ -915,12 +987,17 @@ export class Parser {
     for (;;) {
       const t = this.peek();
       if (t.t === "eof") throw new ParseError("unterminated 'where' clause", t.line);
-      if (depth === 0 && t.v === "{") break;
+      if (depth === 0 && t.v === "{") {
+        const prev = toks[toks.length - 1];
+        if (prev?.t === "id" && prev.v === "rt") throw this.rtUnsupported(prev);
+        break;
+      }
       if (t.v === "<" || t.v === "(" || t.v === "[") depth++;
       else if (t.v === ">" || t.v === ")" || t.v === "]" || t.v === ">>")
         depth -= t.v === ">>" ? 2 : 1;
       toks.push(this.next());
     }
+    this.assertNoRtInTokens(toks);
     return joinRaw(toks);
   }
 
@@ -1247,6 +1324,7 @@ export class Parser {
 
   parseType(): TypeNode {
     const start = this.peek();
+    if (this.isRtAhead()) throw this.rtUnsupported(start);
     // Borrow prefixes, possibly stacked (e.g. in 'a T, ref Vec<in T> handled at inner level).
     let borrow: { mut: boolean; lifetime: string | null } | null = null;
     if (this.isKw("in")) {
@@ -1350,6 +1428,12 @@ export class Parser {
 
   parseStmt(): Stmt {
     const start = this.peek();
+    // `rt { ... }` in statement position: verbatim block-level escape.
+    if (this.isRtAhead()) {
+      const { body, srcSpan } = this.captureRtBody();
+      this.eat(";");
+      return { k: "rtBlock", body, line: start.line, srcSpan };
+    }
     if (this.is(";")) {
       this.next();
       return { k: "empty", line: start.line };
@@ -1648,6 +1732,12 @@ export class Parser {
 
   parsePrimary(): Expr {
     const t = this.peek();
+    // `rt { ... }` in expression position (let/return/call-arg/operand/
+    // last-expression-of-block routes all reach here via parseExpr).
+    if (this.isRtAhead()) {
+      const { body, srcSpan } = this.captureRtBody();
+      return { k: "rtBlock", body, line: t.line, srcSpan };
+    }
     // return / break / continue as expressions (match arms etc.)
     if (this.isKw("return")) {
       this.next();
@@ -1873,6 +1963,7 @@ export class Parser {
 
   parsePattern(): Pattern {
     const t = this.peek();
+    if (this.isRtAhead()) throw this.rtUnsupported(t);
     if (this.is("&")) {
       this.next();
       const mut = this.eatKw("mut") !== null;

@@ -240,6 +240,75 @@ test("AC3: file-scoped namespace wraps the rest of the file in `mod x { ... }`",
   );
 });
 
+test("AC2 regression: statement-position rt{} is emitted byte-verbatim as ONE segment, never dropped", () => {
+  // The MAIN repro: rt as a statement inside a fn body (lexer masks it,
+  // parser used to read ident + empty block and drop the body).
+  const body = ' let x: u32 = 1; /* a ≡ b ∧ c → d */ let s = "}"; ';
+  const out = run(`fn main() {\n  rt {${body}}\n}\n`);
+  assert.deepEqual(out.diagnostics, []);
+  assert.ok(out.rt.includes(body), `statement rt body verbatim:\n${out.rt}`);
+  const segs = out.map.segments.filter((s) => s.srcLine === 2 && s.srcCol === 7);
+  assert.equal(segs.length, 1, "statement rt body mapped as exactly ONE segment");
+  assert.equal(
+    spanText(out.rt, {
+      startLine: segs[0]!.genLine,
+      startCol: segs[0]!.genCol,
+      endLine: segs[0]!.genEndLine,
+      endCol: segs[0]!.genEndCol,
+    }),
+    body,
+  );
+});
+
+test("AC2 regression: rt{} as the last expression of a block is emitted verbatim", () => {
+  const body = " let y ≡ 1; /* → */ ";
+  const out = run(`fn main(): i64 { rt {${body}42} }`);
+  assert.deepEqual(out.diagnostics, []);
+  assert.ok(out.rt.includes(`${body}42`), `last-expression rt body verbatim:\n${out.rt}`);
+});
+
+test("AC2 guard: no masked rt{} body is ever missing from the output at a supported position", () => {
+  const marker = " let guardMarker ≡ 99 ∧ x → y; ";
+  const cases: [string, string][] = [
+    ["item", `rt {${marker}}\nfn main(): i64 { 42 }`],
+    ["statement", `fn main() { rt {${marker}} }`],
+    ["last-expression", `fn main(): i64 { rt {${marker}42} }`],
+    ["let-init", `fn main(): i64 { let x = rt {${marker}42}; x }`],
+    ["return", `fn main(): i64 { return rt {${marker}6}; }`],
+    ["call-arg", `fn g(x: i64): i64 { x }\nfn main(): i64 { g(rt {${marker}5}) }`],
+    ["binary-operand", `fn main(): i64 { 1 + rt {${marker}7} }`],
+    ["const-value", `const C: i64 = rt {${marker}4};\nfn main(): i64 { C }`],
+    ["impl-item", `record R { F: i64 }\nimpl R { rt {${marker}} }`],
+  ];
+  for (const [name, src] of cases) {
+    const out = run(src);
+    assert.deepEqual(out.diagnostics, [], `${name}: no diagnostics`);
+    assert.ok(out.rt.includes(marker), `${name}: masked body must appear verbatim:\n${out.rt}`);
+  }
+});
+
+test("AC2 guard: rt{} in unsupported positions is SKOTT-T004 (coded, span, no throw, no output)", () => {
+  const marker = " let guardMarker ≡ 99; ";
+  const cases: [string, string][] = [
+    ["type", `fn main(x: rt {${marker}}): i64 { 42 }`],
+    ["pattern", `fn main() { let rt {${marker}} = 1; }`],
+    ["macro-tokens", `fn main() { foo!{ rt {${marker}} } }`],
+    ["macro-arg", `fn main() { println!("{}", rt {${marker}1}); }`],
+    ["attr", `#[foo(rt {${marker}})]\nfn main() {}`],
+    ["generic-arg", `fn main() { let x: Vec<rt {${marker}}> = y; }`],
+    ["where-clause", `fn main() where rt {${marker}} { }`],
+  ];
+  for (const [name, src] of cases) {
+    const out = run(src);
+    assert.equal(out.rt, "", `${name}: no output`);
+    assert.equal(out.diagnostics[0]?.code, "SKOTT-T004", `${name}: SKOTT-T004`);
+    assert.ok(
+      (out.diagnostics[0]?.span.endCol ?? 0) > (out.diagnostics[0]?.span.startCol ?? 0),
+      `${name}: diagnostic carries a span`,
+    );
+  }
+});
+
 test("AC3: a second file-scoped namespace is SKOTT-T003 with span (never an empty wrapper)", () => {
   const out = run("namespace A;\nnamespace B;\nfn main(): i64 { 42 }");
   assert.equal(out.rt, "");

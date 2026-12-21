@@ -947,6 +947,10 @@ class Emitter {
   stmt(s: Stmt, ind: number): Chunk[] {
     const pad = this.ind(ind);
     switch (s.k) {
+      case "rtBlock":
+        // Statement-level escape hatch: chunk text is exactly the verbatim
+        // body, so the rtSpan branch maps it as ONE segment (like items).
+        return [{ text: s.body, src: s.line, rtSpan: s.srcSpan }];
       case "empty":
         return [{ text: pad + ";", src: s.line }];
       case "let": {
@@ -1179,6 +1183,9 @@ class Emitter {
   exprStr(e: Expr, ind: number, spec = false): string {
     const pad = this.ind(ind);
     switch (e.k) {
+      case "rtBlock":
+        // Expression-level escape hatch: body verbatim inline.
+        return e.body;
       case "lit":
         return e.v;
       case "ident": {

@@ -132,7 +132,17 @@ export function findRtBlockClose(src: string, bodyStart: number): number {
  * body from the original source. An unterminated block is a coded
  * SKOTT-T002 LexError anchored at the opening brace.
  */
-function maskRtEscapeBlocks(src: string): string {
+/** One masked `rt { ... }` body: offsets into the source plus the `{` span. */
+export interface RtBlockSpan {
+  bodyStart: number;
+  close: number;
+  /** 1-based line of the opening `{`. */
+  line: number;
+  /** 1-based UTF-16 column of the opening `{`. */
+  col: number;
+}
+
+function maskRtEscapeBlocks(src: string, spans?: RtBlockSpan[]): string {
   const lineStarts: number[] = [0];
   for (let k = 0; k < src.length; k++) if (src[k] === "\n") lineStarts.push(k + 1);
   const posOf = (offset: number): { line: number; col: number } => {
@@ -176,6 +186,8 @@ function maskRtEscapeBlocks(src: string): string {
               endCol: p.col + 1,
             });
           }
+          const p = posOf(k);
+          spans?.push({ bodyStart: k + 1, close, line: p.line, col: p.col });
           chars ??= src.split("");
           for (let m = k + 1; m < close; m++) {
             if (chars[m] !== "\n" && chars[m] !== "\r") chars[m] = " ";
@@ -191,7 +203,18 @@ function maskRtEscapeBlocks(src: string): string {
 }
 
 export function lex(input: string): Token[] {
-  const src = maskRtEscapeBlocks(input);
+  return lexWithRtBlocks(input).toks;
+}
+
+/**
+ * Lex `input` after masking every `rt { ... }` body, and report the masked
+ * spans. The parser MUST capture each reported body as a verbatim rt{} (or
+ * reject it coded) — a masked body that no parse consumes would otherwise
+ * be silently dropped from the output (E02-S04 follow-up).
+ */
+export function lexWithRtBlocks(input: string): { toks: Token[]; rtBlocks: RtBlockSpan[] } {
+  const rtBlocks: RtBlockSpan[] = [];
+  const src = maskRtEscapeBlocks(input, rtBlocks);
   const toks: Token[] = [];
   let i = 0;
   let line = 1;
@@ -354,7 +377,7 @@ export function lex(input: string): Token[] {
     throw new LexError(`unexpected character ${JSON.stringify(c)}`, startLine);
   }
   toks.push({ t: "eof", v: "", line, col: colOf(src.length, line) });
-  return toks;
+  return { toks, rtBlocks };
 }
 
 /** Compare two sources token-for-token (whitespace/comments ignored).

@@ -156,6 +156,12 @@ export type Stmt =
       elseBody: Stmt[] | null;
       line: number;
     }
+  | {
+      k: "rtBlock";
+      body: string;
+      line: number;
+      srcSpan: { startLine: number; startCol: number; endLine: number; endCol: number };
+    }
   | { k: "expr"; expr: Expr; semi: boolean; line: number }
   | { k: "return"; value: Expr | null; line: number }
   | { k: "break"; label: string | null; line: number }
@@ -212,6 +218,12 @@ export type Expr =
       delims: [string, string];
       tokens: { t: string; v: string; line: number; col: number }[];
       line: number;
+    }
+  | {
+      k: "rtBlock";
+      body: string;
+      line: number;
+      srcSpan: { startLine: number; startCol: number; endLine: number; endCol: number };
     }
   | { k: "block"; stmts: Stmt[]; line: number }
   | { k: "if"; cond: Expr; thenBody: Stmt[]; elseBody: Stmt[] | Expr | null; line: number }
