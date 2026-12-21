@@ -132,6 +132,68 @@ build-package: NUPKG_VERIFIED
 README greps pass for `linux-x64 (glibc) only`, `2.35`,
 `x86-64-v3`, `kernel >= 6.18`.
 
+## Follow-up round 2 (cap findings, r141 `~/e07s03-run2`)
+
+Cap APPROVED with fail-open findings; fixed before merge. All
+runs below on r141 (SDK 10.0.300, gcc 13.3.0), fresh directory
+`~/e07s03-run2` (real `.so` copied out of `~/e07s03-run`, which
+was not touched).
+
+(1) Load-level ABI mismatch: `rt-libs/nuget/test/load-level.test.sh`
++ `stub_abi999.c` (exports `skott_json_abi_version()==999`) drive
+the harness `--load-only` in a subprocess via `SKOTT_JSON_SO`:
+
+```
+LOAD_LEVEL_TEST_OK
+```
+
+Mutation proof: deleting `CheckAbiVersion(AbiVersion())` from
+the static ctor in the r141 copy makes case 1 print
+`LOAD_OK abi=999` and the test fail (`LOAD_LEVEL_TEST_FAIL`).
+
+(2) `SKOTT_JSON_SO` set-but-missing now fails closed in
+`Native.cs` (`FileNotFoundException` naming the path, no
+fallthrough); load-level case 2 covers it. Mutation proof:
+restoring the old `File.Exists` fallthrough makes case 2 fail
+(the bare-soname `DllNotFoundException` names neither
+`SKOTT_JSON_SO` nor the missing path).
+
+(3) `build-package.sh` deletes `*.nupkg` before pack and
+requires exactly one `.nupkg` afterwards; stale-artifact case
+added to `test/build-package.test.sh` (`BP_TEST_SO`):
+
+```
+BUILD_PACKAGE_TEST_OK
+```
+
+(4) Header comment now cites `test/check-docs.py` (was the
+nonexistent `test/check-cabi.py`); `check-docs.py` re-run:
+`DOCS PASS`.
+
+(5) `fuzz_seed_driver.c` rewritten: fork-supervised worker,
+shared-memory counters, BOTH validate and parse timed (>1 s
+counted), parent hang watchdog kills a >1 s call, `crashes`
+derived from `waitpid` status. Recorded run (same seed, counts
+match round 1):
+
+```
+FUZZ_SEED abi_version=1 seed=20261221 inputs=100000
+FUZZ_SEED_RESULT seed=20261221 inputs=100000 ok=5697 err=94303 crashes=0 timeouts=0 oob=0 disagreements=0 completed=100000 crashed_iter=-1 crash_signal=0 hang_iter=-1
+FUZZ_SEED_OK
+```
+
+Negative proof: against a stub `.so` whose validate segfaults,
+the supervisor reports `crashes=1 crashed_iter=0 crash_signal=11`
++ `FUZZ_SEED_FAIL` (exit 4) + `completed=0`.
+Sibling `boundary_driver.c` (same literal pattern) gained a
+fatal-signal handler printing `crashes=1` + exit 70; 10,000-call
+run: `BOUNDARY_OK`, `failures=0`; against the segfaulting stub
+it prints `crashes=1 ... signal=11` and exits 70.
+
+Regression at round-1 counts: xUnit `Passed: 4, Failed: 0`;
+console `DOTNET_TESTS_OK`; probe `PROBE_OK apply=57`;
+stress `growth_pct=3.37 live_handles=0 STRESS_OK`.
+
 ## Notes
 
 - The shipped API takes no callback; the callback case exists only

@@ -94,9 +94,18 @@ public static class SkottJsonNative
         }
 
         // Explicit override first (tests point this at the built .so).
+        // Fail closed when it is set: load exactly that path or
+        // throw -- never silently fall through to another copy.
         string? overridePath = Environment.GetEnvironmentVariable("SKOTT_JSON_SO");
-        if (!string.IsNullOrEmpty(overridePath) && File.Exists(overridePath))
+        if (!string.IsNullOrEmpty(overridePath))
         {
+            if (!File.Exists(overridePath))
+            {
+                throw new FileNotFoundException(
+                    $"SKOTT_JSON_SO is set to '{overridePath}' but no such file exists; " +
+                    "refusing to fall back to another libskott_json.so.",
+                    overridePath);
+            }
             return NativeLibrary.Load(overridePath);
         }
 

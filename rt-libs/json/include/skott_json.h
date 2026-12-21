@@ -8,7 +8,7 @@
  * Layout is stable for ABI version 1 (see skott_json_abi_version).
  * Error codes are the stable numbers from the JSON core
  * (rt-libs/json/README.md, "Error codes"): the header diff against
- * that table is empty and is checked by test/check-cabi.py.
+ * that table is empty and is checked by test/check-docs.py.
  */
 #ifndef SKOTT_JSON_H
 #define SKOTT_JSON_H

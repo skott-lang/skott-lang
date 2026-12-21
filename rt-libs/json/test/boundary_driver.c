@@ -6,7 +6,8 @@
  * copies and fresh random buffers (random lengths incl. 0 and NULL/len
  * edge cases). Asserts validate/parse agreement and error-record bounds
  * (code 1..8, offset <= len) on every call. Prints one BOUNDARY line:
- *   BOUNDARY calls=N validate=N parse=N accessors=N free=N crashes=0
+ *   BOUNDARY calls=N validate=N parse=N accessors=N free=N crashes=N
+ * (crashes=1 + exit 70 via the fatal-signal handler if a call dies)
  *            live_handles=0 rss_start_kb=N rss_end_kb=N
  * Exit 0 iff calls >= target and every assertion held. */
 #include <dlfcn.h>
@@ -17,6 +18,8 @@
 #include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
+#include <signal.h>
+#include <unistd.h>
 
 struct skott_json_error { uint32_t code; uint64_t offset; };
 typedef uint32_t (*validate_fn)(const uint8_t *, uint64_t, struct skott_json_error *);
@@ -35,6 +38,22 @@ static f64_fn p_f64;
 
 static uint64_t n_calls, n_validate, n_parse, n_accessors, n_free, n_live;
 static uint64_t failures;
+
+/* Real crash detection (not a literal crashes=0): a fatal signal
+ * prints the BOUNDARY line with crashes=1 and exits 70, so the
+ * gate consumer (rc==0 + BOUNDARY_OK) can never pass a crashed
+ * run. Reaching the normal print means every call returned. */
+static void on_fatal_signal(int sig) {
+    char buf[512];
+    int n = snprintf(buf, sizeof buf,
+        "BOUNDARY calls=%llu validate=%llu parse=%llu accessors=%llu free=%llu crashes=1 failures=%llu live_handles=%llu rss_start_kb=%ld rss_end_kb=%ld signal=%d\n",
+        (unsigned long long)n_calls, (unsigned long long)n_validate,
+        (unsigned long long)n_parse, (unsigned long long)n_accessors,
+        (unsigned long long)n_free, (unsigned long long)failures,
+        (unsigned long long)n_live, -1L, -1L, sig);
+    if (n > 0) { ssize_t w = write(STDOUT_FILENO, buf, (size_t)n); (void)w; }
+    _exit(70);
+}
 
 static uint64_t rng_state = 0x9E3779B97F4A7C15ULL;
 static uint64_t rng_next(void) { /* xorshift64*, deterministic */
@@ -119,6 +138,11 @@ static void load_dir(const char *dir) {
 }
 
 int main(int argc, char **argv) {
+    signal(SIGSEGV, on_fatal_signal);
+    signal(SIGABRT, on_fatal_signal);
+    signal(SIGBUS, on_fatal_signal);
+    signal(SIGILL, on_fatal_signal);
+    signal(SIGFPE, on_fatal_signal);
     if (argc < 4) {
         fprintf(stderr, "usage: boundary_driver <lib.so> <target_calls> <corpus_dir>...\n");
         return 64;
@@ -196,9 +220,10 @@ int main(int argc, char **argv) {
     }
     long rss1 = rss_kb();
     if (n_live != 0) fail("live handles at end", n_live, 0);
-    printf("BOUNDARY calls=%llu validate=%llu parse=%llu accessors=%llu free=%llu crashes=0 failures=%llu live_handles=%llu rss_start_kb=%ld rss_end_kb=%ld\n",
+    printf("BOUNDARY calls=%llu validate=%llu parse=%llu accessors=%llu free=%llu crashes=%llu failures=%llu live_handles=%llu rss_start_kb=%ld rss_end_kb=%ld\n",
            (unsigned long long)n_calls, (unsigned long long)n_validate, (unsigned long long)n_parse,
            (unsigned long long)n_accessors, (unsigned long long)n_free,
+           (unsigned long long)0 /* crashes: fatal-signal handler reports 1 */,
            (unsigned long long)failures, (unsigned long long)n_live, rss0, rss1);
     if (failures || n_calls < target) return 6;
     printf("BOUNDARY_OK\n");

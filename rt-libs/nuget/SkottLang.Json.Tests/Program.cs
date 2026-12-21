@@ -9,6 +9,13 @@
 //   --stress    AC4: 1,000,000 calls from >= 4 threads; prints RSS
 //               at call 100,000 and at call 1,000,000, thread count
 //               and live-handle count. Ends STRESS_OK.
+//   --load-only     Load-level ABI assertion only: touch the
+//               native library (static ctor checks the ABI
+//               version) and print LOAD_OK. Used by
+//               test/load-level.test.sh with a stub .so whose
+//               skott_json_abi_version() returns 999: the process
+//               must fail at load, before any parse. Removing the
+//               static-ctor check turns that test red.
 //   --probe <libskott_probe.so>
 //               AC3: callback marshalling against the E07-S01 probe
 //               .so (never the shipped library, whose API has no
@@ -45,6 +52,16 @@ internal static class Program
             if (args.Length >= 2 && args[0] == "--probe")
             {
                 return Probe.Run(args[1]);
+            }
+            if (args.Length >= 1 && args[0] == "--load-only")
+            {
+                // First touch of SkottJsonNative runs its static
+                // ctor: resolve SKOTT_JSON_SO (fail-closed) and
+                // assert the ABI version. A mismatch or a missing
+                // override file throws here, at load.
+                uint abi = SkottJsonNative.AbiVersion();
+                Console.WriteLine($"LOAD_OK abi={abi}");
+                return abi == SkottJsonNative.SupportedAbiVersion ? 0 : 6;
             }
             return Cases.Run();
         }

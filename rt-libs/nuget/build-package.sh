@@ -24,10 +24,19 @@ command -v unzip >/dev/null || { echo "build-package: unzip not on PATH" >&2; ex
 mkdir -p "$DEST_DIR" "$OUT_DIR"
 cp "$SO" "$DEST_DIR/libskott_json.so"
 
+# Delete any stale package first: verification below must inspect
+# the artifact this run packed, never an older glob match.
+rm -f "$OUT_DIR"/*.nupkg
+
 echo "build-package: dotnet --version: $(dotnet --version)"
 dotnet pack "$PROJ" -c Release -o "$OUT_DIR"
 
-NUPKG="$(ls "$OUT_DIR"/*.nupkg | head -1)"
+set -- "$OUT_DIR"/*.nupkg
+if [ $# -ne 1 ] || [ ! -f "$1" ]; then
+  echo "build-package: FAIL expected exactly one .nupkg in $OUT_DIR after pack, found $#" >&2
+  exit 1
+fi
+NUPKG="$1"
 echo "build-package: listing $NUPKG"
 unzip -l "$NUPKG" | tee "$OUT_DIR/nupkg-listing.txt"
 unzip -l "$NUPKG" | grep -q "runtimes/linux-x64/native/libskott_json.so" \
