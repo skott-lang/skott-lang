@@ -54,8 +54,10 @@ export type ConfigKey = (typeof CONFIG_KEYS)[number];
 // mixed-case random token also matches a loose env-name regex, so
 // the reference keys deliberately accept only uppercase names.
 const ENV_NAME_RE = /^[A-Z_][A-Z0-9_]*$/;
-const SECRET_KEY_RE = /(api[-_]?key|secret|token|password|passwd|credential|access[-_]?key|private[-_]?key|auth[-_]?key)/i;
-const KNOWN_SECRET_PREFIX_RE = /^(sk-|sk-proj-|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|AKIA[0-9A-Z]{16}|xox[bpas]-)/;
+const SECRET_KEY_RE =
+  /(api[-_]?key|secret|token|password|passwd|credential|access[-_]?key|private[-_]?key|auth[-_]?key)/i;
+const KNOWN_SECRET_PREFIX_RE =
+  /^(sk-|sk-proj-|ghp_|gho_|ghu_|ghs_|ghr_|github_pat_|AKIA[0-9A-Z]{16}|xox[bpas]-)/;
 
 /** Shannon entropy (bits/char) of a string; 0 for empty. Exported for tests. */
 export function shannonEntropy(value: string): number {
@@ -72,7 +74,14 @@ export function shannonEntropy(value: string): number {
 
 /** Path-shaped: absolute/relative/drive/UNC path PREFIX, not a `/` anywhere. */
 function isPathShaped(value: string): boolean {
-  return value.startsWith("/") || value.startsWith("./") || value.startsWith("../") || value.startsWith("~/") || value.startsWith("\\\\") || /^[A-Za-z]:[\\/]/.test(value);
+  return (
+    value.startsWith("/") ||
+    value.startsWith("./") ||
+    value.startsWith("../") ||
+    value.startsWith("~/") ||
+    value.startsWith("\\\\") ||
+    /^[A-Za-z]:[\\/]/.test(value)
+  );
 }
 
 /** URL-shaped: a scheme at the very start, not `://` anywhere. */
@@ -155,9 +164,7 @@ function renderConfig(values: Map<string, string>): string {
 }
 
 export type UserConfigRead =
-  | { status: "ok"; values: Map<string, string> }
-  | { status: "missing" }
-  | { status: "unreadable" };
+  { status: "ok"; values: Map<string, string> } | { status: "missing" } | { status: "unreadable" };
 
 /**
  * Read with the missing-vs-unreadable distinction the set path needs
@@ -195,7 +202,10 @@ export function readHostRole(homeDir: string): HostRole {
   if (read.status !== "ok") return "build";
   const role = read.values.get("host.role");
   if (role === "run" || role === "build") return role;
-  if (role !== undefined) console.error("[cli.config] host.role in config is not build|run; doctor defaults to build role");
+  if (role !== undefined)
+    console.error(
+      "[cli.config] host.role in config is not build|run; doctor defaults to build role",
+    );
   return "build";
 }
 
@@ -270,7 +280,10 @@ export function validateConfigSet(key: string, value: string): string | null {
       return `config set refused: ${key} must be a positive integer, got ${JSON.stringify(value)}`;
     }
   }
-  if ((key === "jeeves.model" || key === "escalation.provider" || key === "escalation.model") && /\s/.test(value)) {
+  if (
+    (key === "jeeves.model" || key === "escalation.provider" || key === "escalation.model") &&
+    /\s/.test(value)
+  ) {
     return `config set refused: ${key} must be a single token without whitespace`;
   }
   return null;
@@ -289,16 +302,32 @@ export function runConfigCommand(args: {
     }
     const read = readUserConfigDetailed(args.homeDir);
     if (read.status === "unreadable") {
-      return { exit: EXIT_CODES.envMissing, lines: [`cannot read config file at ${configPath(args.homeDir)} (unreadable); fix its permissions or remove it`], data: null };
+      return {
+        exit: EXIT_CODES.envMissing,
+        lines: [
+          `cannot read config file at ${configPath(args.homeDir)} (unreadable); fix its permissions or remove it`,
+        ],
+        data: null,
+      };
     }
     if (read.status === "missing") {
-      return { exit: EXIT_CODES.envMissing, lines: [`no config file at ${configPath(args.homeDir)} — set a value first (config set <key> <value>)`], data: null };
+      return {
+        exit: EXIT_CODES.envMissing,
+        lines: [
+          `no config file at ${configPath(args.homeDir)} — set a value first (config set <key> <value>)`,
+        ],
+        data: null,
+      };
     }
     const values = read.values;
     if (key !== undefined) {
       const v = values.get(key);
       if (v === undefined) {
-        return { exit: EXIT_CODES.envMissing, lines: [`${key} is not set in ${configPath(args.homeDir)}`], data: null };
+        return {
+          exit: EXIT_CODES.envMissing,
+          lines: [`${key} is not set in ${configPath(args.homeDir)}`],
+          data: null,
+        };
       }
       return { exit: EXIT_CODES.ok, lines: [`${key} = ${v}`], data: { key, value: v } };
     }
@@ -319,7 +348,13 @@ export function runConfigCommand(args: {
     if (read.status === "unreadable") {
       // Never overwrite a config we could not read: the fresh-map
       // fallback would silently drop every existing key (cap LOW).
-      return { exit: EXIT_CODES.envMissing, lines: [`config set refused: cannot read existing config file at ${configPath(args.homeDir)} (unreadable); nothing written — fix its permissions or remove it first`], data: null };
+      return {
+        exit: EXIT_CODES.envMissing,
+        lines: [
+          `config set refused: cannot read existing config file at ${configPath(args.homeDir)} (unreadable); nothing written — fix its permissions or remove it first`,
+        ],
+        data: null,
+      };
     }
     const existing = read.status === "ok" ? read.values : new Map<string, string>();
     existing.set(key, value);
@@ -327,9 +362,17 @@ export function runConfigCommand(args: {
       writeUserConfig(args.homeDir, existing);
     } catch (err) {
       console.error("[cli.config set] write failed", err);
-      return { exit: EXIT_CODES.envMissing, lines: ["config set failed: cannot write config file; see stderr log"], data: null };
+      return {
+        exit: EXIT_CODES.envMissing,
+        lines: ["config set failed: cannot write config file; see stderr log"],
+        data: null,
+      };
     }
     return { exit: EXIT_CODES.ok, lines: [`${key} = ${value}`], data: { key, value } };
   }
-  return fail("usage: skott config get [key] | skott config set <key> <value>  (keys: " + CONFIG_KEYS.join(", ") + ")");
+  return fail(
+    "usage: skott config get [key] | skott config set <key> <value>  (keys: " +
+      CONFIG_KEYS.join(", ") +
+      ")",
+  );
 }

@@ -20,7 +20,10 @@ export interface CompilerAdapter {
   id: string;
   supports(rev: string): boolean;
   ensure(pin: unknown, opts?: EnsureOptions): Promise<EnsureResult>;
-  check(sources: readonly SourceInput[], opts: CheckOptions & { mode?: "both" | "unproved" | "proved" }): Promise<CheckResult>;
+  check(
+    sources: readonly SourceInput[],
+    opts: CheckOptions & { mode?: "both" | "unproved" | "proved" },
+  ): Promise<CheckResult>;
   build(source: SourceInput, opts: CheckOptions): Promise<BuildResult>;
   parseDiagnostics(rev: string, text: string): Diagnostic[];
 }
@@ -51,7 +54,9 @@ export const rattleAnthropicAdapter: CompilerAdapter = {
   parseDiagnostics: (rev, text) => parseDiagnostics(rev, text),
 };
 
-const REGISTRY = new Map<string, CompilerAdapter>([[rattleAnthropicAdapter.id, rattleAnthropicAdapter]]);
+const REGISTRY = new Map<string, CompilerAdapter>([
+  [rattleAnthropicAdapter.id, rattleAnthropicAdapter],
+]);
 
 export function registerCompilerAdapter(adapter: CompilerAdapter): void {
   REGISTRY.set(adapter.id, adapter);

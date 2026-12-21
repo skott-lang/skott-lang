@@ -5,7 +5,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
-import { decide, flatDecisionJsonSchema, fullDecisionJsonSchema, JeevesUnavailableError } from "../src/index.ts";
+import {
+  decide,
+  flatDecisionJsonSchema,
+  fullDecisionJsonSchema,
+  JeevesUnavailableError,
+} from "../src/index.ts";
 
 interface CapturedRequest {
   method: string | undefined;
@@ -55,7 +60,11 @@ function replyDecision(res: ServerResponse, content: unknown): void {
 test("AC1: POST {endpoint}/chat/completions with response_format json_schema, config temperature/model, plain fetch", async () => {
   const fake = await startFakeServer((_req, res) => replyDecision(res, VALID));
   try {
-    const decision = await decide("check my project", { endpoint: fake.base, model: "test-model", temperature: 0.25 });
+    const decision = await decide("check my project", {
+      endpoint: fake.base,
+      model: "test-model",
+      temperature: 0.25,
+    });
     assert.equal(decision.kind, "command");
     assert.deepEqual(decision.argv, ["check", "main.skott"]);
     assert.equal(fake.requests.length, 1);
@@ -65,7 +74,10 @@ test("AC1: POST {endpoint}/chat/completions with response_format json_schema, co
     assert.equal(req.body.model, "test-model");
     assert.equal(req.body.temperature, 0.25, "temperature comes from [jeeves] config");
     assert.equal(req.body.response_format.type, "json_schema");
-    assert.ok("oneOf" in (req.body.response_format.json_schema.schema as object), "full schema carries oneOf");
+    assert.ok(
+      "oneOf" in (req.body.response_format.json_schema.schema as object),
+      "full schema carries oneOf",
+    );
     assert.match(JSON.stringify(req.body.messages), /check my project/);
   } finally {
     await fake.close();
@@ -73,7 +85,9 @@ test("AC1: POST {endpoint}/chat/completions with response_format json_schema, co
 });
 
 test("AC1: endpoint without trailing path still gets /chat/completions appended; temperature defaults to 0", async () => {
-  const fake = await startFakeServer((_req, res) => replyDecision(res, { kind: "refuse", rationale: "nope" }));
+  const fake = await startFakeServer((_req, res) =>
+    replyDecision(res, { kind: "refuse", rationale: "nope" }),
+  );
   try {
     const decision = await decide("anything", { endpoint: `${fake.base}/`, model: "m" });
     assert.equal(decision.kind, "refuse");
@@ -128,7 +142,9 @@ test("AC3: invalid JSON twice -> refuse, exactly 2 calls, never repaired", async
 });
 
 test("AC3: schema-invalid JSON twice -> refuse, exactly 2 calls", async () => {
-  const fake = await startFakeServer((_req, res) => replyDecision(res, { kind: "bogus-kind", rationale: "x" }));
+  const fake = await startFakeServer((_req, res) =>
+    replyDecision(res, { kind: "bogus-kind", rationale: "x" }),
+  );
   try {
     const decision = await decide("check it", { endpoint: fake.base, model: "m", temperature: 0 });
     assert.equal(decision.kind, "refuse");
@@ -157,17 +173,29 @@ test("AC2 client half: closed port -> JeevesUnavailableError", async () => {
   const fake = await startFakeServer((_req, res) => replyDecision(res, VALID));
   const base = fake.base;
   await fake.close();
-  await assert.rejects(decide("check it", { endpoint: base, model: "m", timeoutMs: 2000 }), JeevesUnavailableError);
+  await assert.rejects(
+    decide("check it", { endpoint: base, model: "m", timeoutMs: 2000 }),
+    JeevesUnavailableError,
+  );
 });
 
 test("boundaries: empty ask, bad temperature and missing model throw before any request", async () => {
   const fake = await startFakeServer((_req, res) => replyDecision(res, VALID));
   try {
     await assert.rejects(decide("  ", { endpoint: fake.base, model: "m" }), JeevesUnavailableError);
-    await assert.rejects(decide("hi", { endpoint: fake.base, model: "m", temperature: 3 }), JeevesUnavailableError);
-    await assert.rejects(decide("hi", { endpoint: fake.base, model: "m", temperature: Number.NaN }), JeevesUnavailableError);
+    await assert.rejects(
+      decide("hi", { endpoint: fake.base, model: "m", temperature: 3 }),
+      JeevesUnavailableError,
+    );
+    await assert.rejects(
+      decide("hi", { endpoint: fake.base, model: "m", temperature: Number.NaN }),
+      JeevesUnavailableError,
+    );
     await assert.rejects(decide("hi", { endpoint: fake.base, model: "" }), JeevesUnavailableError);
-    await assert.rejects(decide("hi", { endpoint: "not a url", model: "m" }), JeevesUnavailableError);
+    await assert.rejects(
+      decide("hi", { endpoint: "not a url", model: "m" }),
+      JeevesUnavailableError,
+    );
     assert.equal(fake.requests.length, 0, "no request reached the server");
   } finally {
     await fake.close();
@@ -180,10 +208,20 @@ test("AC1 grep: no vendor SDK import and no runtime-specific client code in jeev
   assert.ok(files.length > 0);
   for (const file of files) {
     const text = readFileSync(join(srcDir, file), "utf8");
-    assert.ok(!/from\s+["'][^"']*(ollama|openai|anthropic|llama)[^"']*["']/i.test(text), `${file}: vendor SDK import`);
+    assert.ok(
+      !/from\s+["'][^"']*(ollama|openai|anthropic|llama)[^"']*["']/i.test(text),
+      `${file}: vendor SDK import`,
+    );
     assert.ok(!/node:child_process/.test(text), `${file}: child_process forbidden in jeeves`);
     const lower = text.toLowerCase();
-    for (const needle of ["ollama", "llama.cpp", "llamacpp", "/api/generate", "/api/chat", "127.0.0.1:11434/api"]) {
+    for (const needle of [
+      "ollama",
+      "llama.cpp",
+      "llamacpp",
+      "/api/generate",
+      "/api/chat",
+      "127.0.0.1:11434/api",
+    ]) {
       assert.ok(!lower.includes(needle), `${file}: runtime-specific code marker ${needle}`);
     }
   }

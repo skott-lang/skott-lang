@@ -40,7 +40,11 @@ interface Baseline {
 const baseline = JSON.parse(
   readFileSync(join(repoRoot, "packages", "transpiler", "test", "heldout-baseline.json"), "utf8"),
 ) as Baseline;
-assert.equal(baseline.total, PROGRAMS.length, "baseline total must match the held-out program count");
+assert.equal(
+  baseline.total,
+  PROGRAMS.length,
+  "baseline total must match the held-out program count",
+);
 assert.ok(
   Number.isInteger(baseline.tokenEqualBaseline) && baseline.tokenEqualBaseline >= 0,
   "baseline must be a non-negative integer",
@@ -49,7 +53,10 @@ assert.ok(
 type Outcome = { name: string; equal: boolean; detail: string };
 const outcomes: Outcome[] = [];
 for (const name of PROGRAMS) {
-  const skott = readFileSync(join(repoRoot, "corpus", "programs", "held-out", `${name}.skott`), "utf8");
+  const skott = readFileSync(
+    join(repoRoot, "corpus", "programs", "held-out", `${name}.skott`),
+    "utf8",
+  );
   const expected = readOriginal(name);
   let outcome: Outcome;
   try {
@@ -86,6 +93,9 @@ test("held-out: token-equal count is not below the committed baseline", () => {
   assert.ok(
     tokenEqualCount >= baseline.tokenEqualBaseline,
     `held-out token-equal count dropped: ${tokenEqualCount} < baseline ${baseline.tokenEqualBaseline} ` +
-      `(${outcomes.filter((o) => !o.equal).map((o) => o.name).join(", ")})`,
+      `(${outcomes
+        .filter((o) => !o.equal)
+        .map((o) => o.name)
+        .join(", ")})`,
   );
 });

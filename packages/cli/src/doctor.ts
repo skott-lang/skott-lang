@@ -1,4 +1,9 @@
-import { defaultDoctorSeams, runDoctor, type DoctorResult, type DoctorSeams } from "@skott-lang/compiler-adapter";
+import {
+  defaultDoctorSeams,
+  runDoctor,
+  type DoctorResult,
+  type DoctorSeams,
+} from "@skott-lang/compiler-adapter";
 import { readHostRole, resolveHome } from "./config.ts";
 import { readConfiguredRunHost } from "./pin.ts";
 
@@ -9,7 +14,9 @@ export function renderDoctor(result: DoctorResult): string {
     return !c.ok && c.hint !== undefined ? `${head} — hint: ${c.hint}` : head;
   });
   lines.push(`unsandboxed mode available: ${result.unsandboxedAvailable === true ? "yes" : "no"}`);
-  lines.push(result.ok ? "doctor: all checks ok" : "doctor: failures above (exit 3) — fix hints shown");
+  lines.push(
+    result.ok ? "doctor: all checks ok" : "doctor: failures above (exit 3) — fix hints shown",
+  );
   return lines.join("\n");
 }
 
@@ -30,13 +37,26 @@ export async function runDoctorCommand(
   const role = seams?.hostRole ?? readHostRole(resolveHome(process.env));
   // Production path (no caller seams): word the build-host run-floor
   // row from ./skott.toml's [remote].runHost when one is configured.
-  const effective: DoctorSeams = seams === undefined
-    ? { ...defaultDoctorSeams(process.env.PATH ?? "", [], role), runHostConfigured: readConfiguredRunHost(process.cwd()) !== null }
-    : { ...seams, hostRole: seams.hostRole ?? role };
+  const effective: DoctorSeams =
+    seams === undefined
+      ? {
+          ...defaultDoctorSeams(process.env.PATH ?? "", [], role),
+          runHostConfigured: readConfiguredRunHost(process.cwd()) !== null,
+        }
+      : { ...seams, hostRole: seams.hostRole ?? role };
   const result = await runDoctor(effective);
   if (opts.json === true) {
     for (const c of result.checks) {
-      writeOut(JSON.stringify({ event: "doctor-check", id: c.id, label: c.label, ok: c.ok, detail: c.detail, ...(c.hint !== undefined ? { hint: c.hint } : {}) }));
+      writeOut(
+        JSON.stringify({
+          event: "doctor-check",
+          id: c.id,
+          label: c.label,
+          ok: c.ok,
+          detail: c.detail,
+          ...(c.hint !== undefined ? { hint: c.hint } : {}),
+        }),
+      );
     }
     (opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`)))(renderDoctor(result));
   } else {

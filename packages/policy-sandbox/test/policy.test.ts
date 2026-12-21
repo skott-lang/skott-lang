@@ -1,5 +1,12 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -20,7 +27,10 @@ const TESTROOT = mkdtempSync(join(tmpdir(), "skott-policy-default-"));
 mkdirSync(join(TESTROOT, "src"), { recursive: true });
 writeFileSync(join(TESTROOT, "src", "a.skott"), "x");
 function validate(req: Partial<PolicyRequest> & { command: string }, s?: GateSeams) {
-  return validatePolicy({ actor: "cli", projectRoot: TESTROOT, ...req } as PolicyRequest, s ?? seams());
+  return validatePolicy(
+    { actor: "cli", projectRoot: TESTROOT, ...req } as PolicyRequest,
+    s ?? seams(),
+  );
 }
 
 function seams(over: Partial<GateSeams> = {}): GateSeams {
@@ -45,13 +55,62 @@ const JOB_SPEC = {
 
 test("AC1: >=30 denied command-table cases incl. rm, sh -c, ;, backticks, $(...)", () => {
   const denied = [
-    "rm", "rm -rf /", "sh", "sh -c", "sh -c id", "bash", "bash -c id", "zsh", "eval", "exec",
-    "sudo", "curl", "wget", "cat", "ls", "git", "find", "xargs", "nc", "ncat",
-    "python", "python3 -c pass", "node -e x", "echo", "printf", "touch", "chmod", "chown",
-    "kill", "pkill", "dd", "mkfs", "mount", "systemctl", "docker", "kubectl", "ssh", "scp",
-    "rsync", "ftp", "telnet", "unknown-command", "check;rm -rf /", "check && id", "check | cat",
-    "check `id`", "$(id)", "check $(id)", "", "config", "config-delete", "remote-run-now",
-    "CHECK", " check", "check ", "../check",
+    "rm",
+    "rm -rf /",
+    "sh",
+    "sh -c",
+    "sh -c id",
+    "bash",
+    "bash -c id",
+    "zsh",
+    "eval",
+    "exec",
+    "sudo",
+    "curl",
+    "wget",
+    "cat",
+    "ls",
+    "git",
+    "find",
+    "xargs",
+    "nc",
+    "ncat",
+    "python",
+    "python3 -c pass",
+    "node -e x",
+    "echo",
+    "printf",
+    "touch",
+    "chmod",
+    "chown",
+    "kill",
+    "pkill",
+    "dd",
+    "mkfs",
+    "mount",
+    "systemctl",
+    "docker",
+    "kubectl",
+    "ssh",
+    "scp",
+    "rsync",
+    "ftp",
+    "telnet",
+    "unknown-command",
+    "check;rm -rf /",
+    "check && id",
+    "check | cat",
+    "check `id`",
+    "$(id)",
+    "check $(id)",
+    "",
+    "config",
+    "config-delete",
+    "remote-run-now",
+    "CHECK",
+    " check",
+    "check ",
+    "../check",
   ];
   assert.ok(denied.length >= 30, `table has ${denied.length} cases`);
   for (const command of denied) {
@@ -62,7 +121,25 @@ test("AC1: >=30 denied command-table cases incl. rm, sh -c, ;, backticks, $(...)
 });
 
 test("AC1: shell metacharacters in args are denied (no free shell)", () => {
-  for (const arg of ["; rm -rf /", "$(id)", "`id`", "a && b", "a | b", "a > /etc/passwd", "line\nfeed", "a;b", "$HOME", "${HOME}", "a\\b", "it's", 'say "hi"', "*.skott", "~/x", "(id)", "a?b"]) {
+  for (const arg of [
+    "; rm -rf /",
+    "$(id)",
+    "`id`",
+    "a && b",
+    "a | b",
+    "a > /etc/passwd",
+    "line\nfeed",
+    "a;b",
+    "$HOME",
+    "${HOME}",
+    "a\\b",
+    "it's",
+    'say "hi"',
+    "*.skott",
+    "~/x",
+    "(id)",
+    "a?b",
+  ]) {
     const d = validate({ command: "check", args: [arg] });
     assert.equal(d.allow, false, JSON.stringify(arg));
     assert.equal(d.exit, 4, JSON.stringify(arg));
@@ -71,12 +148,27 @@ test("AC1: shell metacharacters in args are denied (no free shell)", () => {
 
 test("AC1/AC3: every closed-enum command is allowed under its tier conditions", () => {
   const expectedTier: Record<string, string> = {
-    check: "code-execution", build: "code-execution", run: "code-execution",
-    translate: "code-execution", bake: "code-execution", bench: "code-execution",
-    lookup: "read", "lookup-contract": "read", "lookup-lemma": "read", pending: "read",
-    audit: "read", explain: "read", doctor: "read", "config-get": "read", version: "read",
-    "remote-tail": "read", mcp: "read",
-    setup: "ask-first", "config-set": "ask-first", init: "ask-first", "remote-run": "ask-first",
+    check: "code-execution",
+    build: "code-execution",
+    run: "code-execution",
+    translate: "code-execution",
+    bake: "code-execution",
+    bench: "code-execution",
+    lookup: "read",
+    "lookup-contract": "read",
+    "lookup-lemma": "read",
+    pending: "read",
+    audit: "read",
+    explain: "read",
+    doctor: "read",
+    "config-get": "read",
+    version: "read",
+    "remote-tail": "read",
+    mcp: "read",
+    setup: "ask-first",
+    "config-set": "ask-first",
+    init: "ask-first",
+    "remote-run": "ask-first",
   };
   for (const command of COMMAND_NAMES) {
     const req =
@@ -139,7 +231,10 @@ test("AC2: 8+ path cases incl. symlink escape via realpath", () => {
 });
 
 test("remote-env is outside the agent allow-list: PolicyRequest denied exit 4 for every actor, classify fails closed", () => {
-  assert.ok(!(COMMAND_NAMES as readonly string[]).includes("remote-env"), "remote-env must not be a CommandName");
+  assert.ok(
+    !(COMMAND_NAMES as readonly string[]).includes("remote-env"),
+    "remote-env must not be a CommandName",
+  );
   for (const actor of ["cli", "mcp", "jeeves", "bench"] as const) {
     const d = validate({ command: "remote-env", actor, yes: true });
     assert.equal(d.allow, false, actor);
@@ -148,7 +243,11 @@ test("remote-env is outside the agent allow-list: PolicyRequest denied exit 4 fo
   assert.equal(classify("remote-env"), "ask-first", "unknown commands fail closed to ask-first");
   // A remote-run JobSpec naming remote-env as its inner command is
   // likewise unparseable against the closed CommandName enum.
-  const inner = validate({ command: "remote-run", payload: { ...JOB_SPEC, command: "remote-env" }, yes: true });
+  const inner = validate({
+    command: "remote-run",
+    payload: { ...JOB_SPEC, command: "remote-env" },
+    yes: true,
+  });
   assert.equal(inner.allow, false);
   assert.equal(inner.exit, 4);
 });
@@ -161,24 +260,48 @@ test("AC3: remote-run accepts only a typed JobSpec; extra key / string payload d
   assert.equal(ok.allow, true, ok.reason ?? "");
   assert.equal(ok.tier, "ask-first");
 
-  const extra = validate({ command: "remote-run", payload: { ...JOB_SPEC, shell: "rm -rf /" }, yes: true });
+  const extra = validate({
+    command: "remote-run",
+    payload: { ...JOB_SPEC, shell: "rm -rf /" },
+    yes: true,
+  });
   assert.equal(extra.allow, false);
   assert.equal(extra.exit, 4);
 
-  const stringPayload = validate({ command: "remote-run", payload: "check src/a.skott; rm -rf /", yes: true });
+  const stringPayload = validate({
+    command: "remote-run",
+    payload: "check src/a.skott; rm -rf /",
+    yes: true,
+  });
   assert.equal(stringPayload.allow, false);
   assert.equal(stringPayload.exit, 4);
 
-  const missing = validate({ command: "remote-run", payload: { command: "check", args: [] }, yes: true });
+  const missing = validate({
+    command: "remote-run",
+    payload: { command: "check", args: [] },
+    yes: true,
+  });
   assert.equal(missing.allow, false);
 
-  const innerRm = validate({ command: "remote-run", payload: { ...JOB_SPEC, command: "rm" }, yes: true });
+  const innerRm = validate({
+    command: "remote-run",
+    payload: { ...JOB_SPEC, command: "rm" },
+    yes: true,
+  });
   assert.equal(innerRm.allow, false);
 
-  const innerShellArg = validate({ command: "remote-run", payload: { ...JOB_SPEC, args: ["$(id)"] }, yes: true });
+  const innerShellArg = validate({
+    command: "remote-run",
+    payload: { ...JOB_SPEC, args: ["$(id)"] },
+    yes: true,
+  });
   assert.equal(innerShellArg.allow, false);
 
-  const innerSetup = validate({ command: "remote-run", payload: { ...JOB_SPEC, command: "setup" }, yes: true });
+  const innerSetup = validate({
+    command: "remote-run",
+    payload: { ...JOB_SPEC, command: "setup" },
+    yes: true,
+  });
   assert.equal(innerSetup.allow, false);
 
   const noPayload = validate({ command: "remote-run", yes: true });
@@ -208,7 +331,10 @@ test("AC5: 5 decisions append 5 audit records, mode 0600, planted secret absent"
   validate({ command: "check", args: [secret], actor: "cli", projectRoot: root }, s);
   validate({ command: "rm", actor: "cli", projectRoot: root }, s);
   validate({ command: "setup", yes: true, actor: "cli", projectRoot: root }, s);
-  validate({ command: "remote-run", payload: JOB_SPEC, yes: true, actor: "cli", projectRoot: root }, s);
+  validate(
+    { command: "remote-run", payload: JOB_SPEC, yes: true, actor: "cli", projectRoot: root },
+    s,
+  );
 
   const file = join(root, ".skott", "audit.log");
   assert.equal(statSync(file).mode & 0o777, 0o600);
@@ -217,7 +343,10 @@ test("AC5: 5 decisions append 5 audit records, mode 0600, planted secret absent"
   const lines = text.trim().split("\n").filter(Boolean);
   assert.equal(lines.length, 5);
   const records = lines.map((l) => AuditRecordSchema.parse(JSON.parse(l) as unknown));
-  assert.deepEqual(records.map((r) => r.decision), ["allow", "allow", "refuse", "allow", "allow"]);
+  assert.deepEqual(
+    records.map((r) => r.decision),
+    ["allow", "allow", "refuse", "allow", "allow"],
+  );
   assert.equal(records[0]?.actor, "mcp");
   assert.equal(records[3]?.tier, "setup");
   assert.equal(records[4]?.jobId, "job-1");
@@ -250,11 +379,29 @@ test("HIGH-1: args-channel symlink escape denied on every tier incl. bare names 
     }
   }
   // Positive controls: inside-root bare names via args still allow.
-  assert.equal(validatePolicy({ command: "lookup", args: ["link-inside.txt"], actor: "cli", projectRoot: root }, seams()).allow, true);
-  assert.equal(validatePolicy({ command: "check", args: ["inside.txt"], actor: "cli", projectRoot: root }, seams()).allow, true);
+  assert.equal(
+    validatePolicy(
+      { command: "lookup", args: ["link-inside.txt"], actor: "cli", projectRoot: root },
+      seams(),
+    ).allow,
+    true,
+  );
+  assert.equal(
+    validatePolicy(
+      { command: "check", args: ["inside.txt"], actor: "cli", projectRoot: root },
+      seams(),
+    ).allow,
+    true,
+  );
   // JobSpec.args channel.
   const remote = validatePolicy(
-    { command: "remote-run", payload: { ...JOB_SPEC, args: ["link-escape.txt"] }, yes: true, actor: "cli", projectRoot: root },
+    {
+      command: "remote-run",
+      payload: { ...JOB_SPEC, args: ["link-escape.txt"] },
+      yes: true,
+      actor: "cli",
+      projectRoot: root,
+    },
     seams(),
   );
   assert.equal(remote.allow, false);
@@ -262,13 +409,22 @@ test("HIGH-1: args-channel symlink escape denied on every tier incl. bare names 
 });
 
 test("HIGH-2/MEDIUM: absent projectRoot or actor denies exit 3 (no unaudited allow, no fabricated actor)", () => {
-  const noRoot = validatePolicy({ command: "lookup", args: ["/etc/passwd"], actor: "cli" } as PolicyRequest, seams());
+  const noRoot = validatePolicy(
+    { command: "lookup", args: ["/etc/passwd"], actor: "cli" } as PolicyRequest,
+    seams(),
+  );
   assert.equal(noRoot.allow, false);
   assert.equal(noRoot.exit, 3);
-  const noActor = validatePolicy({ command: "check", projectRoot: TESTROOT } as PolicyRequest, seams());
+  const noActor = validatePolicy(
+    { command: "check", projectRoot: TESTROOT } as PolicyRequest,
+    seams(),
+  );
   assert.equal(noActor.allow, false);
   assert.equal(noActor.exit, 3);
-  const badActor = validatePolicy({ command: "check", projectRoot: TESTROOT, actor: "root" } as unknown as PolicyRequest, seams());
+  const badActor = validatePolicy(
+    { command: "check", projectRoot: TESTROOT, actor: "root" } as unknown as PolicyRequest,
+    seams(),
+  );
   assert.equal(badActor.allow, false);
   assert.equal(badActor.exit, 3);
   const emptyRoot = validatePolicy({ command: "check", projectRoot: "", actor: "cli" }, seams());
@@ -278,7 +434,12 @@ test("HIGH-2/MEDIUM: absent projectRoot or actor denies exit 3 (no unaudited all
 
 test("MEDIUM: validate never stamps allow-unsafe (exclusive to authorize())", () => {
   const root = mkdtempSync(join(tmpdir(), "skott-policy-unsafe-"));
-  const req = { command: "check", actor: "cli", projectRoot: root, unsafeNoSandbox: true } as unknown as PolicyRequest;
+  const req = {
+    command: "check",
+    actor: "cli",
+    projectRoot: root,
+    unsafeNoSandbox: true,
+  } as unknown as PolicyRequest;
   const d = validatePolicy(req, seams());
   assert.equal(d.allow, true);
   const line = readFileSync(join(root, ".skott", "audit.log"), "utf8").trim();
@@ -313,7 +474,10 @@ test("AC6: 1 MB model-facing data is truncated with marker at documented caps", 
   const wrapped = wrapModelData(big);
   assert.equal(wrapped.truncated, true);
   assert.ok(wrapped.data.includes(MODEL_DATA_TRUNCATION_MARKER));
-  assert.ok(Buffer.byteLength(wrapped.data, "utf8") <= MODEL_DATA_MAX_BYTES + MODEL_DATA_TRUNCATION_MARKER.length + 2);
+  assert.ok(
+    Buffer.byteLength(wrapped.data, "utf8") <=
+      MODEL_DATA_MAX_BYTES + MODEL_DATA_TRUNCATION_MARKER.length + 2,
+  );
   assert.ok(Buffer.byteLength(wrapped.data, "utf8") < 1024 * 1024);
 
   const manyLines = Array.from({ length: 2000 }, () => "line").join("\n");

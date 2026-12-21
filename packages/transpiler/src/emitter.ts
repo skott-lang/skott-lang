@@ -10,7 +10,8 @@ export function snake(name: string): string {
     if (/[A-Z]/.test(ch)) {
       const prev = name[i - 1] ?? "";
       const next = name[i + 1] ?? "";
-      if (i > 0 && (/[a-z0-9]/.test(prev) || (/[A-Z]/.test(prev) && /[a-z]/.test(next)))) out += "_";
+      if (i > 0 && (/[a-z0-9]/.test(prev) || (/[A-Z]/.test(prev) && /[a-z]/.test(next))))
+        out += "_";
       out += ch.toLowerCase();
     } else out += ch;
   }
@@ -31,7 +32,10 @@ export function fieldName(name: string): string {
   return name;
 }
 
-interface Chunk { text: string; src: number }
+interface Chunk {
+  text: string;
+  src: number;
+}
 
 const STD_ENUMS: Record<string, string[]> = {
   Option: ["Some", "None"],
@@ -90,12 +94,19 @@ class Emitter {
         const segs = it.text.split("::");
         // Only the leading segment is a module namespace (Todo -> todo);
         // later segments are type/function names and are preserved.
-        const head = segs.map((s, i) => (i === 0 && capitalised(s) && !isAllCaps(s) ? snake(s) : s));
+        const head = segs.map((s, i) =>
+          i === 0 && capitalised(s) && !isAllCaps(s) ? snake(s) : s,
+        );
         return [{ text: `${pad}use ${head.join("::")};`, src: it.line }];
       }
       case "mod": {
         if (it.items === null) {
-          return [{ text: `${pad}// namespace ${it.name}; (file-scoped; dropped by the spike emitter)`, src: it.line }];
+          return [
+            {
+              text: `${pad}// namespace ${it.name}; (file-scoped; dropped by the spike emitter)`,
+              src: it.line,
+            },
+          ];
         }
         const out = this.attrs(it.attrs, ind, it.line);
         out.push({ text: `${pad}${it.isPub ? "pub " : ""}mod ${snake(it.name)} {`, src: it.line });
@@ -108,7 +119,10 @@ class Emitter {
         const pub = it.isPub ? "pub " : "";
         const gen = it.generics ? `<${it.generics}>` : "";
         if (it.tupleFields) {
-          out.push({ text: `${pad}${pub}struct ${it.name}${gen}(${it.tupleFields.map((f) => this.typeStr(f)).join(", ")});`, src: it.line });
+          out.push({
+            text: `${pad}${pub}struct ${it.name}${gen}(${it.tupleFields.map((f) => this.typeStr(f)).join(", ")});`,
+            src: it.line,
+          });
           return out;
         }
         out.push({ text: `${pad}${pub}struct ${it.name}${gen} {`, src: it.line });
@@ -127,7 +141,10 @@ class Emitter {
           let s = v.name;
           if (v.kind === "tuple") s += `(${v.fields.map((f) => this.typeStr(f)).join(", ")})`;
           else if (v.kind === "struct") {
-            s += " { " + v.structFields.map((f) => `${fieldName(f.name)}: ${this.typeStr(f.ty)}`).join(", ") + " }";
+            s +=
+              " { " +
+              v.structFields.map((f) => `${fieldName(f.name)}: ${this.typeStr(f.ty)}`).join(", ") +
+              " }";
           }
           out.push({ text: `${pad}    ${s},`, src: v.line });
         }
@@ -161,7 +178,10 @@ class Emitter {
         const out = this.attrs(it.attrs, ind, it.line);
         const pub = it.isPub ? "pub " : "";
         const ty = it.ty ? `: ${this.typeStr(it.ty)}` : "";
-        out.push({ text: `${pad}${pub}const ${it.name}${ty} = ${this.exprStr(it.value, ind)};`, src: it.line });
+        out.push({
+          text: `${pad}${pub}const ${it.name}${ty} = ${this.exprStr(it.value, ind)};`,
+          src: it.line,
+        });
         return out;
       }
       case "fn":
@@ -193,10 +213,16 @@ class Emitter {
     if (recv) params.push(recv);
     for (const p of fn.params) params.push(this.paramStr(p));
     const ret = fn.ret ? ` -> ${this.typeStr(fn.ret)}` : "";
-    out.push({ text: `${pad}${pub}fn ${snake(fn.name)}${gen}(${params.join(", ")})${ret}`, src: fn.line });
+    out.push({
+      text: `${pad}${pub}fn ${snake(fn.name)}${gen}(${params.join(", ")})${ret}`,
+      src: fn.line,
+    });
     for (const c of fn.contracts) {
       const name = c.name ? ` ${c.name}` : "";
-      out.push({ text: `${pad}    ${c.kind}${name} { ${this.exprStr(c.expr, ind + 1, true)} }`, src: c.line });
+      out.push({
+        text: `${pad}    ${c.kind}${name} { ${this.exprStr(c.expr, ind + 1, true)} }`,
+        src: c.line,
+      });
     }
     if (fn.body === null) {
       out[out.length - 1]!.text += ";";
@@ -236,7 +262,9 @@ class Emitter {
         return [{ text: head, src: s.line }];
       }
       case "return":
-        return [{ text: `${pad}return${s.value ? " " + this.exprStr(s.value, ind) : ""};`, src: s.line }];
+        return [
+          { text: `${pad}return${s.value ? " " + this.exprStr(s.value, ind) : ""};`, src: s.line },
+        ];
       case "break":
         return [{ text: `${pad}break${s.label ? " " + s.label : ""};`, src: s.line }];
       case "continue":
@@ -276,7 +304,13 @@ class Emitter {
     switch (p.k) {
       case "ident": {
         const stdVariants = Object.values(STD_ENUMS).flat();
-        const name = capitalised(p.name) && !isAllCaps(p.name) && !this.typeNames.has(p.name) && !stdVariants.includes(p.name) ? snake(p.name) : p.name;
+        const name =
+          capitalised(p.name) &&
+          !isAllCaps(p.name) &&
+          !this.typeNames.has(p.name) &&
+          !stdVariants.includes(p.name)
+            ? snake(p.name)
+            : p.name;
         return `${p.mutable ? "mut " : ""}${name}`;
       }
       case "wildcard":
@@ -297,7 +331,16 @@ class Emitter {
         let s = p.path.join("::");
         if (p.args) s += `(${p.args.map((a) => this.patternStr(a)).join(", ")})`;
         if (p.structFields) {
-          s += " { " + p.structFields.map((f) => (f.pattern ? `${fieldName(f.name)}: ${this.patternStr(f.pattern)}` : fieldName(f.name))).join(", ") + " }";
+          s +=
+            " { " +
+            p.structFields
+              .map((f) =>
+                f.pattern
+                  ? `${fieldName(f.name)}: ${this.patternStr(f.pattern)}`
+                  : fieldName(f.name),
+              )
+              .join(", ") +
+            " }";
         }
         return s;
       }
@@ -305,26 +348,35 @@ class Emitter {
   }
 
   pathStr(segs: string[]): string {
-    return segs.map((seg, i) => {
-      if (i === 0) return seg === "this" ? "self" : seg;
-      const parent = segs[i - 1]!;
-      if (parent === "Self") return seg;
-      if (this.isEnumType(parent)) return seg;
-      if (!capitalised(seg) || isAllCaps(seg)) return seg;
-      // `Type::Method` (second segment) is a function: snake_case it.
-      // Deeper segments are usually types (`std::cmp::Reverse` stays), except
-      // under `std::mem`, whose members are functions (`mem::Replace`).
-      if (i === 1) return snake(seg);
-      if (parent === "mem") return snake(seg);
-      return seg;
-    }).join("::");
+    return segs
+      .map((seg, i) => {
+        if (i === 0) return seg === "this" ? "self" : seg;
+        const parent = segs[i - 1]!;
+        if (parent === "Self") return seg;
+        if (this.isEnumType(parent)) return seg;
+        if (!capitalised(seg) || isAllCaps(seg)) return seg;
+        // `Type::Method` (second segment) is a function: snake_case it.
+        // Deeper segments are usually types (`std::cmp::Reverse` stays), except
+        // under `std::mem`, whose members are functions (`mem::Replace`).
+        if (i === 1) return snake(seg);
+        if (parent === "mem") return snake(seg);
+        return seg;
+      })
+      .join("::");
   }
 
   calleeStr(e: Expr, ind: number): string {
     if (e.k === "ident") {
       if (e.name === "this") return "self";
       const stdVariants = Object.values(STD_ENUMS).flat();
-      if (capitalised(e.name) && !isAllCaps(e.name) && !this.typeNames.has(e.name) && e.name !== "Self" && !stdVariants.includes(e.name)) return snake(e.name);
+      if (
+        capitalised(e.name) &&
+        !isAllCaps(e.name) &&
+        !this.typeNames.has(e.name) &&
+        e.name !== "Self" &&
+        !stdVariants.includes(e.name)
+      )
+        return snake(e.name);
       return e.name;
     }
     if (e.k === "path") {
@@ -346,7 +398,8 @@ class Emitter {
       if (prev?.v === ".") return fieldName(tok.v);
       if (prev?.v === "::" && next?.v === "(") {
         const parent = arr[i - 2]?.v ?? "";
-        if (parent && !this.isEnumType(parent)) return capitalised(tok.v) && !isAllCaps(tok.v) ? snake(tok.v) : tok.v;
+        if (parent && !this.isEnumType(parent))
+          return capitalised(tok.v) && !isAllCaps(tok.v) ? snake(tok.v) : tok.v;
         return tok.v;
       }
       if (prev?.v === "::") return tok.v;
@@ -356,12 +409,19 @@ class Emitter {
         return capitalised(tok.v) && !isAllCaps(tok.v) ? snake(tok.v) : tok.v;
       }
       if (next?.v === ":") return fieldName(tok.v);
-      if ((next?.v === "," || next?.v === "}" || next?.v === ")") && capitalised(tok.v) && !this.typeNames.has(tok.v) && !isAllCaps(tok.v)) {
+      if (
+        (next?.v === "," || next?.v === "}" || next?.v === ")") &&
+        capitalised(tok.v) &&
+        !this.typeNames.has(tok.v) &&
+        !isAllCaps(tok.v)
+      ) {
         return snake(tok.v);
       }
       return tok.v;
     });
-    const joined = joinRaw(toks.map((v, i) => ({ t: e.tokens[i]!.t as never, v, line: e.tokens[i]!.line })));
+    const joined = joinRaw(
+      toks.map((v, i) => ({ t: e.tokens[i]!.t as never, v, line: e.tokens[i]!.line })),
+    );
     const name = e.name;
     return `${name}!${e.delims[0]}${joined}${e.delims[1]}`;
   }
@@ -377,7 +437,13 @@ class Emitter {
         // function reference (e.g. `.Map(Normalize)`): snake_case it, unless
         // it names a type or a std enum variant.
         const stdVariants = Object.values(STD_ENUMS).flat();
-        if (capitalised(e.name) && !isAllCaps(e.name) && !this.typeNames.has(e.name) && e.name !== "Self" && !stdVariants.includes(e.name)) {
+        if (
+          capitalised(e.name) &&
+          !isAllCaps(e.name) &&
+          !this.typeNames.has(e.name) &&
+          e.name !== "Self" &&
+          !stdVariants.includes(e.name)
+        ) {
           return snake(e.name);
         }
         return e.name;
@@ -426,7 +492,13 @@ class Emitter {
       case "range":
         return `${e.lo ? this.exprStr(e.lo, ind, spec) : ""}..${e.inclusive ? "=" : ""}${e.hi ? this.exprStr(e.hi, ind, spec) : ""}`;
       case "structLit": {
-        const fields = e.fields.map((f) => (f.value ? `${fieldName(f.name)}: ${this.exprStr(f.value, ind, spec)}` : fieldName(f.name))).join(", ");
+        const fields = e.fields
+          .map((f) =>
+            f.value
+              ? `${fieldName(f.name)}: ${this.exprStr(f.value, ind, spec)}`
+              : fieldName(f.name),
+          )
+          .join(", ");
         return `${e.path.join("::")} { ${fields} }`;
       }
       case "macro":

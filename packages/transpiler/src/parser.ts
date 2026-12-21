@@ -1,16 +1,116 @@
 // Hand-written recursive-descent / Pratt parser for the Skott spike subset.
 import { lex, type Token } from "./lexer.ts";
 import type {
-  Contract, Expr, FileAst, FnDecl, Item, Param, Pattern, ReceiverKind, Stmt, TypeNode, Variant,
+  Contract,
+  Expr,
+  FileAst,
+  FnDecl,
+  Item,
+  Param,
+  Pattern,
+  ReceiverKind,
+  Stmt,
+  TypeNode,
+  Variant,
 } from "./ast.ts";
 
 export class ParseError extends Error {
   line: number;
-  constructor(msg: string, line: number) {
+  /** SKOTT-T* diagnostic code when this error is a classified rejection. */
+  code: string | null;
+  /** 1-based UTF-16 column of the offending token (1 when unknown). */
+  col: number;
+  endCol: number;
+  constructor(
+    msg: string,
+    line: number,
+    opts?: { code?: string; col?: number; endCol?: number },
+  ) {
     super(`${msg} (line ${line})`);
     this.line = line;
+    this.code = opts?.code ?? null;
+    this.col = opts?.col ?? 1;
+    this.endCol = opts?.endCol ?? this.col + 1;
+  }
+  /** 1-based span of the offending token (single line). */
+  span(): { startLine: number; startCol: number; endLine: number; endCol: number } {
+    return { startLine: this.line, startCol: this.col, endLine: this.line, endCol: this.endCol };
   }
 }
+
+/** A SKOTT-T1xx alias-policy rejection anchored at a token's span. */
+export function aliasError(
+  code: string,
+  tok: Token,
+  msg: string,
+): ParseError {
+  return new ParseError(msg, tok.line, {
+    code,
+    col: tok.col,
+    endCol: tok.col + Math.max(1, tok.v.length),
+  });
+}
+
+export type ProductionStatus = "lowered" | "passthrough" | "rejected";
+
+export interface Production {
+  /** Registry name: a parse function name, or `alias:<id>` for a spelling decision. */
+  name: string;
+  /** Owning parse function (for alias rows). */
+  fn: string | null;
+  status: ProductionStatus;
+  syntax: string;
+  notes: string;
+}
+
+/**
+ * Decorator-free registry of every parser production (E02-S03 AC1).
+ * `gen-table` renders it to docs/grammar-coverage.md; a test fails when a
+ * `parse*` function in this file is not registered here. Alias-spelling
+ * decisions (AC2) are productions of the surface grammar in their own rows.
+ */
+export const PRODUCTIONS: readonly Production[] = [
+  { name: "parseFile", fn: "parseFile", status: "lowered", syntax: "file := item*", notes: "Top level items in source order." },
+  { name: "parseAttrs", fn: "parseAttrs", status: "passthrough", syntax: "#![...] / #[...]", notes: "Attributes emitted verbatim." },
+  { name: "parseItem", fn: "parseItem", status: "lowered", syntax: "item := pub? (namespace | mod | using | record | enum | trait | impl | const | type | fn)", notes: "Dispatches on the leading keyword; unknown items are a parse error." },
+  { name: "parseItemList", fn: "parseItemList", status: "lowered", syntax: "items until '}'", notes: "Module bodies." },
+  { name: "parseUsePath", fn: "parseUsePath", status: "lowered", syntax: "using a::b::{c, d};", notes: "Emits Rust `use` with the leading namespace snake-cased." },
+  { name: "parseRecord", fn: "parseRecord", status: "lowered", syntax: "record Name<T> { f: T, ... } / record Name(T, ...); / record Name {}", notes: "Emits `struct`; an empty field list is a unit struct (`struct Name;`). Fields snake-cased." },
+  { name: "parseEnum", fn: "parseEnum", status: "lowered", syntax: "enum Name { V, V(T), V { f: T } }", notes: "Variants keep PascalCase; struct-variant fields snake-cased." },
+  { name: "parseTrait", fn: "parseTrait", status: "lowered", syntax: "trait Name<T>: Supers { ... }", notes: "Super-trait bounds pass through raw." },
+  { name: "parseImpl", fn: "parseImpl", status: "lowered", syntax: "impl<T> Head { ... } / impl<T> Trait for Head where ... { ... }", notes: "Inline impl bounds (`impl<T: Bound>`) lower to a `where` clause; a written `where` passes through. Associated types keep `type X = T;`." },
+  { name: "parseWhereClause", fn: "parseWhereClause", status: "passthrough", syntax: "where T: Bound + Bound2", notes: "Bounds captured raw up to the body block and emitted verbatim." },
+  { name: "tryParseFn", fn: "tryParseFn", status: "lowered", syntax: "(pub)? (total|partial|static|mut|own)* fn Name<T>(params): Ret requires/ensures ... { }", notes: "`total` emits #[total]; `mut fn` = &mut self; implicit method receiver = &self; `static fn` = no receiver; `own fn Name(this, ...)` = owned self (`mut self` when the body mutates through this). Contracts lower per docs/contract-subset.md." },
+  { name: "parseParam", fn: "parseParam", status: "lowered", syntax: "(in|ref)? (mut)? name: Type", notes: "`in T` = &T, `ref T` = &mut T; lifetimes retained. Receiver spellings: see alias rows." },
+  { name: "parseType", fn: "parseType", status: "lowered", syntax: "Type := path<args> | (tuple) | [T] | [T; len] | dyn T | in T | ref T", notes: "Array lengths may be identifiers or numeric literals. Numeric consts used only as lengths are inlined and their declarations dropped." },
+  { name: "parseTypeArg", fn: "parseTypeArg", status: "lowered", syntax: "generic argument (type | lifetime | number)", notes: "Associated bindings (Item = T) pass through the type parser." },
+  { name: "parseBlock", fn: "parseBlock", status: "lowered", syntax: "{ stmt* }", notes: "" },
+  { name: "parseStmt", fn: "parseStmt", status: "lowered", syntax: "let (mut)? pat (: Type)? (= expr)? (else block)?; | return expr?; | break/continue; | expr;?", notes: "`break <value>` is outside the subset and rejected." },
+  { name: "parseExpr", fn: "parseExpr", status: "lowered", syntax: "assignment expression", notes: "Entry point delegating to parseAssign." },
+  { name: "parseAssign", fn: "parseAssign", status: "lowered", syntax: "expr (:= | += | -= | *= | /= | %= | <<= | >>=) expr", notes: "Right-associative." },
+  { name: "parseRange", fn: "parseRange", status: "lowered", syntax: "lo..hi | lo..=hi | ..hi | lo..", notes: "Leading-elision ranges (`..hi`) pass through; an index range starting at literal 0 elides the 0 (s[0..n] -> s[..n])." },
+  { name: "parseBinary", fn: "parseBinary", status: "lowered", syntax: "Pratt binary operators incl. `as` casts", notes: "Contract clauses remap &&/||/==/<=/>= to AnTT operators at emit time." },
+  { name: "parseUnary", fn: "parseUnary", status: "lowered", syntax: "(- | ! | *) expr | (in|ref) expr", notes: "`in e` = &e, `ref e` = &mut e." },
+  { name: "parsePostfix", fn: "parsePostfix", status: "lowered", syntax: "expr (call | index | ? | .field | .method(args) | .Method<args>(args))", notes: "Turbofish with or without `::`. Method/field names snake-cased." },
+  { name: "tryParseClosureParen", fn: "tryParseClosureParen", status: "lowered", syntax: "(a, b) => body", notes: "Speculative: only a parenthesised bare-name list followed by `=>` is a closure. Dereferences of a closure parameter in the body hoist onto the emitted Rust pattern ((n) => f[*n] emits |&n| f[n]; **x likewise becomes &&x)." },
+  { name: "parsePrimary", fn: "parsePrimary", status: "lowered", syntax: "literals | paths | tuples | arrays | [elem; len] | struct literals | macros | if/while/for/loop/block | closures", notes: "Array repeat `[elem; len]` lowers verbatim. Macros are captured as balanced token runs and re-emitted with the casing/borrow token rewrite. `this`/PascalCase fields and free functions snake-case at emit time." },
+  { name: "parseIf", fn: "parseIf", status: "lowered", syntax: "if (let pat = expr)? { } (else (if | { }))?", notes: "Emits Rust if / if let." },
+  { name: "parseMatch", fn: "parseMatch", status: "lowered", syntax: "switch (expr) { pat (if guard)? => body, ... }", notes: "Emits Rust `match`; guards and or-patterns supported." },
+  { name: "parsePattern", fn: "parsePattern", status: "lowered", syntax: "ident | _ | literal/range | (tuple) | [slice] | &pat | Path(args) | Path { fields } | a | b", notes: "`mut pat` and `ref pat` bind mutably." },
+  { name: "parseSource", fn: "parseSource", status: "lowered", syntax: "whole file", notes: "Public entry point: lex + parseFile." },
+  { name: "alias:match", fn: "parseMatch", status: "passthrough", syntax: "match expr { ... }", notes: "Rust `match` spelling accepted as-is (emits `match`); the native Skott spelling is `switch`. SKOTT-T101 reserved, unused." },
+  { name: "alias:pipe-closure", fn: "parsePrimary", status: "rejected", syntax: "|a, b| body", notes: "SKOTT-T102 with span; write `(a, b) => body`." },
+  { name: "alias:amp-type", fn: "parseType", status: "rejected", syntax: "&T / &mut T (types and parameters)", notes: "SKOTT-T103 with span; write `in T` / `ref T`. `&pat` patterns and `&e` borrow expressions are not this alias." },
+  { name: "alias:arrow-return", fn: "tryParseFn", status: "rejected", syntax: "fn f(...) -> T", notes: "SKOTT-T104 with span; write `): T`." },
+  { name: "alias:struct", fn: "parseItem", status: "rejected", syntax: "struct Name { ... }", notes: "SKOTT-T105 with span; write `record`." },
+  { name: "alias:use", fn: "parseItem", status: "rejected", syntax: "use a::b;", notes: "SKOTT-T106 with span; write `using`." },
+  { name: "alias:owned-receiver-bare-this", fn: "tryParseFn", status: "rejected", syntax: "fn f(this, ...)", notes: "SKOTT-T110 with span; the one owned form is `own fn Name(this, ...)`." },
+  { name: "alias:owned-receiver-own-without-this", fn: "tryParseFn", status: "rejected", syntax: "own fn f(...)", notes: "SKOTT-T111 with span; `own fn` requires the explicit `(this, ...)` receiver parameter." },
+  { name: "alias:receiver-rust-self", fn: "parseParam", status: "rejected", syntax: "(self) / (&self) / (&mut self) / (mut self) / (&this)", notes: "SKOTT-T112 with span; receivers are implicit, `mut fn`, `static fn`, or `own fn Name(this, ...)`." },
+  { name: "alias:receiver-ref-this", fn: "parseParam", status: "rejected", syntax: "(ref this)", notes: "SKOTT-T113 with span; write `mut fn Name(...)`." },
+  { name: "alias:receiver-mut-static-this", fn: "tryParseFn", status: "rejected", syntax: "mut fn f(this) / static fn f(this)", notes: "SKOTT-T114 with span; `mut fn`/`static fn` take no receiver parameter." },
+  { name: "alias:receiver-in-this", fn: "parseParam", status: "passthrough", syntax: "(in 'a this)", notes: "Shared receiver with a named lifetime, emitted as `&'a self`; kept because the lifetime is load-bearing. The unadorned `(in this)` also passes through as &self." },
+];
 
 const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>="]);
 
@@ -158,19 +258,34 @@ export class Parser {
     if (this.isKw("mod")) {
       this.next();
       const name = this.expectIdent("module name");
-      if (this.eat(";")) return { k: "mod", attrs, isPub, name: name.v, items: null, line: start.line };
+      if (this.eat(";"))
+        return { k: "mod", attrs, isPub, name: name.v, items: null, line: start.line };
       this.expect("{");
       const items = this.parseItemList();
       this.expect("}");
       return { k: "mod", attrs, isPub, name: name.v, items, line: start.line };
     }
-    if (this.isKw("using") || this.isKw("use")) {
+    if (this.isKw("use")) {
+      throw aliasError(
+        "SKOTT-T106",
+        this.peek(),
+        "Rust spelling 'use' is a rejected alias; write 'using' instead",
+      );
+    }
+    if (this.isKw("using")) {
       this.next();
       const text = this.parseUsePath();
       this.expect(";");
       return { k: "use", text, line: start.line };
     }
-    if (this.isKw("record") || this.isKw("struct")) {
+    if (this.isKw("struct")) {
+      throw aliasError(
+        "SKOTT-T105",
+        this.peek(),
+        "Rust spelling 'struct' is a rejected alias; write 'record' instead",
+      );
+    }
+    if (this.isKw("record")) {
       this.next();
       return this.parseRecord(attrs, isPub, start.line);
     }
@@ -196,6 +311,15 @@ export class Parser {
       this.expect(";");
       return { k: "const", attrs, isPub, name: name.v, ty, value, line: start.line };
     }
+    if (this.isKw("type") && !inTrait) {
+      this.next();
+      const name = this.expectIdent("type alias name");
+      const generics = this.is("<") ? this.captureGenerics() : null;
+      this.expect("=");
+      const ty = this.parseType();
+      this.expect(";");
+      return { k: "alias", attrs, isPub, name: name.v, generics, ty, line: start.line };
+    }
     if (this.isKw("type") && inTrait) {
       this.next();
       const name = this.expectIdent("associated type name");
@@ -207,7 +331,10 @@ export class Parser {
     // Function: modifiers already partly consumed (pub). total/partial/static/mut/own may follow.
     const fn = this.tryParseFn(attrs, isPub, inTrait);
     if (fn) return fn;
-    throw new ParseError(`unsupported top-level construct starting with '${this.peek().v}'`, start.line);
+    throw new ParseError(
+      `unsupported top-level construct starting with '${this.peek().v}'`,
+      start.line,
+    );
   }
 
   fnAhead(): boolean {
@@ -215,7 +342,17 @@ export class Parser {
     while (i < this.toks.length) {
       const v = this.toks[i]!.v;
       if (v === "fn") return true;
-      if (v === "total" || v === "partial" || v === "static" || v === "mut" || v === "own" || v === "async") { i++; continue; }
+      if (
+        v === "total" ||
+        v === "partial" ||
+        v === "static" ||
+        v === "mut" ||
+        v === "own" ||
+        v === "async"
+      ) {
+        i++;
+        continue;
+      }
       return false;
     }
     return false;
@@ -259,7 +396,16 @@ export class Parser {
       }
       this.expect(")");
       this.eat(";");
-      return { k: "record", attrs, isPub, name: name.v, generics, fields: null, tupleFields: fields, line };
+      return {
+        k: "record",
+        attrs,
+        isPub,
+        name: name.v,
+        generics,
+        fields: null,
+        tupleFields: fields,
+        line,
+      };
     }
     this.expect("{");
     const fields: { name: string; ty: TypeNode; line: number }[] = [];
@@ -285,7 +431,13 @@ export class Parser {
     while (!this.is("}")) {
       const vLine = this.peek().line;
       const vname = this.expectIdent("variant name");
-      const variant: Variant = { name: vname.v, kind: "unit", fields: [], structFields: [], line: vLine };
+      const variant: Variant = {
+        name: vname.v,
+        kind: "unit",
+        fields: [],
+        structFields: [],
+        line: vLine,
+      };
       if (this.is("(")) {
         this.next();
         variant.kind = "tuple";
@@ -323,7 +475,11 @@ export class Parser {
       const parts: string[] = [];
       for (;;) {
         parts.push(joinRaw([this.next()]));
-        if (this.is("+")) { this.next(); parts.push("+"); continue; }
+        if (this.is("+")) {
+          this.next();
+          parts.push("+");
+          continue;
+        }
         break;
       }
       supers = parts.join(" ");
@@ -338,6 +494,22 @@ export class Parser {
     return { k: "trait", attrs, isPub, name: name.v, generics, supers, items, line };
   }
 
+  /** Raw `where <bounds>` text up to (not consuming) the opening `{`. */
+  parseWhereClause(): string {
+    this.expectKw("where");
+    const toks: Token[] = [];
+    let depth = 0;
+    for (;;) {
+      const t = this.peek();
+      if (t.t === "eof") throw new ParseError("unterminated 'where' clause", t.line);
+      if (depth === 0 && t.v === "{") break;
+      if (t.v === "<" || t.v === "(" || t.v === "[") depth++;
+      else if (t.v === ">" || t.v === ")" || t.v === "]" || t.v === ">>") depth -= t.v === ">>" ? 2 : 1;
+      toks.push(this.next());
+    }
+    return joinRaw(toks);
+  }
+
   parseImpl(line: number): Item {
     const generics = this.is("<") ? this.captureGenerics() : null;
     const head = this.parseType();
@@ -347,6 +519,7 @@ export class Parser {
       traitPath = head;
       selfTy = this.parseType();
     }
+    const whereClause = this.isKw("where") ? this.parseWhereClause() : null;
     this.expect("{");
     const items: Item[] = [];
     while (!this.is("}")) {
@@ -354,7 +527,7 @@ export class Parser {
       if (it) items.push(it);
     }
     this.expect("}");
-    return { k: "impl", generics, head: selfTy, traitPath, items, line };
+    return { k: "impl", generics, head: selfTy, traitPath, whereClause, items, line };
   }
   tryParseFn(attrs: string[], isPub: boolean, inMethodCtx: boolean): FnDecl | null {
     const start = this.peek();
@@ -363,12 +536,40 @@ export class Parser {
     let modReceiver: ReceiverKind | null = null;
     // Modifiers: total | partial | static | mut | own (any order, before `fn`).
     for (;;) {
-      if (this.isKw("total")) { this.next(); isTotal = true; sawModifier = true; continue; }
-      if (this.isKw("partial")) { this.next(); sawModifier = true; continue; }
-      if (this.isKw("static")) { this.next(); modReceiver = "none"; sawModifier = true; continue; }
-      if (this.isKw("mut")) { this.next(); modReceiver = "mut"; sawModifier = true; continue; }
-      if (this.isKw("own")) { this.next(); modReceiver = "owned"; sawModifier = true; continue; }
-      if (this.isKw("async")) { this.next(); sawModifier = true; continue; }
+      if (this.isKw("total")) {
+        this.next();
+        isTotal = true;
+        sawModifier = true;
+        continue;
+      }
+      if (this.isKw("partial")) {
+        this.next();
+        sawModifier = true;
+        continue;
+      }
+      if (this.isKw("static")) {
+        this.next();
+        modReceiver = "none";
+        sawModifier = true;
+        continue;
+      }
+      if (this.isKw("mut")) {
+        this.next();
+        modReceiver = "mut";
+        sawModifier = true;
+        continue;
+      }
+      if (this.isKw("own")) {
+        this.next();
+        modReceiver = "owned";
+        sawModifier = true;
+        continue;
+      }
+      if (this.isKw("async")) {
+        this.next();
+        sawModifier = true;
+        continue;
+      }
       break;
     }
     if (!this.isKw("fn")) {
@@ -395,8 +596,16 @@ export class Parser {
     }
     this.expect(")");
     let ret: TypeNode | null = null;
-    if (this.is("->")) { this.next(); ret = this.parseType(); }
-    else if (this.eat(":")) { ret = this.parseType(); }
+    if (this.is("->")) {
+      throw aliasError(
+        "SKOTT-T104",
+        this.peek(),
+        "Rust arrow '->' return is a rejected alias; write '): Type' instead",
+      );
+    } else if (this.eat(":")) {
+      ret = this.parseType();
+    }
+    const whereClause = this.isKw("where") ? this.parseWhereClause() : null;
     // Contracts (Skott): requires <expr>;  ensures [name:] <expr>;
     const contracts: Contract[] = [];
     for (;;) {
@@ -422,6 +631,33 @@ export class Parser {
     let body: Stmt[] | null = null;
     if (this.is("{")) body = this.parseBlock();
     else this.expect(";");
+    // Receiver-spelling policy (E02-S03 AC2): the one owned form is
+    // `own fn Name(this, ...)`; `mut fn` / implicit defaults cover the rest.
+    const firstParam = params[0];
+    const sawOwn = modReceiver === "owned";
+    if (sawOwn && !(firstParam?.isReceiver && firstParam.receiverSpelling === "plain-this")) {
+      throw aliasError(
+        "SKOTT-T111",
+        start,
+        "'own fn' requires an explicit '(this, ...)' receiver parameter (the one owned-receiver spelling)",
+      );
+    }
+    if (!sawOwn && firstParam?.isReceiver && firstParam.receiverSpelling === "plain-this") {
+      throw aliasError(
+        "SKOTT-T110",
+        firstParam.col !== undefined
+          ? { t: "id", v: "this", line: firstParam.line, col: firstParam.col }
+          : start,
+        "a bare '(this)' parameter is a rejected owned-receiver spelling; write 'own fn Name(this, ...)'",
+      );
+    }
+    if ((modReceiver === "mut" || modReceiver === "none") && firstParam?.isReceiver) {
+      throw aliasError(
+        "SKOTT-T114",
+        start,
+        "'mut fn'/'static fn' take no receiver parameter; drop the '(this)' parameter",
+      );
+    }
     // Receiver resolution.
     let receiver: ReceiverKind | null = null;
     let receiverLifetime: string | null = null;
@@ -437,8 +673,20 @@ export class Parser {
     }
     void inMethodCtx;
     return {
-      k: "fn", attrs, isPub, isTotal, name: name.v, generics, params,
-      receiver, receiverLifetime, ret, contracts, body, line: start.line,
+      k: "fn",
+      attrs,
+      isPub,
+      isTotal,
+      name: name.v,
+      generics,
+      params,
+      receiver,
+      receiverLifetime,
+      ret,
+      whereClause,
+      contracts,
+      body,
+      line: start.line,
     };
   }
 
@@ -448,39 +696,110 @@ export class Parser {
     let borrowMut: boolean | null = null; // null = no borrow keyword
     let mutable = false;
     // Borrow prefixes: in | ref | & [mut] [&'a], optional lifetime.
-    if (this.isKw("in")) { this.next(); borrowMut = false; }
-    else if (this.isKw("ref")) { this.next(); borrowMut = true; }
-    else if (this.is("&")) {
+    let borrowKind: "in" | "ref" | "amp" | null = null;
+    if (this.isKw("in")) {
+      this.next();
+      borrowMut = false;
+      borrowKind = "in";
+    } else if (this.isKw("ref")) {
+      this.next();
+      borrowMut = true;
+      borrowKind = "ref";
+    } else if (this.is("&")) {
+      const ampTok = this.peek();
       this.next();
       borrowMut = this.eatKw("mut") !== null;
+      borrowKind = "amp";
+      // `&T` in a parameter type is the rejected Rust spelling (SKOTT-T103);
+      // `&self`-family receiver spellings are SKOTT-T112 (checked below once
+      // the name is known, so the span names the receiver).
+      void ampTok;
     }
     if (borrowMut !== null && this.peek().t === "life") lifetime = this.next().v;
     else if (this.peek().t === "life" && borrowMut !== null) lifetime = this.next().v;
     if (this.eatKw("mut")) mutable = true;
     const nameTok = this.expectIdent("parameter name");
-    const isThis = nameTok.v === "this" || nameTok.v === "self";
-    if (isThis) {
-      const receiver: ReceiverKind = borrowMut === null ? "owned" : borrowMut ? "mut" : "shared";
-      return { name: "this", ty: null, isReceiver: true, receiver, lifetime, mutable, line: start.line };
+    if (nameTok.v === "self") {
+      throw aliasError(
+        "SKOTT-T112",
+        nameTok,
+        "Rust receiver spelling 'self' is rejected; Skott receivers are implicit or 'own fn Name(this, ...)'",
+      );
     }
-    // Rust-style `&self` / `&mut self` already handled above via nameTok check.
+    if (nameTok.v === "this") {
+      if (mutable) {
+        throw aliasError(
+          "SKOTT-T112",
+          nameTok,
+          "Rust receiver spelling 'mut self' is rejected; write 'own fn Name(this, ...)' or 'mut fn Name(...)'",
+        );
+      }
+      if (borrowKind === "amp") {
+        throw aliasError(
+          "SKOTT-T112",
+          nameTok,
+          "Rust receiver spelling '&self' is rejected; Skott receivers are implicit or 'own fn Name(this, ...)'",
+        );
+      }
+      if (borrowKind === "ref") {
+        throw aliasError(
+          "SKOTT-T113",
+          nameTok,
+          "receiver spelling 'ref this' is rejected; write 'mut fn Name(...)' for &mut self",
+        );
+      }
+      const receiver: ReceiverKind = borrowKind === null ? "owned" : "shared";
+      return {
+        name: "this",
+        ty: null,
+        isReceiver: true,
+        receiver,
+        lifetime,
+        mutable: false,
+        line: start.line,
+        receiverSpelling: borrowKind === "in" ? "in-this" : "plain-this",
+        col: nameTok.col,
+      };
+    }
+    if (borrowKind === "amp") {
+      throw aliasError(
+        "SKOTT-T103",
+        start,
+        "Rust type spelling '&T' is a rejected alias; write 'in T' (shared) or 'ref T' (mutable) instead",
+      );
+    }
     this.expect(":");
     let ty = this.parseType();
     if (borrowMut !== null) {
       ty = { k: "borrow", mut: borrowMut, lifetime, inner: ty, line: start.line };
     }
-    return { name: nameTok.v, ty, isReceiver: false, receiver: "none", lifetime: null, mutable, line: start.line };
+    return {
+      name: nameTok.v,
+      ty,
+      isReceiver: false,
+      receiver: "none",
+      lifetime: null,
+      mutable,
+      line: start.line,
+    };
   }
 
   parseType(): TypeNode {
     const start = this.peek();
     // Borrow prefixes, possibly stacked (e.g. in 'a T, ref Vec<in T> handled at inner level).
     let borrow: { mut: boolean; lifetime: string | null } | null = null;
-    if (this.isKw("in")) { this.next(); borrow = { mut: false, lifetime: null }; }
-    else if (this.isKw("ref")) { this.next(); borrow = { mut: true, lifetime: null }; }
-    else if (this.is("&")) {
+    if (this.isKw("in")) {
       this.next();
-      borrow = { mut: this.eatKw("mut") !== null, lifetime: null };
+      borrow = { mut: false, lifetime: null };
+    } else if (this.isKw("ref")) {
+      this.next();
+      borrow = { mut: true, lifetime: null };
+    } else if (this.is("&")) {
+      throw aliasError(
+        "SKOTT-T103",
+        this.peek(),
+        "Rust type spelling '&T' is a rejected alias; write 'in T' (shared) or 'ref T' (mutable) instead",
+      );
     }
     if (borrow && this.peek().t === "life") borrow.lifetime = this.next().v;
     let base: TypeNode;
@@ -506,7 +825,16 @@ export class Parser {
       this.next();
       const inner = this.parseType();
       let len: string | null = null;
-      if (this.eat(";")) len = this.expectIdent("array length").v;
+      if (this.eat(";")) {
+        const lenTok = this.peek();
+        if (lenTok.t !== "id" && lenTok.t !== "num") {
+          throw new ParseError(
+            `expected array length but found '${lenTok.v}'`,
+            lenTok.line,
+          );
+        }
+        len = this.next().v;
+      }
       this.expect("]");
       base = { k: "array", inner, len, line: start.line };
     } else {
@@ -526,12 +854,20 @@ export class Parser {
           args.push(this.parseTypeArg());
           if (!this.eat(",")) break;
         }
-        if (this.is(">>")) { this.toks[this.pos] = { ...this.peek(), v: ">" }; }
-        else this.expect(">");
+        if (this.is(">>")) {
+          this.toks[this.pos] = { ...this.peek(), v: ">" };
+        } else this.expect(">");
       }
       base = { k: "named", path, args, line: start.line };
     }
-    if (borrow) return { k: "borrow", mut: borrow.mut, lifetime: borrow.lifetime, inner: base, line: start.line };
+    if (borrow)
+      return {
+        k: "borrow",
+        mut: borrow.mut,
+        lifetime: borrow.lifetime,
+        inner: base,
+        line: start.line,
+      };
     return base;
   }
 
@@ -556,7 +892,10 @@ export class Parser {
 
   parseStmt(): Stmt {
     const start = this.peek();
-    if (this.is(";")) { this.next(); return { k: "empty", line: start.line }; }
+    if (this.is(";")) {
+      this.next();
+      return { k: "empty", line: start.line };
+    }
     if (this.isKw("let")) {
       this.next();
       const mutable = this.eatKw("mut") !== null;
@@ -586,7 +925,9 @@ export class Parser {
         throw new ParseError("'break <value>' is outside the Skott spike subset", kw.line);
       }
       this.expect(";");
-      return kw.v === "break" ? { k: "break", label, line: start.line } : { k: "continue", label, line: start.line };
+      return kw.v === "break"
+        ? { k: "break", label, line: start.line }
+        : { k: "continue", label, line: start.line };
     }
     const expr = this.parseExpr();
     const semi = this.eat(";") !== null;
@@ -609,23 +950,55 @@ export class Parser {
 
   binPrec(op: string): number {
     switch (op) {
-      case "..": case "..=" : return 2;
-      case "||": return 3;
-      case "&&": return 4;
-      case "|": return 5;
-      case "^": return 6;
-      case "&": return 7;
-      case "==": case "!=": return 8;
-      case "<": case ">": case "<=": case ">=": return 9;
-      case "<<": case ">>": return 10;
-      case "+": case "-": return 11;
-      case "*": case "/": case "%": return 12;
-      case "as": return 13;
-      default: return -1;
+      case "..":
+      case "..=":
+        return 2;
+      case "||":
+        return 3;
+      case "&&":
+        return 4;
+      case "|":
+        return 5;
+      case "^":
+        return 6;
+      case "&":
+        return 7;
+      case "==":
+      case "!=":
+        return 8;
+      case "<":
+      case ">":
+      case "<=":
+      case ">=":
+        return 9;
+      case "<<":
+      case ">>":
+        return 10;
+      case "+":
+      case "-":
+        return 11;
+      case "*":
+      case "/":
+      case "%":
+        return 12;
+      case "as":
+        return 13;
+      default:
+        return -1;
     }
   }
 
   parseRange(): Expr {
+    // Leading-elision range (`..hi` / `..=hi`): no left operand.
+    if (this.is("..") || this.is("..=")) {
+      const opTok = this.next();
+      const inclusive = opTok.v === "..=";
+      let hi: Expr | null = null;
+      if (!this.is(",") && !this.is(")") && !this.is("]") && !this.is("}") && !this.is(";")) {
+        hi = this.parseBinary(3);
+      }
+      return { k: "range", lo: null, hi, inclusive, line: opTok.line };
+    }
     let left = this.parseBinary(3);
     if (this.is("..") || this.is("..=")) {
       const opTok = this.next();
@@ -726,7 +1099,10 @@ export class Parser {
         this.next();
         const nameTok = this.next();
         if (nameTok.t !== "id" && nameTok.t !== "num") {
-          throw new ParseError(`expected field/method name after '.', got '${nameTok.v}'`, nameTok.line);
+          throw new ParseError(
+            `expected field/method name after '.', got '${nameTok.v}'`,
+            nameTok.line,
+          );
         }
         let turbofish: string | null = null;
         if (this.is("::") && this.peek(1).v === "<") {
@@ -755,7 +1131,14 @@ export class Parser {
           }
           this.structLitAllowed = savedLit;
           this.expect(")");
-          expr = { k: "methodCall", obj: expr, name: nameTok.v, turbofish, args, line: nameTok.line };
+          expr = {
+            k: "methodCall",
+            obj: expr,
+            name: nameTok.v,
+            turbofish,
+            args,
+            line: nameTok.line,
+          };
         } else if (turbofish !== null) {
           throw new ParseError("turbofish without call is outside the spike subset", nameTok.line);
         } else {
@@ -776,7 +1159,10 @@ export class Parser {
     let ok = true;
     if (!this.is(")")) {
       for (;;) {
-        if (this.peek().t !== "id") { ok = false; break; }
+        if (this.peek().t !== "id") {
+          ok = false;
+          break;
+        }
         const nm = this.next().v;
         const pat: Pattern = { k: "ident", name: nm, mutable: false, line };
         params.push({ name: nm, pattern: pat });
@@ -784,9 +1170,15 @@ export class Parser {
         if (this.is(")")) break;
       }
     }
-    if (!ok || !this.is(")")) { this.pos = save; return null; }
+    if (!ok || !this.is(")")) {
+      this.pos = save;
+      return null;
+    }
     this.next();
-    if (!this.is("=>")) { this.pos = save; return null; }
+    if (!this.is("=>")) {
+      this.pos = save;
+      return null;
+    }
     this.next();
     const body = this.is("{") ? this.parseBlock() : this.parseExpr();
     return { k: "closure", params, body, line };
@@ -841,17 +1233,11 @@ export class Parser {
     }
     if (this.is("{")) return { k: "block", stmts: this.parseBlock(), line: t.line };
     if (this.is("|")) {
-      // Rust-style closure |a, b| body
-      this.next();
-      const params: { name: string; pattern: Pattern }[] = [];
-      while (!this.is("|")) {
-        const nm = this.expectIdent("closure parameter");
-        params.push({ name: nm.v, pattern: { k: "ident", name: nm.v, mutable: false, line: nm.line } });
-        if (!this.eat(",")) break;
-      }
-      this.expect("|");
-      const body = this.is("{") ? this.parseBlock() : this.parseExpr();
-      return { k: "closure", params, body, line: t.line };
+      throw aliasError(
+        "SKOTT-T102",
+        t,
+        "Rust closure spelling '|a| body' is a rejected alias; write '(a) => body' instead",
+      );
     }
     if (this.is("(")) {
       const closure = this.tryParseClosureParen();
@@ -859,7 +1245,10 @@ export class Parser {
       this.next();
       const savedLit = this.structLitAllowed;
       this.structLitAllowed = true;
-      if (this.eat(")")) { this.structLitAllowed = savedLit; return { k: "tuple", elems: [], line: t.line }; }
+      if (this.eat(")")) {
+        this.structLitAllowed = savedLit;
+        return { k: "tuple", elems: [], line: t.line };
+      }
       const first = this.parseExpr();
       if (this.eat(",")) {
         const elems = [first];
@@ -882,8 +1271,19 @@ export class Parser {
         elems.push(this.parseExpr());
         if (!this.eat(",")) break;
       }
+      // Array repeat: [elem; len] (single element + ';' + length expression).
+      let repeatLen: Expr | null = null;
+      if (this.eat(";")) {
+        if (elems.length !== 1) {
+          throw new ParseError(
+            "array repeat '[elem; len]' takes exactly one element",
+            t.line,
+          );
+        }
+        repeatLen = this.parseExpr();
+      }
       this.expect("]");
-      return { k: "array", elems, line: t.line };
+      return { k: "array", elems, repeatLen, line: t.line };
     }
     if (t.t === "num" || t.t === "str" || t.t === "char") {
       this.next();
@@ -904,7 +1304,8 @@ export class Parser {
         }
         this.next();
         const seg = this.next();
-        if (seg.t !== "id") throw new ParseError(`expected path segment after '::', got '${seg.v}'`, seg.line);
+        if (seg.t !== "id")
+          throw new ParseError(`expected path segment after '::', got '${seg.v}'`, seg.line);
         segs.push(seg.v);
       }
       // Macro invocation: name! (...) | name! [...] | name! {...}
@@ -919,7 +1320,12 @@ export class Parser {
         }
       }
       // Struct literal (capitalised path or Self), when allowed.
-      if (this.structLitAllowed && this.is("{") && segs.length > 0 && (isCapitalised(segs[segs.length - 1]!) || segs[segs.length - 1] === "Self")) {
+      if (
+        this.structLitAllowed &&
+        this.is("{") &&
+        segs.length > 0 &&
+        (isCapitalised(segs[segs.length - 1]!) || segs[segs.length - 1] === "Self")
+      ) {
         // Heuristic guard: a following `:`-style field list vs block. Struct-lit
         // fields are `ident` [':' expr] separated by commas; try it speculatively
         // only when the token after '{' is an identifier.
@@ -1038,8 +1444,10 @@ export class Parser {
       this.next();
       const elems: Pattern[] = [];
       while (!this.is("]")) {
-        if (this.is("..")) { this.next(); elems.push({ k: "wildcard", line: t.line }); }
-        else elems.push(this.parsePattern());
+        if (this.is("..")) {
+          this.next();
+          elems.push({ k: "wildcard", line: t.line });
+        } else elems.push(this.parsePattern());
         if (!this.eat(",")) break;
       }
       this.expect("]");
@@ -1057,7 +1465,10 @@ export class Parser {
       return { k: "literal", v, tokKind: t.t, line: t.line };
     }
     if (t.t === "id") {
-      if (t.v === "_") { this.next(); return { k: "wildcard", line: t.line }; }
+      if (t.v === "_") {
+        this.next();
+        return { k: "wildcard", line: t.line };
+      }
       const segs = [this.next().v];
       while (this.is("::")) {
         this.next();
@@ -1103,8 +1514,25 @@ export function joinRaw(toks: Token[]): string {
   for (const t of toks) {
     if (out === "") out = t.v;
     else if (t.v === "(" && prev !== null && prev.t === "id") out += t.v;
-    else if (t.v === "," || t.v === "." || t.v === "::" || t.v === ")" || t.v === "]" || t.v === ">" || t.v === ";" || t.v === ":") out += t.v;
-    else if (out.endsWith("(") || out.endsWith("[") || out.endsWith("<") || out.endsWith("::") || out.endsWith(".")) out += t.v;
+    else if (
+      t.v === "," ||
+      t.v === "." ||
+      t.v === "::" ||
+      t.v === ")" ||
+      t.v === "]" ||
+      t.v === ">" ||
+      t.v === ";" ||
+      t.v === ":"
+    )
+      out += t.v;
+    else if (
+      out.endsWith("(") ||
+      out.endsWith("[") ||
+      out.endsWith("<") ||
+      out.endsWith("::") ||
+      out.endsWith(".")
+    )
+      out += t.v;
     else out += " " + t.v;
     prev = t;
   }

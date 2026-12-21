@@ -4,7 +4,12 @@ import { existsSync, readFileSync } from "node:fs";
 import { release as osRelease } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildCheckSandboxArgv, compilerCacheDir, FIRST_BUILD_MESSAGE, sanitizedCrateName } from "@skott-lang/compiler-adapter";
+import {
+  buildCheckSandboxArgv,
+  compilerCacheDir,
+  FIRST_BUILD_MESSAGE,
+  sanitizedCrateName,
+} from "@skott-lang/compiler-adapter";
 import type { SourceInput } from "@skott-lang/compiler-adapter";
 import {
   auditRefusalRecord,
@@ -20,14 +25,32 @@ import {
   type RunSpec,
 } from "@skott-lang/policy-sandbox";
 import { SCHEMA_VERSION, type JobSpec, type LemmaIndex } from "@skott-lang/protocol";
-import { COMMANDS, USAGE, UsageError, parseArgv, unsafeScopeError, type ParsedArgs } from "./argv.ts";
-import type { decide as jeevesDecideFn, DecisionProvider, JeevesExecutor, LlmProvider } from "@skott-lang/jeeves";
+import {
+  COMMANDS,
+  USAGE,
+  UsageError,
+  parseArgv,
+  unsafeScopeError,
+  type ParsedArgs,
+} from "./argv.ts";
+import type {
+  decide as jeevesDecideFn,
+  DecisionProvider,
+  JeevesExecutor,
+  LlmProvider,
+} from "@skott-lang/jeeves";
 import { runAskCommand } from "./ask.ts";
 import { runConfigCommand, resolveHome } from "./config.ts";
 import { coreBuild, coreCheck, coreSetup } from "./core.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { EXIT_CODES, EXIT_CODE_MEANINGS, mapProgrammeExit } from "./exit-codes.ts";
-import { readCompilerPin, readEdition, readRemoteConfig, readRemoteCpuset, SUPPORTED_EDITION } from "./pin.ts";
+import {
+  readCompilerPin,
+  readEdition,
+  readRemoteConfig,
+  readRemoteCpuset,
+  SUPPORTED_EDITION,
+} from "./pin.ts";
 import {
   assertSafeRemotePath,
   buildRemoteRunSshArgs,
@@ -68,7 +91,10 @@ export interface MainSeams {
   /** Kernel release of the local executing host (tests inject "5.15.0-208-generic" / "7.0.0-29-generic"). */
   kernelRelease?: string;
   /** Local `skott run` execution seam (default: policy-sandbox runSandboxed). */
-  localRun?: (spec: RunSpec, seams: GateSeams) => Promise<Pick<RunResult, "exitCode" | "stdout" | "stderr">>;
+  localRun?: (
+    spec: RunSpec,
+    seams: GateSeams,
+  ) => Promise<Pick<RunResult, "exitCode" | "stdout" | "stderr">>;
   /** Routed-run transport fakes (tests); default is real ssh/rsync. */
   runTransport?: RemoteTransportSeams;
   /** Jeeves decide override (tests); default is the real endpoint client. */
@@ -90,7 +116,11 @@ export interface MainSeams {
  * Returns null for protocol-only commands with no CLI dispatch
  * (lookup family): the loop has already previewed them.
  */
-function cliArgvForRequest(request: { command: string; args?: readonly string[]; payload?: unknown }): string[] | null {
+function cliArgvForRequest(request: {
+  command: string;
+  args?: readonly string[];
+  payload?: unknown;
+}): string[] | null {
   const args = [...(request.args ?? [])];
   if (request.command === "config-get") return ["config", "get", ...args];
   if (request.command === "config-set") return ["config", "set", ...args];
@@ -121,7 +151,8 @@ function readSources(paths: string[], root: string): SourceInput[] {
       console.error(`[cli.check] reading ${p} failed`, error);
       throw new UsageError(`cannot read source ${p}`);
     }
-    if (content.length > MAX_SOURCE_BYTES) throw new UsageError(`source ${p} exceeds ${MAX_SOURCE_BYTES} bytes`);
+    if (content.length > MAX_SOURCE_BYTES)
+      throw new UsageError(`source ${p} exceeds ${MAX_SOURCE_BYTES} bytes`);
     return { path: p, content };
   });
 }
@@ -134,7 +165,14 @@ function readSources(paths: string[], root: string): SourceInput[] {
  */
 function finalJsonLine(command: string, exit: number, extra: Record<string, unknown> = {}): string {
   const meaning = EXIT_CODE_MEANINGS[exit as keyof typeof EXIT_CODE_MEANINGS] ?? "unknown";
-  return JSON.stringify({ schemaVersion: SCHEMA_VERSION, command, exit, ok: exit === EXIT_CODES.ok, meaning, ...extra });
+  return JSON.stringify({
+    schemaVersion: SCHEMA_VERSION,
+    command,
+    exit,
+    ok: exit === EXIT_CODES.ok,
+    meaning,
+    ...extra,
+  });
 }
 
 function emitJsonEvent(writeOut: (t: string) => void, obj: Record<string, unknown>): void {
@@ -150,7 +188,8 @@ async function runConfig(parsed: ParsedArgs, seams: MainSeams): Promise<number> 
   const result = runConfigCommand({ paths: parsed.paths, homeDir: resolveHome(env) });
   if (parsed.json) {
     for (const line of result.lines) writeErr(line);
-    if (result.data !== null) emitJsonEvent(writeOut, { event: "config", command: "config", ...result.data });
+    if (result.data !== null)
+      emitJsonEvent(writeOut, { event: "config", command: "config", ...result.data });
   } else {
     for (const line of result.lines) writeOut(line);
   }
@@ -175,7 +214,13 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   const runtimeArgs = parsed.paths.slice(1);
   if (parsed.unsafeNoSandbox) {
     auditRefusalRecord(
-      { command: "run", argv: ["skott", "run"], projectRoot: root, actor: parsed.actor, unsafeNoSandbox: true },
+      {
+        command: "run",
+        argv: ["skott", "run"],
+        projectRoot: root,
+        actor: parsed.actor,
+        unsafeNoSandbox: true,
+      },
       gate,
     );
     writeErr("--unsafe-no-sandbox covers only check and build, never run (INTERIM-UNSAFE scope)");
@@ -206,7 +251,9 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   if (isSource) {
     const edition = readEdition(root);
     if (edition !== null && edition !== SUPPORTED_EDITION) {
-      writeErr(`skott: [language].edition ${JSON.stringify(edition)} is not supported (supported: ${SUPPORTED_EDITION}); edit skott.toml or run skott migrate when a migrator exists`);
+      writeErr(
+        `skott: [language].edition ${JSON.stringify(edition)} is not supported (supported: ${SUPPORTED_EDITION}); edit skott.toml or run skott migrate when a migrator exists`,
+      );
       return EXIT_CODES.usage;
     }
   }
@@ -220,7 +267,9 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
       return EXIT_CODES.envMissing;
     }
     if (!isSource && !existsSync(resolve(root, target))) {
-      writeErr(`skott run: target ${target} is not a source (.rt/.rs) and no local artefact file exists at ${resolve(root, target)}`);
+      writeErr(
+        `skott run: target ${target} is not a source (.rt/.rs) and no local artefact file exists at ${resolve(root, target)}`,
+      );
       return EXIT_CODES.usage;
     }
     return runRoutedRun({
@@ -240,7 +289,9 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
     });
   }
   if (belowFloor) {
-    writeErr(`skott run --local: kernel ${kernel} is below the ${RUN_KERNEL_FLOOR} run floor on this host; refusing local execution (exit 3) — drop --local to route to the configured run host`);
+    writeErr(
+      `skott run --local: kernel ${kernel} is below the ${RUN_KERNEL_FLOOR} run floor on this host; refusing local execution (exit 3) — drop --local to route to the configured run host`,
+    );
     return EXIT_CODES.envMissing;
   }
   // Local execution on a kernel >= 6.18 Linux host: build first when
@@ -248,8 +299,12 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   const localRun = seams.localRun ?? (async (spec: RunSpec, s: GateSeams) => runSandboxed(spec, s));
   const emitOutput = (stdout: string, stderr: string): void => {
     if (parsed.json) {
-      for (const line of stdout.split("\n")) if (line.length > 0) emitJsonEvent(writeOut, { event: "run-output", stream: "stdout", line });
-      for (const line of stderr.split("\n")) if (line.length > 0) emitJsonEvent(writeOut, { event: "run-output", stream: "stderr", line });
+      for (const line of stdout.split("\n"))
+        if (line.length > 0)
+          emitJsonEvent(writeOut, { event: "run-output", stream: "stdout", line });
+      for (const line of stderr.split("\n"))
+        if (line.length > 0)
+          emitJsonEvent(writeOut, { event: "run-output", stream: "stderr", line });
     } else {
       if (stdout.length > 0) writeOut(stdout.trimEnd());
       if (stderr.length > 0) writeErr(stderr.trimEnd().split("\n").join("\n"));
@@ -260,7 +315,9 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
     if (isSource) {
       const compilerTree = env.SKOTT_COMPILER_TREE;
       if (compilerTree === undefined) {
-        writeErr("skott run: no compiler tree configured (SKOTT_COMPILER_TREE) to build the target — run `skott doctor`, set up the compiler, or route with [remote].runHost + [remote].host");
+        writeErr(
+          "skott run: no compiler tree configured (SKOTT_COMPILER_TREE) to build the target — run `skott doctor`, set up the compiler, or route with [remote].runHost + [remote].host",
+        );
         return EXIT_CODES.envMissing;
       }
       let pin;
@@ -277,16 +334,26 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
       const built = await coreBuild({
         actor: parsed.actor,
         source: first,
-        compiler: { rev: pin.rev, compilerTree, bazelPath: env.SKOTT_BAZEL ?? "bazel", outputUserRoot: env.SKOTT_OUTPUT_USER_ROOT ?? join(root, ".skott", "bazel-root"), projectRoot: root },
+        compiler: {
+          rev: pin.rev,
+          compilerTree,
+          bazelPath: env.SKOTT_BAZEL ?? "bazel",
+          outputUserRoot: env.SKOTT_OUTPUT_USER_ROOT ?? join(root, ".skott", "bazel-root"),
+          projectRoot: root,
+        },
         seams: gate,
       });
       if (!built.ok) {
-        for (const d of built.diagnostics) writeErr(`${d.file}:${d.span.startLine}:${d.span.startCol} ${d.code} ${d.message}`);
+        for (const d of built.diagnostics)
+          writeErr(`${d.file}:${d.span.startLine}:${d.span.startCol} ${d.code} ${d.message}`);
         return EXIT_CODES.proofFailed;
       }
       const crate = basename(built.target).split(":").pop() ?? built.target;
       artefact = join(compilerTree, "bazel-bin", "tests", "skott_e02s07", crate, crate);
-      if (!parsed.json) writeErr(`skott run: built ${built.target} (kernel ${kernel} meets the ${RUN_KERNEL_FLOOR} floor; executing locally in the sandbox)`);
+      if (!parsed.json)
+        writeErr(
+          `skott run: built ${built.target} (kernel ${kernel} meets the ${RUN_KERNEL_FLOOR} floor; executing locally in the sandbox)`,
+        );
     } else {
       artefact = resolve(root, target);
       if (!existsSync(artefact)) {
@@ -295,7 +362,14 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
       }
     }
     const ran = await localRun(
-      { command: "run", argv: [artefact, ...runtimeArgs], cwd: root, projectRoot: root, actor: parsed.actor, hostRole: "run" },
+      {
+        command: "run",
+        argv: [artefact, ...runtimeArgs],
+        cwd: root,
+        projectRoot: root,
+        actor: parsed.actor,
+        hostRole: "run",
+      },
       gate,
     );
     emitOutput(ran.stdout, ran.stderr);
@@ -341,7 +415,8 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
   // dispatch and must not re-dispatch remotely from inside the
   // sandbox (no network there). An explicit `--remote` flag and the
   // macOS never-local rule still win over `--local`.
-  const wantsRemote = parsed.remote !== null || (remoteHost !== null && !parsed.local) || platform === "darwin";
+  const wantsRemote =
+    parsed.remote !== null || (remoteHost !== null && !parsed.local) || platform === "darwin";
   // An invalid [remote] config is an error only when remote mode is
   // actually selected; a purely local Linux check warns and continues.
   if (remoteCfgError !== null && wantsRemote) {
@@ -351,14 +426,23 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
   }
   if (remoteCfgError !== null) {
     console.error("[cli] [remote] config read failed (ignored for local run)", remoteCfgError);
-    writeErr(`warning: invalid [remote] config ignored for this local run: ${remoteCfgError instanceof Error ? remoteCfgError.message : "see stderr log"}`);
+    writeErr(
+      `warning: invalid [remote] config ignored for this local run: ${remoteCfgError instanceof Error ? remoteCfgError.message : "see stderr log"}`,
+    );
   }
   if (wantsRemote) {
     if (remoteCfg === null) remoteCfg = readRemoteConfig(root);
     if (parsed.unsafeNoSandbox) {
       try {
         authorize(
-          { command: parsed.command, argv: [env.SKOTT_BAZEL ?? "bazel", "build"], projectRoot: root, actor: parsed.actor, unsafeNoSandbox: true, remote: true },
+          {
+            command: parsed.command,
+            argv: [env.SKOTT_BAZEL ?? "bazel", "build"],
+            projectRoot: root,
+            actor: parsed.actor,
+            unsafeNoSandbox: true,
+            remote: true,
+          },
           gate,
         );
       } catch (error) {
@@ -370,7 +454,14 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
         return 4;
       }
       auditRefusalRecord(
-        { command: parsed.command, argv: [env.SKOTT_BAZEL ?? "bazel", "build"], projectRoot: root, actor: parsed.actor, unsafeNoSandbox: true, remote: true },
+        {
+          command: parsed.command,
+          argv: [env.SKOTT_BAZEL ?? "bazel", "build"],
+          projectRoot: root,
+          actor: parsed.actor,
+          unsafeNoSandbox: true,
+          remote: true,
+        },
         gate,
       );
       writeErr("--unsafe-no-sandbox never covers a remote host (INTERIM-UNSAFE scope)");
@@ -466,7 +557,9 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
   // (exit 2 + hint), independent of the compiler pin.
   const edition = readEdition(root);
   if (edition !== null && edition !== SUPPORTED_EDITION) {
-    writeErr(`skott: [language].edition ${JSON.stringify(edition)} is not supported (supported: ${SUPPORTED_EDITION}); edit skott.toml or run skott migrate when a migrator exists`);
+    writeErr(
+      `skott: [language].edition ${JSON.stringify(edition)} is not supported (supported: ${SUPPORTED_EDITION}); edit skott.toml or run skott migrate when a migrator exists`,
+    );
     return EXIT_CODES.usage;
   }
   let sources: SourceInput[];
@@ -523,7 +616,9 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
       },
       gate,
     );
-    writeErr(`skott: SKOTT_COMPILER_TREE ${compilerTree} has no MODULE.bazel — point it at the Bazel workspace directory containing MODULE.bazel`);
+    writeErr(
+      `skott: SKOTT_COMPILER_TREE ${compilerTree} has no MODULE.bazel — point it at the Bazel workspace directory containing MODULE.bazel`,
+    );
     return 3;
   }
   try {
@@ -548,14 +643,20 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
           proved: row.proved?.ok ?? null,
           verdict: row.verdict,
         });
-        for (const d of [...(row.unproved?.diagnostics ?? []), ...(row.proved?.diagnostics ?? [])]) {
+        for (const d of [
+          ...(row.unproved?.diagnostics ?? []),
+          ...(row.proved?.diagnostics ?? []),
+        ]) {
           emitJsonEvent(seams.writeOut ?? console.log, { event: "diagnostic", diagnostic: d });
         }
       } else {
         (seams.writeOut ?? console.log)(
           `${row.source}: unproved=${col(row.unproved?.ok ?? null)} proved=${col(row.proved?.ok ?? null)} verdict=${row.verdict}`,
         );
-        for (const d of [...(row.unproved?.diagnostics ?? []), ...(row.proved?.diagnostics ?? [])]) {
+        for (const d of [
+          ...(row.unproved?.diagnostics ?? []),
+          ...(row.proved?.diagnostics ?? []),
+        ]) {
           writeErr(`${d.file}:${d.span.startLine}:${d.span.startCol} ${d.code} ${d.message}`);
         }
       }
@@ -590,7 +691,9 @@ async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   };
   if (parsed.unsafeNoSandbox) {
     auditRefusalRecord(setupSpec, gate);
-    writeErr("--unsafe-no-sandbox never covers compiler setup; setup is a separate ask-first action");
+    writeErr(
+      "--unsafe-no-sandbox never covers compiler setup; setup is a separate ask-first action",
+    );
     return 4;
   }
   if (parsed.dryRun) {
@@ -607,16 +710,23 @@ async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
     const cacheDir = compilerCacheDir(dryPin.sha256, env.HOME ?? undefined);
     const seedSource =
       env.SKOTT_SEED_BINARY ??
-      (env.SKOTT_COMPILER_TREE !== undefined ? join(env.SKOTT_COMPILER_TREE, "rattle", "build", "rattle") : undefined);
+      (env.SKOTT_COMPILER_TREE !== undefined
+        ? join(env.SKOTT_COMPILER_TREE, "rattle", "build", "rattle")
+        : undefined);
     const argv = buildSandboxArgv({
       command: "setup",
-      argv: seedSource !== undefined ? ["/bin/cp", seedSource, join(cacheDir, "rattle")] : ["skott", "setup"],
+      argv:
+        seedSource !== undefined
+          ? ["/bin/cp", seedSource, join(cacheDir, "rattle")]
+          : ["skott", "setup"],
       projectRoot: root,
       actor: parsed.actor,
       network: true,
       cacheDir,
       yes: true,
-      ...(env.SKOTT_COMPILER_TREE !== undefined ? { readOnlyBinds: [env.SKOTT_COMPILER_TREE] } : {}),
+      ...(env.SKOTT_COMPILER_TREE !== undefined
+        ? { readOnlyBinds: [env.SKOTT_COMPILER_TREE] }
+        : {}),
     });
     writeOut(JSON.stringify(argv));
     return 0;
@@ -626,7 +736,9 @@ async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   else writeOut(FIRST_BUILD_MESSAGE);
   if (!parsed.yes) {
     auditRefusalRecord(setupSpec, gate);
-    writeErr("compiler setup refused: pass --yes after reading the first-build cost (setup also needs a TTY confirmation)");
+    writeErr(
+      "compiler setup refused: pass --yes after reading the first-build cost (setup also needs a TTY confirmation)",
+    );
     return 3;
   }
   const isTty = seams.stdinIsTTY ?? gate.stdinIsTTY;
@@ -635,7 +747,7 @@ async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
     writeErr("compiler setup refused: no TTY confirmation available (fail closed)");
     return 3;
   }
-  gate.writeStderr("compiler setup (network on, fetch/verify/build) — type \"yes\" to continue: ");
+  gate.writeStderr('compiler setup (network on, fetch/verify/build) — type "yes" to continue: ');
   if (gate.promptYes().trim() !== "yes") {
     auditRefusalRecord(setupSpec, gate);
     writeErr("compiler setup declined");
@@ -662,8 +774,14 @@ async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
       projectRoot: root,
       seams: gate,
     });
-    if (parsed.json) writeErr(result.cacheHit ? `cache hit: ${result.cacheDir}` : `compiler ready: ${result.cacheDir}`);
-    else writeOut(result.cacheHit ? `cache hit: ${result.cacheDir}` : `compiler ready: ${result.cacheDir}`);
+    if (parsed.json)
+      writeErr(
+        result.cacheHit ? `cache hit: ${result.cacheDir}` : `compiler ready: ${result.cacheDir}`,
+      );
+    else
+      writeOut(
+        result.cacheHit ? `cache hit: ${result.cacheDir}` : `compiler ready: ${result.cacheDir}`,
+      );
     return 0;
   } catch (error) {
     if (error instanceof SandboxRefusal) {
@@ -725,8 +843,13 @@ async function runRemoteRunCommand(parsed: ParsedArgs, seams: MainSeams): Promis
       if (/^[A-Za-z0-9_-]+$/.test(jobSpecText.trim())) {
         wireSpec = jobSpecText.trim();
       } else {
-        console.error("[cli.remote-run proxy] JobSpec re-encode failed; refusing to forward raw text over ssh", error);
-        writeErr("remote-run over ssh requires a typed JobSpec JSON object (or its base64url form)");
+        console.error(
+          "[cli.remote-run proxy] JobSpec re-encode failed; refusing to forward raw text over ssh",
+          error,
+        );
+        writeErr(
+          "remote-run over ssh requires a typed JobSpec JSON object (or its base64url form)",
+        );
         return 2;
       }
     }
@@ -738,10 +861,18 @@ async function runRemoteRunCommand(parsed: ParsedArgs, seams: MainSeams): Promis
       return 2;
     }
     try {
-      const res = await runSsh(parsed.remote, [SKOTT_REMOTE_BIN, "remote-run", wireSpec, sessionDir]);
-      if (res.stdout.trim().length > 0) for (const line of res.stdout.split("\n")) if (line.trim().length > 0) writeOut(line);
+      const res = await runSsh(parsed.remote, [
+        SKOTT_REMOTE_BIN,
+        "remote-run",
+        wireSpec,
+        sessionDir,
+      ]);
+      if (res.stdout.trim().length > 0)
+        for (const line of res.stdout.split("\n")) if (line.trim().length > 0) writeOut(line);
       if (res.stderr.trim().length > 0) writeErr(res.stderr.trim());
-      return res.exitCode === 0 || res.exitCode === 2 || res.exitCode === 3 || res.exitCode === 4 ? res.exitCode : 3;
+      return res.exitCode === 0 || res.exitCode === 2 || res.exitCode === 3 || res.exitCode === 4
+        ? res.exitCode
+        : 3;
     } catch (error) {
       console.error("[cli.remote-run proxy]", error);
       writeErr("remote-run over ssh failed; see stderr log");
@@ -787,7 +918,9 @@ async function runRemoteTailCommand(parsed: ParsedArgs, seams: MainSeams): Promi
       });
     }
     if (host !== null && (parsed.session !== null || parsed.job !== null)) {
-      writeErr("remote-tail over ssh requires both --session <id> and --job <id> (or --remote with --session-dir/--job)");
+      writeErr(
+        "remote-tail over ssh requires both --session <id> and --job <id> (or --remote with --session-dir/--job)",
+      );
       return 2;
     }
     if (parsed.remote !== null) {
@@ -797,7 +930,15 @@ async function runRemoteTailCommand(parsed: ParsedArgs, seams: MainSeams): Promi
   }
   if (parsed.remote !== null && parsed.sessionDir !== null && parsed.job !== null) {
     const proxy = seams.remoteTailProxy ?? runRemoteTailProxy;
-    return proxy({ host: parsed.remote, sessionDir: parsed.sessionDir, jobId: parsed.job, since: parsed.since, dryRun: parsed.dryRun, writeOut, writeErr });
+    return proxy({
+      host: parsed.remote,
+      sessionDir: parsed.sessionDir,
+      jobId: parsed.job,
+      since: parsed.since,
+      dryRun: parsed.dryRun,
+      writeOut,
+      writeErr,
+    });
   }
   return handleRemoteTail({
     ...(parsed.paths[0] !== undefined ? { jobDir: parsed.paths[0] } : {}),
@@ -832,7 +973,9 @@ async function runDoctorCleanCommand(parsed: ParsedArgs, seams: MainSeams): Prom
   }
   const host = parsed.remote ?? cfg.host;
   if (host === null) {
-    writeErr(`doctor --clean needs a remote host: set [remote].host or pass --remote <user@host|alias> (install: ${installCommandFor("skott@<build-host>")})`);
+    writeErr(
+      `doctor --clean needs a remote host: set [remote].host or pass --remote <user@host|alias> (install: ${installCommandFor("skott@<build-host>")})`,
+    );
     return 3;
   }
   const gate = seams.gate ?? defaultGateSeams();
@@ -844,13 +987,18 @@ async function runDoctorCleanCommand(parsed: ParsedArgs, seams: MainSeams): Prom
     writeOut,
     writeErr,
     confirm: () => {
-      writeErr(`doctor --clean: delete the stale remote session dirs listed above on ${host}? Type "yes" to continue: `);
+      writeErr(
+        `doctor --clean: delete the stale remote session dirs listed above on ${host}? Type "yes" to continue: `,
+      );
       return gate.promptYes().trim() === "yes";
     },
   });
 }
 
-export async function main(argv: readonly string[] = process.argv.slice(2), seams: MainSeams = {}): Promise<number> {
+export async function main(
+  argv: readonly string[] = process.argv.slice(2),
+  seams: MainSeams = {},
+): Promise<number> {
   const writeOut = seams.writeOut ?? ((t: string) => console.log(t));
   const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
   let parsed: ParsedArgs;
@@ -891,13 +1039,22 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
       if (parsed.unsafeNoSandbox) {
         const gate = seams.gate ?? defaultGateSeams();
         auditRefusalRecord(
-          { command: "doctor", argv: ["skott", "doctor"], projectRoot: seams.cwd ?? process.cwd(), actor: parsed.actor, unsafeNoSandbox: true },
+          {
+            command: "doctor",
+            argv: ["skott", "doctor"],
+            projectRoot: seams.cwd ?? process.cwd(),
+            actor: parsed.actor,
+            unsafeNoSandbox: true,
+          },
           gate,
         );
-        writeErr("--unsafe-no-sandbox covers only check and build, never doctor (INTERIM-UNSAFE scope)");
+        writeErr(
+          "--unsafe-no-sandbox covers only check and build, never doctor (INTERIM-UNSAFE scope)",
+        );
         return finish(EXIT_CODES.policyRefused);
       }
-      if (parsed.clean || parsed.listOnly || parsed.deleteOnly) return finish(await runDoctorCleanCommand(parsed, seams));
+      if (parsed.clean || parsed.listOnly || parsed.deleteOnly)
+        return finish(await runDoctorCleanCommand(parsed, seams));
       return finish(await runDoctorCommand(undefined, writeOut, { json: parsed.json, writeErr }));
     }
     case "config":
@@ -922,7 +1079,9 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
         gate,
       );
       if (parsed.unsafeNoSandbox) {
-        writeErr("--unsafe-no-sandbox covers only check and build, never mcp (INTERIM-UNSAFE scope)");
+        writeErr(
+          "--unsafe-no-sandbox covers only check and build, never mcp (INTERIM-UNSAFE scope)",
+        );
         return finish(EXIT_CODES.policyRefused);
       }
       writeErr("skott mcp: not available yet (lands in E03-S07)");
@@ -936,7 +1095,11 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
       // wrapper has exported the build-host env. Prints the compiler
       // tree location so the routed-run client can pull the built
       // artefact; a bare `printenv` over ssh would NOT see it.
-      writeOut(JSON.stringify({ SKOTT_COMPILER_TREE: (seams.env ?? process.env).SKOTT_COMPILER_TREE ?? null }));
+      writeOut(
+        JSON.stringify({
+          SKOTT_COMPILER_TREE: (seams.env ?? process.env).SKOTT_COMPILER_TREE ?? null,
+        }),
+      );
       return EXIT_CODES.ok;
     case "remote-run":
       return finish(await runRemoteRunCommand(parsed, seams));
@@ -954,10 +1117,18 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
       if (parsed.unsafeNoSandbox) {
         const gate = seams.gate ?? defaultGateSeams();
         auditRefusalRecord(
-          { command: "ask", argv: ["skott", "ask"], projectRoot: seams.cwd ?? process.cwd(), actor: parsed.actor, unsafeNoSandbox: true },
+          {
+            command: "ask",
+            argv: ["skott", "ask"],
+            projectRoot: seams.cwd ?? process.cwd(),
+            actor: parsed.actor,
+            unsafeNoSandbox: true,
+          },
           gate,
         );
-        writeErr("--unsafe-no-sandbox covers only check and build, never a Jeeves ask (INTERIM-UNSAFE scope)");
+        writeErr(
+          "--unsafe-no-sandbox covers only check and build, never a Jeeves ask (INTERIM-UNSAFE scope)",
+        );
         return finish(EXIT_CODES.policyRefused);
       }
       const env = seams.env ?? process.env;
@@ -966,7 +1137,9 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
         (async (request) => {
           const cliArgv = cliArgvForRequest(request);
           if (cliArgv === null) {
-            writeErr(`jeeves: no CLI dispatch for ${request.command}; preview only (nothing executed)`);
+            writeErr(
+              `jeeves: no CLI dispatch for ${request.command}; preview only (nothing executed)`,
+            );
             return EXIT_CODES.ok;
           }
           return main(cliArgv, seams);
@@ -984,9 +1157,13 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
           projectRoot: seams.cwd ?? process.cwd(),
           execute: jeevesExecute,
           ...(seams.jeevesDecide !== undefined ? { decideFn: seams.jeevesDecide } : {}),
-          ...(seams.jeevesNextDecision !== undefined ? { nextDecision: seams.jeevesNextDecision } : {}),
+          ...(seams.jeevesNextDecision !== undefined
+            ? { nextDecision: seams.jeevesNextDecision }
+            : {}),
           ...(seams.jeevesLemmaIndex !== undefined ? { lemmaIndex: seams.jeevesLemmaIndex } : {}),
-          ...(seams.jeevesEscalationProvider !== undefined ? { escalationProvider: seams.jeevesEscalationProvider } : {}),
+          ...(seams.jeevesEscalationProvider !== undefined
+            ? { escalationProvider: seams.jeevesEscalationProvider }
+            : {}),
         }),
       );
     }
@@ -1008,7 +1185,9 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
         gate,
       );
       if (parsed.unsafeNoSandbox) {
-        writeErr(`--unsafe-no-sandbox covers only check and build, never ${parsed.command} (INTERIM-UNSAFE scope)`);
+        writeErr(
+          `--unsafe-no-sandbox covers only check and build, never ${parsed.command} (INTERIM-UNSAFE scope)`,
+        );
         return finish(EXIT_CODES.policyRefused);
       }
       writeErr(`skott ${parsed.command} lands in a later epic; see USAGE`);

@@ -37,8 +37,18 @@ export const CORE_PACKAGE_NAME = "@skott-lang/cli/core" as const;
 export { FIRST_BUILD_MESSAGE };
 
 /** E03-S04 (R20): start a detached job; returns {jobId} immediately (AC1). The inner command spawns only via policy-sandbox runSandboxed inside the host. */
-export function coreStartJob(args: { spec: RunSpec & { actor: Actor }; jobsRoot?: string; queueDir?: string; host?: string }): StartJobResult {
-  return startJob({ spec: args.spec, ...(args.jobsRoot !== undefined ? { jobsRoot: args.jobsRoot } : {}), ...(args.queueDir !== undefined ? { queueDir: args.queueDir } : {}), ...(args.host !== undefined ? { host: args.host } : {}) });
+export function coreStartJob(args: {
+  spec: RunSpec & { actor: Actor };
+  jobsRoot?: string;
+  queueDir?: string;
+  host?: string;
+}): StartJobResult {
+  return startJob({
+    spec: args.spec,
+    ...(args.jobsRoot !== undefined ? { jobsRoot: args.jobsRoot } : {}),
+    ...(args.queueDir !== undefined ? { queueDir: args.queueDir } : {}),
+    ...(args.host !== undefined ? { host: args.host } : {}),
+  });
 }
 
 /** E03-S04: read tier `skott_get_job {jobId, sinceSeq?, severity?, limit?}` (AC2/AC3). */
@@ -53,15 +63,13 @@ export async function runCompilerStep(
   return seams !== undefined ? runSandboxed(spec, seams) : runSandboxed(spec);
 }
 
-export async function coreCheck(
-  args: {
-    actor: Actor;
-    sources: readonly SourceInput[];
-    compiler: Omit<CheckOptions, "actor" | "seams">;
-    mode?: "both" | "unproved" | "proved";
-    seams?: GateSeams;
-  },
-): Promise<CheckResult> {
+export async function coreCheck(args: {
+  actor: Actor;
+  sources: readonly SourceInput[];
+  compiler: Omit<CheckOptions, "actor" | "seams">;
+  mode?: "both" | "unproved" | "proved";
+  seams?: GateSeams;
+}): Promise<CheckResult> {
   return rattleAnthropicAdapter.check(args.sources, {
     ...args.compiler,
     actor: args.actor,
@@ -70,9 +78,12 @@ export async function coreCheck(
   });
 }
 
-export async function coreBuild(
-  args: { actor: Actor; source: SourceInput; compiler: Omit<CheckOptions, "actor" | "seams">; seams?: GateSeams },
-): Promise<BuildResult> {
+export async function coreBuild(args: {
+  actor: Actor;
+  source: SourceInput;
+  compiler: Omit<CheckOptions, "actor" | "seams">;
+  seams?: GateSeams;
+}): Promise<BuildResult> {
   return rattleAnthropicAdapter.build(args.source, {
     ...args.compiler,
     actor: args.actor,
@@ -130,7 +141,8 @@ export async function coreSetup(args: {
   let opts = args.opts;
   if (sandboxOk && opts.buildCompiler === undefined) {
     const seedSource =
-      opts.seedBinaryFrom ?? (opts.treeDir !== undefined ? join(opts.treeDir, "rattle", "build", "rattle") : undefined);
+      opts.seedBinaryFrom ??
+      (opts.treeDir !== undefined ? join(opts.treeDir, "rattle", "build", "rattle") : undefined);
     if (seedSource !== undefined) {
       const treeDir = opts.treeDir;
       opts = {
@@ -146,13 +158,22 @@ export async function coreSetup(args: {
               network: true,
               cacheDir,
               yes: true,
-              readOnlyBinds: [...new Set([treeDir, join(seedSource, "..", "..")].filter((p): p is string => p !== undefined))],
+              readOnlyBinds: [
+                ...new Set(
+                  [treeDir, join(seedSource, "..", "..")].filter(
+                    (p): p is string => p !== undefined,
+                  ),
+                ),
+              ],
             },
             seams,
           );
           spawnAudited = true;
           if (ran.exitCode !== 0) {
-            throw new SandboxRefusal(3, `sandboxed setup seed copy failed (exit ${ran.exitCode}): ${ran.stderr.slice(0, 200)}`);
+            throw new SandboxRefusal(
+              3,
+              `sandboxed setup seed copy failed (exit ${ran.exitCode}): ${ran.stderr.slice(0, 200)}`,
+            );
           }
           return dest;
         },

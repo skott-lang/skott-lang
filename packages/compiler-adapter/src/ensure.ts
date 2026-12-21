@@ -44,7 +44,11 @@ export interface EnsureOptions {
    * Either way the binary is verified to exist before any cache
    * marker is written — a marker never certifies a missing artifact.
    */
-  buildCompiler?: (cacheDir: string, pin: CompilerPin, treeDir: string | undefined) => Promise<string | void>;
+  buildCompiler?: (
+    cacheDir: string,
+    pin: CompilerPin,
+    treeDir: string | undefined,
+  ) => Promise<string | void>;
   /**
    * Borrow an already-built `rattle` binary from an existing built tree
    * (read-only copy) after `treeDir` passes the pin hash gate — the r38
@@ -109,7 +113,10 @@ async function verifiedBinary(cacheDir: string, marker: CacheMarker): Promise<st
  * `rattle/build/rattle` binary read-only into the cache instead of
  * rebuilding.
  */
-export async function ensureCompiler(pinInput: unknown, opts: EnsureOptions = {}): Promise<EnsureResult> {
+export async function ensureCompiler(
+  pinInput: unknown,
+  opts: EnsureOptions = {},
+): Promise<EnsureResult> {
   const pin = parsePin(pinInput);
   const log = opts.log ?? ((line: string) => console.log(line));
   const homeDir = opts.homeDir ?? homedir();
@@ -162,7 +169,10 @@ export async function ensureCompiler(pinInput: unknown, opts: EnsureOptions = {}
       opts.seedBinaryFrom ?? join(opts.treeDir ?? "", "rattle", "build", "rattle");
     binary = join(cacheDir, "rattle");
     await copyFile(sourceBinary, binary).catch((error: unknown) => {
-      console.error(`[compiler-adapter.ensureCompiler] seed copy from ${sourceBinary} failed`, error);
+      console.error(
+        `[compiler-adapter.ensureCompiler] seed copy from ${sourceBinary} failed`,
+        error,
+      );
       binary = null;
     });
   } else {
@@ -172,7 +182,13 @@ export async function ensureCompiler(pinInput: unknown, opts: EnsureOptions = {}
     );
   }
   // Fail closed: no verified artifact, no marker, no "ready".
-  if (binary === null || (await stat(binary).then((s) => s.isFile(), () => false)) !== true) {
+  if (
+    binary === null ||
+    (await stat(binary).then(
+      (s) => s.isFile(),
+      () => false,
+    )) !== true
+  ) {
     throw new EnsureError(
       3,
       `no compiler binary produced in ${cacheDir}; refusing to mark the cache ready`,

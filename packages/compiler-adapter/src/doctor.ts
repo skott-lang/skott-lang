@@ -1,7 +1,16 @@
 import { existsSync, readFileSync, readdirSync, statSync, statfsSync } from "node:fs";
 import { homedir, totalmem } from "node:os";
 import { join } from "node:path";
-import { captureReadonly, kernelAtLeastRunFloor, probeSandbox, RUN_KERNEL_FLOOR, unsandboxedAvailable, whichInPath, type HostRole, type SandboxProbe } from "@skott-lang/policy-sandbox";
+import {
+  captureReadonly,
+  kernelAtLeastRunFloor,
+  probeSandbox,
+  RUN_KERNEL_FLOOR,
+  unsandboxedAvailable,
+  whichInPath,
+  type HostRole,
+  type SandboxProbe,
+} from "@skott-lang/policy-sandbox";
 export type { HostRole } from "@skott-lang/policy-sandbox";
 export type { SandboxProbe } from "@skott-lang/policy-sandbox";
 
@@ -79,7 +88,11 @@ export function dirSizeBytes(dir: string, maxEntries = 20_000): number {
 
 const GIB = 1024 ** 3;
 
-export function defaultDoctorSeams(pathEnv: string = process.env.PATH ?? "", extraDirs: readonly string[] = [], hostRole: HostRole = "build"): DoctorSeams {
+export function defaultDoctorSeams(
+  pathEnv: string = process.env.PATH ?? "",
+  extraDirs: readonly string[] = [],
+  hostRole: HostRole = "build",
+): DoctorSeams {
   const dirs = [join(homedir(), ".cargo", "bin"), ...extraDirs];
   return {
     hostRole,
@@ -94,7 +107,6 @@ export function defaultDoctorSeams(pathEnv: string = process.env.PATH ?? "", ext
     sandboxProbe: () => probeSandbox({ role: hostRole }),
   };
 }
-
 
 function detectAvx2Default(): boolean {
   // AVX2 is an x86-64 feature; arm64 hosts (incl. Apple Silicon) cannot have it.
@@ -159,7 +171,10 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     id: "disk",
     label: "free disk",
     ok: freeGiB >= 32,
-    detail: freeGiB >= 0 ? `${freeGiB.toFixed(1)} GiB free at ${seams.diskPath} (need >= 32 GiB)` : "free disk unknown",
+    detail:
+      freeGiB >= 0
+        ? `${freeGiB.toFixed(1)} GiB free at ${seams.diskPath} (need >= 32 GiB)`
+        : "free disk unknown",
     hint: "free at least 32 GiB for the compiler cache and Bazel outputs",
   });
 
@@ -200,8 +215,11 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     id: "systemd-run",
     label: "systemd-run",
     ok: systemdRun !== null,
-    detail: systemdRun !== null ? systemdRun : "systemd-run not present (resource limits fall back to timeout/ulimit)",
-    hint: "install systemd (provides systemd-run) on systemd hosts — doctor requires it, so its absence fails this preflight (exit 3) even though limits fall back to timeout/ulimit", 
+    detail:
+      systemdRun !== null
+        ? systemdRun
+        : "systemd-run not present (resource limits fall back to timeout/ulimit)",
+    hint: "install systemd (provides systemd-run) on systemd hosts — doctor requires it, so its absence fails this preflight (exit 3) even though limits fall back to timeout/ulimit",
   });
 
   // E03-S05 AC8: remote doctor lists the transport/queue tools by name.
@@ -233,7 +251,9 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     id: "sandbox-userns",
     label: "sandbox userns",
     ok: probe.userns,
-    detail: probe.userns ? "unprivileged user namespaces work" : "unprivileged user namespaces unavailable",
+    detail: probe.userns
+      ? "unprivileged user namespaces work"
+      : "unprivileged user namespaces unavailable",
     hint: "use a host where `unshare --user --map-current-user true` works (do not loosen sysctls to force it)",
   });
   push({
@@ -243,7 +263,15 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     detail: `apparmor_restrict_unprivileged_userns = ${probe.apparmor}`,
     hint: "AppArmor restricts unprivileged userns on this host; check the bubblewrap AppArmor profile",
   });
-  const flagNames: readonly (keyof SandboxProbe["features"])[] = ["unshareNet", "unsharePid", "unshareIpc", "dieWithParent", "newSession", "clearenv", "capDrop"];
+  const flagNames: readonly (keyof SandboxProbe["features"])[] = [
+    "unshareNet",
+    "unsharePid",
+    "unshareIpc",
+    "dieWithParent",
+    "newSession",
+    "clearenv",
+    "capDrop",
+  ];
   const missingFlags = flagNames.filter((k) => !probe.features[k]);
   push({
     id: "sandbox-bwrap",
@@ -266,7 +294,11 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     id: "sandbox-bazel-smoke",
     label: "sandbox Bazel-in-bwrap",
     ok: isRun || probe.bazelInBwrap,
-    detail: isRun ? "n/a (run host)" : probe.bazelInBwrap ? "bazel runs inside bwrap --unshare-net" : "bazel-in-bwrap smoke failed or bazel missing",
+    detail: isRun
+      ? "n/a (run host)"
+      : probe.bazelInBwrap
+        ? "bazel runs inside bwrap --unshare-net"
+        : "bazel-in-bwrap smoke failed or bazel missing",
     hint: "install bazel and verify `bwrap --unshare-net … bazel --version` exits 0 (build hosts only)",
   });
   // E03-S11 AC5: run-tier sandbox (userns+bwrap+run argv, no Bazel)
@@ -276,7 +308,9 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     id: "sandbox-run-tier",
     label: "sandbox run-tier (no Bazel needed)",
     ok: runOk,
-    detail: runOk ? "userns+bwrap run-tier argv works (run host ready)" : "run-tier sandbox smoke failed (userns/bwrap)",
+    detail: runOk
+      ? "userns+bwrap run-tier argv works (run host ready)"
+      : "run-tier sandbox smoke failed (userns/bwrap)",
     hint: "a run host needs working unprivileged userns and bwrap with the run-tier flags; Bazel is NOT required there",
   });
   const floorOk = probe.platform === "linux" && kernelAtLeastRunFloor(probe.kernel);
@@ -323,5 +357,11 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
   // Run hosts never offer unsandboxed mode (no compiler there, and
   // `skott run` is never unsandboxed) — even when the build-role
   // probe verdict is false, which is the normal run-host state.
-  return { checks, ok, exitCode: ok ? 0 : 3, hostRole: role, unsandboxedAvailable: isRun ? false : unsandboxedAvailable(probe) };
+  return {
+    checks,
+    ok,
+    exitCode: ok ? 0 : 3,
+    hostRole: role,
+    unsandboxedAvailable: isRun ? false : unsandboxedAvailable(probe),
+  };
 }

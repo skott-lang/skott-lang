@@ -171,7 +171,9 @@ export function checkFiles(entries: readonly SourceFileEntry[]): string[] {
     for (const edge of collectImports(entry.source, entry.file)) {
       const spec = edge.specifier;
       if (spec === "<non-literal dynamic import>") {
-        violations.push(`${entry.file}: non-literal dynamic import is forbidden (specifier cannot be checked)`);
+        violations.push(
+          `${entry.file}: non-literal dynamic import is forbidden (specifier cannot be checked)`,
+        );
         continue;
       }
       if (

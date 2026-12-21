@@ -70,7 +70,10 @@ export function readProjectEscalationAllow(projectRoot: string): boolean {
       const m = /^allow\s*=\s*"?([^"\s#]+)"?/.exec(line);
       if (m !== null) {
         if (m[1] === "true") return true;
-        if (m[1] !== "false") console.error("[cli.pin] skott.toml [escalation] allow is not true/false; escalation allow treated as off");
+        if (m[1] !== "false")
+          console.error(
+            "[cli.pin] skott.toml [escalation] allow is not true/false; escalation allow treated as off",
+          );
         return false;
       }
     }
@@ -78,12 +81,18 @@ export function readProjectEscalationAllow(projectRoot: string): boolean {
   return false;
 }
 
-function readRemoteSectionLike(projectRoot: string, sectionName: string): Map<string, string> | null {
+function readRemoteSectionLike(
+  projectRoot: string,
+  sectionName: string,
+): Map<string, string> | null {
   let text: string;
   try {
     text = readFileSync(join(projectRoot, "skott.toml"), "utf8");
   } catch (error) {
-    console.error(`[cli.pin] no readable skott.toml in ${projectRoot}; [${sectionName}] section unavailable`, error);
+    console.error(
+      `[cli.pin] no readable skott.toml in ${projectRoot}; [${sectionName}] section unavailable`,
+      error,
+    );
     return null;
   }
   const out = new Map<string, string>();
@@ -120,7 +129,9 @@ function readRemoteSection(projectRoot: string): Map<string, string> | null {
   } catch {
     // Missing/unreadable skott.toml is a normal state (no [remote] section):
     // one plain line, no stack — over ssh this stderr becomes tail events.
-    console.error(`[cli.pin] no readable skott.toml in ${projectRoot}; [remote] section unavailable`);
+    console.error(
+      `[cli.pin] no readable skott.toml in ${projectRoot}; [remote] section unavailable`,
+    );
     return null;
   }
   const out = new Map<string, string>();
@@ -146,11 +157,15 @@ export function readRemoteConfig(projectRoot: string): RemoteConfig {
   const section = readRemoteSection(projectRoot);
   const host = section?.get("host") ?? null;
   if (host !== null && !REMOTE_HOST_RE.test(host)) {
-    throw new Error(`skott.toml [remote].host ${JSON.stringify(host)} is not a safe user@host or alias`);
+    throw new Error(
+      `skott.toml [remote].host ${JSON.stringify(host)} is not a safe user@host or alias`,
+    );
   }
   const runHost = section?.get("runHost") ?? null;
   if (runHost !== null && !REMOTE_HOST_RE.test(runHost)) {
-    throw new Error(`skott.toml [remote].runHost ${JSON.stringify(runHost)} is not a safe user@host or alias`);
+    throw new Error(
+      `skott.toml [remote].runHost ${JSON.stringify(runHost)} is not a safe user@host or alias`,
+    );
   }
   const dir = section?.get("dir") ?? DEFAULT_REMOTE_DIR;
   if (!dir.startsWith("/") || dir.includes("..") || /[\s;|&$`]/.test(dir)) {
@@ -160,7 +175,9 @@ export function readRemoteConfig(projectRoot: string): RemoteConfig {
   const rawCpuset = section?.get("cpuset") ?? null;
   if (rawCpuset !== null) {
     if (!/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(rawCpuset)) {
-      throw new Error(`skott.toml [remote].cpuset ${JSON.stringify(rawCpuset)} is not a valid taskset list`);
+      throw new Error(
+        `skott.toml [remote].cpuset ${JSON.stringify(rawCpuset)} is not a valid taskset list`,
+      );
     }
     cpuset = rawCpuset;
   }
@@ -191,7 +208,9 @@ export function readConfiguredRunHost(projectRoot: string): string | null {
       if (m !== null) {
         const runHost = m[1] ?? "";
         if (REMOTE_HOST_RE.test(runHost)) return runHost;
-        console.error("[cli.pin] skott.toml [remote].runHost is not a safe user@host or alias; doctor treats it as not configured");
+        console.error(
+          "[cli.pin] skott.toml [remote].runHost is not a safe user@host or alias; doctor treats it as not configured",
+        );
         return null;
       }
     }
@@ -209,7 +228,9 @@ export function readRemoteCpuset(projectRoot: string): string | null {
   try {
     text = readFileSync(join(projectRoot, "skott.toml"), "utf8");
   } catch {
-    console.error(`[cli.pin] no readable skott.toml in ${projectRoot}; [remote] cpuset unavailable`);
+    console.error(
+      `[cli.pin] no readable skott.toml in ${projectRoot}; [remote] cpuset unavailable`,
+    );
     return null;
   }
   let inRemote = false;
@@ -221,7 +242,9 @@ export function readRemoteCpuset(projectRoot: string): string | null {
       if (m === null) continue;
       const value = m[1] ?? "";
       if (!/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(value)) {
-        throw new Error(`skott.toml [remote].cpuset ${JSON.stringify(value)} is not a valid taskset list`);
+        throw new Error(
+          `skott.toml [remote].cpuset ${JSON.stringify(value)} is not a valid taskset list`,
+        );
       }
       return value;
     }

@@ -59,11 +59,23 @@ test("ensureCompiler: matching hash proceeds; second run reports cache hit (AC1 
   const sha = await computeCanonicalManifestHash(root);
   const pin = { repo: "https://github.com/anthropics/rattle", rev: REV, sha256: sha };
   const logs: string[] = [];
-  const first = await ensureCompiler(pin, { treeDir: root, homeDir: home, yes: true, log: (l) => logs.push(l) });
+  const first = await ensureCompiler(pin, {
+    treeDir: root,
+    homeDir: home,
+    yes: true,
+    log: (l) => logs.push(l),
+  });
   assert.equal(first.cacheHit, false);
-  const second = await ensureCompiler(pin, { treeDir: root, homeDir: home, log: (l) => logs.push(l) });
+  const second = await ensureCompiler(pin, {
+    treeDir: root,
+    homeDir: home,
+    log: (l) => logs.push(l),
+  });
   assert.equal(second.cacheHit, true, "second run must be a cache hit without --yes");
-  assert.ok(logs.some((l) => l.startsWith("cache hit:")), logs.join(" | "));
+  assert.ok(
+    logs.some((l) => l.startsWith("cache hit:")),
+    logs.join(" | "),
+  );
 });
 
 test("ensureCompiler: hash mismatch refuses with exit 2 and builds nothing (AC1 mismatch)", async () => {
@@ -83,15 +95,12 @@ test("ensureCompiler: hash mismatch refuses with exit 2 and builds nothing (AC1 
 
 test("ensureCompiler: a branch name rev is rejected by the schema with exit 2 (AC1 branch)", async () => {
   const pin = { repo: "https://github.com/anthropics/rattle", rev: "main", sha256: "0".repeat(64) };
-  await assert.rejects(
-    ensureCompiler(pin, { yes: true, log: () => {} }),
-    (error: unknown) => {
-      assert.ok(error instanceof EnsureError);
-      assert.equal(error.exitCode, 2);
-      assert.match(error.message, /40-hex/);
-      return true;
-    },
-  );
+  await assert.rejects(ensureCompiler(pin, { yes: true, log: () => {} }), (error: unknown) => {
+    assert.ok(error instanceof EnsureError);
+    assert.equal(error.exitCode, 2);
+    assert.match(error.message, /40-hex/);
+    return true;
+  });
 });
 
 test("ensureCompiler: first build without --yes prints the cost message and exits 3 (AC3)", async () => {
@@ -117,7 +126,12 @@ test("manifest/ensure: a tree that cannot be read rejects fail-closed (no partia
   await assert.rejects(computeCanonicalManifestHash(missing));
   const pin = { repo: "https://github.com/anthropics/rattle", rev: REV, sha256: "2".repeat(64) };
   await assert.rejects(
-    ensureCompiler(pin, { treeDir: missing, homeDir: mkdtempSync(join(tmpdir(), "skott-home-")), yes: true, log: () => {} }),
+    ensureCompiler(pin, {
+      treeDir: missing,
+      homeDir: mkdtempSync(join(tmpdir(), "skott-home-")),
+      yes: true,
+      log: () => {},
+    }),
     (error: unknown) => {
       assert.ok(error instanceof EnsureError);
       assert.equal(error.exitCode, 2);
@@ -161,7 +175,11 @@ test("ensureCompiler: --yes on a tree with no built binary writes NO marker and 
     },
   );
   const { existsSync } = await import("node:fs");
-  assert.equal(existsSync(join(home, ".cache", "skott", "compilers", sha, "marker.json")), false, "no marker may certify a missing binary");
+  assert.equal(
+    existsSync(join(home, ".cache", "skott", "compilers", sha, "marker.json")),
+    false,
+    "no marker may certify a missing binary",
+  );
 });
 
 test("ensureCompiler: a build seam that produces no binary writes NO marker and exits 3", async () => {
@@ -185,16 +203,16 @@ test("ensureCompiler: a marker whose binary vanished is a cache MISS, never a hi
   const sha = "4".repeat(64);
   const cacheDir = join(home, ".cache", "skott", "compilers", sha);
   mkdirSync(cacheDir, { recursive: true });
-  writeFileSync(join(cacheDir, "marker.json"), `${JSON.stringify({ rev: REV, sha256: sha, binary: join(cacheDir, "rattle") })}\n`);
+  writeFileSync(
+    join(cacheDir, "marker.json"),
+    `${JSON.stringify({ rev: REV, sha256: sha, binary: join(cacheDir, "rattle") })}\n`,
+  );
   const pin = { repo: "https://github.com/anthropics/rattle", rev: REV, sha256: sha };
   // No --yes: a true hit would return; a miss must demand confirmation exit 3.
-  await assert.rejects(
-    ensureCompiler(pin, { homeDir: home, log: () => {} }),
-    (error: unknown) => {
-      assert.ok(error instanceof EnsureError);
-      assert.equal(error.exitCode, 3);
-      assert.match(error.message, /first build/);
-      return true;
-    },
-  );
+  await assert.rejects(ensureCompiler(pin, { homeDir: home, log: () => {} }), (error: unknown) => {
+    assert.ok(error instanceof EnsureError);
+    assert.equal(error.exitCode, 3);
+    assert.match(error.message, /first build/);
+    return true;
+  });
 });

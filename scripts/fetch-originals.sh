@@ -18,7 +18,11 @@ CACHE="${SKOTT_ORIGINALS_CACHE:-$HOME/.cache/skott/originals/$REV}"
 REPO_URL="https://github.com/anthropics/rattle"
 VERIFY_ONLY=0; [ "${1:-}" = "--verify-only" ] && VERIFY_ONLY=1
 
-sha256_of() { sha256sum "$1" | cut -d' ' -f1; }
+sha256_of() {
+  # sha256sum on Linux; shasum -a 256 on macOS (no coreutils by default).
+  if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1;
+  else shasum -a 256 "$1" | cut -d' ' -f1; fi
+}
 
 fail() { echo "[fetch-originals] $*" >&2; exit 1; }
 

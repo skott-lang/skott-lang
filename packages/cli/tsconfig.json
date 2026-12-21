@@ -1,11 +1,21 @@
 {
   "extends": "../../tsconfig.base.json",
   "compilerOptions": {
+    "composite": true,
     "outDir": "dist",
     "rootDir": "src",
     "types": ["node"],
     "allowImportingTsExtensions": true,
     "rewriteRelativeImportExtensions": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  "references": [
+    { "path": "../protocol" },
+    { "path": "../policy-sandbox" },
+    { "path": "../compiler-adapter" },
+    { "path": "../transpiler" },
+    { "path": "../jeeves" },
+    { "path": "../translate" },
+    { "path": "../bench" }
+  ]
 }

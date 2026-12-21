@@ -74,7 +74,9 @@ function firstNonNegativeInt(values: readonly unknown[]): number {
 export function parseLlmUsage(raw: unknown): LlmUsage | null {
   if (!isRecord(raw)) return null;
   const promptDetails = isRecord(raw.prompt_tokens_details) ? raw.prompt_tokens_details : {};
-  const completionDetails = isRecord(raw.completion_tokens_details) ? raw.completion_tokens_details : {};
+  const completionDetails = isRecord(raw.completion_tokens_details)
+    ? raw.completion_tokens_details
+    : {};
   const inputTokens = firstNonNegativeInt([
     raw.inputTokens,
     raw.input_tokens,
@@ -125,7 +127,9 @@ function completionsUrl(endpoint: string): string {
     throw new LlmProviderUnavailableError("escalation provider endpoint is not a valid URL");
   }
   if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
-    throw new LlmProviderUnavailableError(`escalation provider endpoint must be http(s), got protocol ${parsed.protocol}`);
+    throw new LlmProviderUnavailableError(
+      `escalation provider endpoint must be http(s), got protocol ${parsed.protocol}`,
+    );
   }
   const base = endpoint.replace(/\/+$/, "");
   const url = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
@@ -145,7 +149,12 @@ function parseToolCalls(raw: unknown): LlmToolCall[] {
     if (!isRecord(entry)) continue;
     const fn = isRecord(entry.function) ? entry.function : {};
     const id = typeof entry.id === "string" && entry.id.length > 0 ? entry.id : null;
-    const name = typeof fn.name === "string" && fn.name.length > 0 ? fn.name : typeof entry.name === "string" ? entry.name : null;
+    const name =
+      typeof fn.name === "string" && fn.name.length > 0
+        ? fn.name
+        : typeof entry.name === "string"
+          ? entry.name
+          : null;
     if (id === null || name === null || name.length === 0) continue;
     let args: unknown = fn.arguments ?? entry.arguments ?? null;
     if (typeof args === "string") {
@@ -170,7 +179,9 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
   }
   const temperature = config.temperature ?? 0;
   if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) {
-    throw new LlmProviderUnavailableError("escalation temperature must be a finite number in [0, 2]");
+    throw new LlmProviderUnavailableError(
+      "escalation temperature must be a finite number in [0, 2]",
+    );
   }
   const timeoutMs = config.timeoutMs ?? 30000;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
@@ -187,8 +198,14 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
     temperature,
     async complete(request: LlmCompletionRequest): Promise<LlmCompletionResult> {
       const requestTemperature = request.temperature ?? temperature;
-      if (!Number.isFinite(requestTemperature) || requestTemperature < 0 || requestTemperature > 2) {
-        throw new LlmProviderUnavailableError("escalation temperature must be a finite number in [0, 2]");
+      if (
+        !Number.isFinite(requestTemperature) ||
+        requestTemperature < 0 ||
+        requestTemperature > 2
+      ) {
+        throw new LlmProviderUnavailableError(
+          "escalation temperature must be a finite number in [0, 2]",
+        );
       }
       if (!Array.isArray(request.messages) || request.messages.length === 0) {
         throw new LlmProviderUnavailableError("escalation request must carry at least one message");
@@ -207,13 +224,21 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
       const headers: Record<string, string> = { "content-type": "application/json" };
       if (apiKey !== undefined) headers.authorization = `Bearer ${apiKey}`;
       const timeoutSignal = AbortSignal.timeout(timeoutMs);
-      const signal = request.signal !== undefined ? AbortSignal.any([request.signal, timeoutSignal]) : timeoutSignal;
-      const tools = request.tools !== undefined && request.tools.length > 0
-        ? request.tools.map((tool) => ({
-            type: "function",
-            function: { name: tool.name, ...(tool.description !== undefined ? { description: tool.description } : {}), parameters: tool.parameters },
-          }))
-        : undefined;
+      const signal =
+        request.signal !== undefined
+          ? AbortSignal.any([request.signal, timeoutSignal])
+          : timeoutSignal;
+      const tools =
+        request.tools !== undefined && request.tools.length > 0
+          ? request.tools.map((tool) => ({
+              type: "function",
+              function: {
+                name: tool.name,
+                ...(tool.description !== undefined ? { description: tool.description } : {}),
+                parameters: tool.parameters,
+              },
+            }))
+          : undefined;
       let response: Response;
       try {
         response = await fetchFn(url, {
@@ -243,14 +268,21 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
         throw new LlmProviderUnavailableError(`escalation provider reply unreadable at ${url}`);
       }
       if (!response.ok) {
-        console.error(`[jeeves.provider] escalation endpoint returned HTTP ${response.status} at ${url}`);
-        throw new LlmProviderUnavailableError(`escalation provider returned HTTP ${response.status} at ${url}`);
+        console.error(
+          `[jeeves.provider] escalation endpoint returned HTTP ${response.status} at ${url}`,
+        );
+        throw new LlmProviderUnavailableError(
+          `escalation provider returned HTTP ${response.status} at ${url}`,
+        );
       }
       let body: unknown = null;
       try {
         body = JSON.parse(text) as unknown;
       } catch (error) {
-        console.error("[jeeves.provider] escalation reply is not JSON", error instanceof Error ? error.message : "parse error");
+        console.error(
+          "[jeeves.provider] escalation reply is not JSON",
+          error instanceof Error ? error.message : "parse error",
+        );
         throw new LlmProviderUnavailableError("escalation provider reply is not JSON");
       }
       if (!isRecord(body)) {
@@ -264,7 +296,8 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
       const first: unknown = choices.length > 0 ? choices[0] : null;
       const message = isRecord(first) && isRecord(first.message) ? first.message : {};
       const content = typeof message.content === "string" ? message.content : "";
-      const reportedSnapshot = typeof body.model === "string" && body.model.length > 0 ? body.model : snapshotId;
+      const reportedSnapshot =
+        typeof body.model === "string" && body.model.length > 0 ? body.model : snapshotId;
       return {
         text: content,
         toolCalls: parseToolCalls(message.tool_calls),

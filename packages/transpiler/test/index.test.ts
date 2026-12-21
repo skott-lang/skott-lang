@@ -27,7 +27,10 @@ test("api: invalid input fails closed with a typed ParseError, no partial rt", (
 });
 
 test("api: empty file or edition is rejected at the boundary", () => {
-  assert.throws(() => transpile("fn main() {}", { file: "  ", edition: SUPPORTED_EDITION }), /opts\.file/);
+  assert.throws(
+    () => transpile("fn main() {}", { file: "  ", edition: SUPPORTED_EDITION }),
+    /opts\.file/,
+  );
   assert.throws(() => transpile("fn main() {}", { file: "x.skott", edition: "" }), /opts\.edition/);
 });
 
@@ -41,7 +44,11 @@ test("api: non-string src is rejected at the boundary", () => {
 test("cli helper: transpileToFiles emits rt + parseable map json", () => {
   const { code, mapJson } = transpileToFiles("fn main(): i64 { 42 }", "x.skott");
   assert.match(code, /fn main\(\) -> i64/);
-  const map = JSON.parse(mapJson) as { version: number; source: string; lines: Record<string, number> };
+  const map = JSON.parse(mapJson) as {
+    version: number;
+    source: string;
+    lines: Record<string, number>;
+  };
   assert.equal(map.version, 1);
   assert.equal(map.source, "x.skott");
 });

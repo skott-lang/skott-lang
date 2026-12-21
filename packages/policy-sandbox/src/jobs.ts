@@ -110,7 +110,13 @@ export function newJobId(now: number = Date.now()): string {
 const JOB_ID_RE = /^[0-9A-Za-z][0-9A-Za-z._-]*$/;
 export function assertSafeJobId(jobId: string): void {
   // jobId names an on-disk directory: no separators, no dot segments.
-  if (typeof jobId !== "string" || jobId.length === 0 || jobId.length > 128 || !JOB_ID_RE.test(jobId) || jobId.includes("..")) {
+  if (
+    typeof jobId !== "string" ||
+    jobId.length === 0 ||
+    jobId.length > 128 ||
+    !JOB_ID_RE.test(jobId) ||
+    jobId.includes("..")
+  ) {
     throw new RangeError(`jobId ${JSON.stringify(jobId)} is not a safe job directory name`);
   }
 }
@@ -126,11 +132,16 @@ export function queueLockPathFor(queueDir: string): string {
 
 function resolveJobsRoot(opts: { jobsRoot?: string; projectRoot?: string }): string {
   if (opts.jobsRoot !== undefined && opts.jobsRoot.length > 0) return opts.jobsRoot;
-  if (opts.projectRoot !== undefined && opts.projectRoot.length > 0) return join(opts.projectRoot, ".skott", "jobs");
+  if (opts.projectRoot !== undefined && opts.projectRoot.length > 0)
+    return join(opts.projectRoot, ".skott", "jobs");
   throw new RangeError("job store: jobsRoot or projectRoot is required");
 }
 
-function resolveQueueDir(opts: { jobsRoot?: string; projectRoot?: string; queueDir?: string }): string {
+function resolveQueueDir(opts: {
+  jobsRoot?: string;
+  projectRoot?: string;
+  queueDir?: string;
+}): string {
   if (opts.queueDir !== undefined && opts.queueDir.length > 0) return opts.queueDir;
   return dirname(resolveJobsRoot(opts));
 }
@@ -205,7 +216,10 @@ export function readJobEntries(jobDir: string): JobProgressEntry[] {
 export function parseProcStartTime(statText: string): string | null {
   const close = statText.lastIndexOf(")");
   if (close < 0) return null;
-  const rest = statText.slice(close + 2).split(" ").filter((s) => s.length > 0);
+  const rest = statText
+    .slice(close + 2)
+    .split(" ")
+    .filter((s) => s.length > 0);
   // rest[0] is field 3 (state); starttime is field 22 -> index 19.
   return rest[19] ?? null;
 }
@@ -264,8 +278,13 @@ export function filterJobEntries(
   if (!Number.isInteger(sinceSeq) || sinceSeq < 0) {
     throw new RangeError(`get_job: sinceSeq must be an integer >= 0, got ${String(opts.sinceSeq)}`);
   }
-  if (opts.severity !== undefined && !["info", "error", "warning", "note"].includes(opts.severity)) {
-    throw new RangeError(`get_job: severity must be info|error|warning|note, got ${JSON.stringify(opts.severity)}`);
+  if (
+    opts.severity !== undefined &&
+    !["info", "error", "warning", "note"].includes(opts.severity)
+  ) {
+    throw new RangeError(
+      `get_job: severity must be info|error|warning|note, got ${JSON.stringify(opts.severity)}`,
+    );
   }
   let limit = opts.limit ?? DEFAULT_GET_JOB_LIMIT;
   if (!Number.isInteger(limit) || limit <= 0) {
@@ -314,7 +333,11 @@ function readResultFile(jobDir: string): JobResult | null {
  * (succeeded/failed by exit); otherwise a queued/running job whose
  * recorded pid is gone (or reused) is `lost`.
  */
-export function deriveJobState(job: Job, result: JobResult | null, seams: Required<JobPidSeams>): { state: JobState; result: JobResult | undefined } {
+export function deriveJobState(
+  job: Job,
+  result: JobResult | null,
+  seams: Required<JobPidSeams>,
+): { state: JobState; result: JobResult | undefined } {
   if (result !== null) {
     return { state: result.exit === 0 ? "succeeded" : "failed", result };
   }
@@ -340,14 +363,29 @@ export function deriveJobState(job: Job, result: JobResult | null, seams: Requir
 export function settleJobFailed(jobDir: string, errorCode: string, message: string): boolean {
   const job = readJobFile(jobDir);
   if (existsSync(join(jobDir, "result.json"))) return false;
-  if (job.state === "succeeded" || job.state === "failed" || job.state === "cancelled" || job.state === "lost") return false;
+  if (
+    job.state === "succeeded" ||
+    job.state === "failed" ||
+    job.state === "cancelled" ||
+    job.state === "lost"
+  )
+    return false;
   let lastSeq = job.progress.seq;
   try {
     for (const e of readJobEntries(jobDir)) lastSeq = Math.max(lastSeq, e.seq);
   } catch (error) {
-    console.error(`[jobs.settleJobFailed ${jobDir}] log re-read failed; using job progress seq`, error);
+    console.error(
+      `[jobs.settleJobFailed ${jobDir}] log re-read failed; using job progress seq`,
+      error,
+    );
   }
-  const entry: JobProgressEntry = { seq: lastSeq + 1, ts: new Date().toISOString(), phase: "failed", lastLine: message.slice(0, 2000), severity: "error" };
+  const entry: JobProgressEntry = {
+    seq: lastSeq + 1,
+    ts: new Date().toISOString(),
+    phase: "failed",
+    lastLine: message.slice(0, 2000),
+    severity: "error",
+  };
   appendJobEntry(jobDir, entry);
   const result: JobResult = { exit: 3, diagnostics: [], artifacts: [] };
   writeJsonAtomic(join(jobDir, "result.json"), result);
@@ -377,8 +415,11 @@ export function getJob(jobId: string, opts: GetJobOptions = {}): JobView {
   };
   const result = readResultFile(jobDir);
   const derived = deriveJobState(stored, result, seams);
-  const lastSeq = entries.length > 0 ? entries[entries.length - 1]?.seq ?? 0 : (opts.sinceSeq ?? 0);
-  const hasMore = all.some((e) => e.seq > lastSeq && (opts.severity === undefined || e.severity === opts.severity));
+  const lastSeq =
+    entries.length > 0 ? (entries[entries.length - 1]?.seq ?? 0) : (opts.sinceSeq ?? 0);
+  const hasMore = all.some(
+    (e) => e.seq > lastSeq && (opts.severity === undefined || e.severity === opts.severity),
+  );
   const view: JobView = {
     ...stored,
     state: derived.state,
@@ -411,7 +452,12 @@ export function readQueueHolder(lockPath: string): QueueHolderInfo | null {
   try {
     const v = JSON.parse(readFileSync(lockPath, "utf8")) as Partial<QueueHolderInfo>;
     if (typeof v.pid === "number" && typeof v.flockPid === "number") {
-      return { pid: v.pid, pidStartedAt: typeof v.pidStartedAt === "string" ? v.pidStartedAt : null, flockPid: v.flockPid, flockPidStartedAt: typeof v.flockPidStartedAt === "string" ? v.flockPidStartedAt : null };
+      return {
+        pid: v.pid,
+        pidStartedAt: typeof v.pidStartedAt === "string" ? v.pidStartedAt : null,
+        flockPid: v.flockPid,
+        flockPidStartedAt: typeof v.flockPidStartedAt === "string" ? v.flockPidStartedAt : null,
+      };
     }
   } catch (error) {
     console.error(`[jobs.readQueueHolder ${lockPath}] read failed`, error);
@@ -426,7 +472,10 @@ export function readQueueHolder(lockPath: string): QueueHolderInfo | null {
  * recorded holder is live — or when no usable holder record exists
  * (then flock -n itself decides on the next attempt).
  */
-export function reclaimStaleLockIfNeeded(lockPath: string, seams: JobPidSeams & { kill?: (pid: number, signal: NodeJS.Signals) => void } = {}): boolean {
+export function reclaimStaleLockIfNeeded(
+  lockPath: string,
+  seams: JobPidSeams & { kill?: (pid: number, signal: NodeJS.Signals) => void } = {},
+): boolean {
   const holder = readQueueHolder(lockPath);
   if (holder === null) return false;
   const full: Required<JobPidSeams> = {
@@ -434,7 +483,11 @@ export function reclaimStaleLockIfNeeded(lockPath: string, seams: JobPidSeams & 
     pidStartedAt: seams.pidStartedAt ?? defaultPidStartedAt,
   };
   if (!isHolderStale(holder, full)) return false;
-  const kill = seams.kill ?? ((pid: number, signal: NodeJS.Signals) => { process.kill(pid, signal); });
+  const kill =
+    seams.kill ??
+    ((pid: number, signal: NodeJS.Signals) => {
+      process.kill(pid, signal);
+    });
   // Pid-reuse guard for the flock holder itself: when its start time was
   // recorded, the group-kill is allowed only if the live flockPid still
   // has that start time. A recycled pid leads an unrelated group — and
@@ -442,7 +495,9 @@ export function reclaimStaleLockIfNeeded(lockPath: string, seams: JobPidSeams & 
   // and the waiter's next flock -n succeeds without any kill.
   const flockPidStartedAt = holder.flockPidStartedAt ?? null;
   if (flockPidStartedAt !== null && full.pidStartedAt(holder.flockPid) !== flockPidStartedAt) {
-    console.error(`[jobs.reclaimStaleLock ${lockPath}] flockPid ${holder.flockPid} start-time mismatch (pid reused); skipping group-kill`);
+    console.error(
+      `[jobs.reclaimStaleLock ${lockPath}] flockPid ${holder.flockPid} start-time mismatch (pid reused); skipping group-kill`,
+    );
     return true;
   }
   if (full.pidAlive(holder.flockPid) && holder.flockPid !== process.pid) {
@@ -452,8 +507,18 @@ export function reclaimStaleLockIfNeeded(lockPath: string, seams: JobPidSeams & 
       // lock fd. Never signal our own group.
       kill(-holder.flockPid, "SIGKILL");
     } catch (error) {
-      console.error(`[jobs.reclaimStaleLock ${lockPath}] group-kill of stale flock holder ${holder.flockPid} failed; trying pid`, error);
-      try { kill(holder.flockPid, "SIGKILL"); } catch (e2) { console.error(`[jobs.reclaimStaleLock ${lockPath}] pid-kill of stale flock holder failed`, e2); }
+      console.error(
+        `[jobs.reclaimStaleLock ${lockPath}] group-kill of stale flock holder ${holder.flockPid} failed; trying pid`,
+        error,
+      );
+      try {
+        kill(holder.flockPid, "SIGKILL");
+      } catch (e2) {
+        console.error(
+          `[jobs.reclaimStaleLock ${lockPath}] pid-kill of stale flock holder failed`,
+          e2,
+        );
+      }
     }
   }
   return true;
@@ -471,7 +536,8 @@ export interface QueueLockHandle {
 
 const LOCK_READY_MARKER = "__SKOTT_LOCK_READY__";
 
-type FlockAttempt = { status: "acquired"; holder: ChildProcess } | { status: "refused"; code: number | null };
+type FlockAttempt =
+  { status: "acquired"; holder: ChildProcess } | { status: "refused"; code: number | null };
 
 /**
  * One flock attempt with a kernel readiness handshake: flock prints the
@@ -484,13 +550,24 @@ type FlockAttempt = { status: "acquired"; holder: ChildProcess } | { status: "re
  */
 function attemptFlockOnce(lockPath: string, flockBinary: string): Promise<FlockAttempt> {
   return new Promise((resolve, reject) => {
-    const holder = spawn(flockBinary, ["-n", lockPath, "sh", "-c", `printf '${LOCK_READY_MARKER}\\n'; exec sleep 86400`], { shell: false, stdio: ["ignore", "pipe", "ignore"], detached: true });
+    const holder = spawn(
+      flockBinary,
+      ["-n", lockPath, "sh", "-c", `printf '${LOCK_READY_MARKER}\\n'; exec sleep 86400`],
+      { shell: false, stdio: ["ignore", "pipe", "ignore"], detached: true },
+    );
     let settled = false;
     holder.on("error", (error) => {
-      console.error("[jobs.acquireQueueLock] flock spawn failed (is util-linux flock on PATH?)", error);
+      console.error(
+        "[jobs.acquireQueueLock] flock spawn failed (is util-linux flock on PATH?)",
+        error,
+      );
       if (settled) return;
       settled = true;
-      reject(new Error(`flock binary unavailable (${flockBinary}): the per-host job queue needs util-linux \`flock\` on PATH (fail closed)`));
+      reject(
+        new Error(
+          `flock binary unavailable (${flockBinary}): the per-host job queue needs util-linux \`flock\` on PATH (fail closed)`,
+        ),
+      );
     });
     holder.stdout?.on("data", (chunk: Buffer) => {
       if (settled) return;
@@ -516,7 +593,10 @@ function attemptFlockOnce(lockPath: string, flockBinary: string): Promise<FlockA
  * keeps the kernel flock for the job's life; release() kills it (and
  * the lock drops immediately).
  */
-export async function acquireQueueLock(queueDir: string, opts: { pollMs?: number; seams?: JobPidSeams; flockBinary?: string } = {}): Promise<QueueLockHandle> {
+export async function acquireQueueLock(
+  queueDir: string,
+  opts: { pollMs?: number; seams?: JobPidSeams; flockBinary?: string } = {},
+): Promise<QueueLockHandle> {
   mkdirSync(queueDir, { recursive: true });
   const lockPath = queueLockPathFor(queueDir);
   // Ensure the lock file exists so holder records have a stable inode.
@@ -531,7 +611,12 @@ export async function acquireQueueLock(queueDir: string, opts: { pollMs?: number
         throw new Error("flock holder spawned without a pid (fail closed)");
       }
       const flockPid = holder.pid;
-      const info: QueueHolderInfo = { pid: process.pid, pidStartedAt: defaultPidStartedAt(process.pid), flockPid, flockPidStartedAt: defaultPidStartedAt(flockPid) };
+      const info: QueueHolderInfo = {
+        pid: process.pid,
+        pidStartedAt: defaultPidStartedAt(process.pid),
+        flockPid,
+        flockPidStartedAt: defaultPidStartedAt(flockPid),
+      };
       try {
         writeFileSync(lockPath, JSON.stringify(info), "utf8");
       } catch (error) {
@@ -544,7 +629,19 @@ export async function acquireQueueLock(queueDir: string, opts: { pollMs?: number
         release: () => {
           if (released) return;
           released = true;
-          try { process.kill(-flockPid, "SIGKILL"); } catch (error) { console.error("[jobs.acquireQueueLock] holder group-kill failed; trying child kill", error); try { holder.kill("SIGKILL"); } catch (e2) { console.error("[jobs.acquireQueueLock] holder kill failed", e2); } }
+          try {
+            process.kill(-flockPid, "SIGKILL");
+          } catch (error) {
+            console.error(
+              "[jobs.acquireQueueLock] holder group-kill failed; trying child kill",
+              error,
+            );
+            try {
+              holder.kill("SIGKILL");
+            } catch (e2) {
+              console.error("[jobs.acquireQueueLock] holder kill failed", e2);
+            }
+          }
         },
       };
     }
@@ -556,7 +653,14 @@ export async function acquireQueueLock(queueDir: string, opts: { pollMs?: number
 }
 
 function kindForCommand(command: string): JobKind {
-  if (command === "check" || command === "build" || command === "bake" || command === "bench" || command === "setup") return command;
+  if (
+    command === "check" ||
+    command === "build" ||
+    command === "bake" ||
+    command === "bench" ||
+    command === "setup"
+  )
+    return command;
   return "check";
 }
 
@@ -569,13 +673,22 @@ export const MAX_OUTPUT_LINES_PER_STREAM = 500;
  * MUST append a truncation-marker entry so the seq stream shows the
  * gap instead of silently discarding lines.
  */
-export function capOutputLines(text: string, cap: number = MAX_OUTPUT_LINES_PER_STREAM): { kept: string[]; dropped: number } {
+export function capOutputLines(
+  text: string,
+  cap: number = MAX_OUTPUT_LINES_PER_STREAM,
+): { kept: string[]; dropped: number } {
   const nonEmpty = text.split("\n").filter((line) => line.length > 0);
   return { kept: nonEmpty.slice(0, cap), dropped: Math.max(0, nonEmpty.length - cap) };
 }
 
 let hostSeq = 0;
-function nextEntry(job: Job, phase: string, lastLine: string, severity: JobProgressEntry["severity"], pct?: number): JobProgressEntry {
+function nextEntry(
+  job: Job,
+  phase: string,
+  lastLine: string,
+  severity: JobProgressEntry["severity"],
+  pct?: number,
+): JobProgressEntry {
   // Monotonic per job: seq is always last-allocated + 1 (job.progress
   // is only refreshed at phase changes, not per output entry).
   hostSeq = Math.max(hostSeq, job.progress.seq) + 1;
@@ -629,7 +742,12 @@ export async function runJobHost(jobDir: string, queueDir: string): Promise<JobE
     const startedAt = new Date().toISOString();
     entry = nextEntry(job, "running", `${spec.command} started`, "info", 0);
     appendJobEntry(jobDir, entry);
-    job = { ...job, state: "running", startedAt, progress: { seq: entry.seq, phase: "running", pct: 0, lastLine: entry.lastLine } };
+    job = {
+      ...job,
+      state: "running",
+      startedAt,
+      progress: { seq: entry.seq, phase: "running", pct: 0, lastLine: entry.lastLine },
+    };
     writeJobFile(jobDir, job);
     let exit: JobExitCode;
     let errorObj: ErrorObject | undefined;
@@ -637,7 +755,10 @@ export async function runJobHost(jobDir: string, queueDir: string): Promise<JobE
       const ran = await runSandboxed(spec);
       exit = normalizeJobExit(ran.exitCode);
       const severity: JobProgressEntry["severity"] = exit === 0 ? "info" : "error";
-      for (const [streamLabel, text] of [["stdout", ran.stdout], ["stderr", ran.stderr]] as const) {
+      for (const [streamLabel, text] of [
+        ["stdout", ran.stdout],
+        ["stderr", ran.stderr],
+      ] as const) {
         const { kept, dropped } = capOutputLines(text);
         for (const line of kept) {
           const e = nextEntry(job, "output", line, severity);
@@ -645,7 +766,12 @@ export async function runJobHost(jobDir: string, queueDir: string): Promise<JobE
           entry = e;
         }
         if (dropped > 0) {
-          const e = nextEntry(job, "output-truncated", `output truncated: ${dropped} ${streamLabel} line(s) beyond ${MAX_OUTPUT_LINES_PER_STREAM} dropped`, "warning");
+          const e = nextEntry(
+            job,
+            "output-truncated",
+            `output truncated: ${dropped} ${streamLabel} line(s) beyond ${MAX_OUTPUT_LINES_PER_STREAM} dropped`,
+            "warning",
+          );
           appendJobEntry(jobDir, e);
           entry = e;
         }
@@ -657,7 +783,11 @@ export async function runJobHost(jobDir: string, queueDir: string): Promise<JobE
         errorObj = { code: "SANDBOX_REFUSAL", message: caught.message, retryable: false };
       } else {
         exit = 3;
-        errorObj = { code: "JOB_RUN_FAILED", message: "sandboxed run failed unexpectedly", retryable: true };
+        errorObj = {
+          code: "JOB_RUN_FAILED",
+          message: "sandboxed run failed unexpectedly",
+          retryable: true,
+        };
       }
       const e = nextEntry(job, "failed", errorObj.message, "error");
       appendJobEntry(jobDir, e);
@@ -666,14 +796,25 @@ export async function runJobHost(jobDir: string, queueDir: string): Promise<JobE
     const result: JobResult = { exit, diagnostics: [], artifacts: [] };
     // Result file FIRST (AC3 authority), then the terminal snapshot.
     writeJsonAtomic(join(jobDir, "result.json"), result);
-    const finalEntry = nextEntry(job, exit === 0 ? "succeeded" : "failed", `exit ${exit}`, exit === 0 ? "info" : "error", 100);
+    const finalEntry = nextEntry(
+      job,
+      exit === 0 ? "succeeded" : "failed",
+      `exit ${exit}`,
+      exit === 0 ? "info" : "error",
+      100,
+    );
     appendJobEntry(jobDir, finalEntry);
     const endedAt = new Date().toISOString();
     writeJobFile(jobDir, {
       ...job,
       state: exit === 0 ? "succeeded" : "failed",
       endedAt,
-      progress: { seq: finalEntry.seq, phase: exit === 0 ? "succeeded" : "failed", pct: 100, lastLine: finalEntry.lastLine },
+      progress: {
+        seq: finalEntry.seq,
+        phase: exit === 0 ? "succeeded" : "failed",
+        pct: 100,
+        lastLine: finalEntry.lastLine,
+      },
       result,
       ...(errorObj !== undefined ? { error: errorObj } : {}),
     });
@@ -699,7 +840,13 @@ function hostScriptPath(): string {
  */
 export function startJob(opts: StartJobOptions): StartJobResult {
   const spec = opts.spec;
-  if (spec === null || typeof spec !== "object" || typeof spec.command !== "string" || !Array.isArray(spec.argv) || spec.argv.length === 0) {
+  if (
+    spec === null ||
+    typeof spec !== "object" ||
+    typeof spec.command !== "string" ||
+    !Array.isArray(spec.argv) ||
+    spec.argv.length === 0
+  ) {
     throw new RangeError("startJob: spec.command and a non-empty argv are required");
   }
   const jobsRoot = resolveJobsRoot(opts);
@@ -711,7 +858,13 @@ export function startJob(opts: StartJobOptions): StartJobResult {
   mkdirSync(queueDir, { recursive: true });
   const createdAt = new Date().toISOString();
   const logPath = join(jobDir, "log.ndjson");
-  const first: JobProgressEntry = { seq: 1, ts: createdAt, phase: "queued", lastLine: "job created; host starting", severity: "info" };
+  const first: JobProgressEntry = {
+    seq: 1,
+    ts: createdAt,
+    phase: "queued",
+    lastLine: "job created; host starting",
+    severity: "info",
+  };
   appendFileSync(logPath, `${JSON.stringify(first)}\n`, "utf8");
   const job: Job = {
     schemaVersion: SCHEMA_VERSION,
@@ -729,12 +882,16 @@ export function startJob(opts: StartJobOptions): StartJobResult {
   // so the spawned pid IS the host pid (spawned through the setsid(1)
   // binary it would fork first when already a group leader, and the
   // recorded pid would be the short-lived forker — a false `lost`).
-  const host = spawn(opts.hostBinary ?? process.execPath, [opts.hostScript ?? hostScriptPath(), jobDir, queueDir], {
-    detached: true,
-    shell: false,
-    stdio: "ignore",
-    cwd: spec.cwd ?? spec.projectRoot,
-  });
+  const host = spawn(
+    opts.hostBinary ?? process.execPath,
+    [opts.hostScript ?? hostScriptPath(), jobDir, queueDir],
+    {
+      detached: true,
+      shell: false,
+      stdio: "ignore",
+      cwd: spec.cwd ?? spec.projectRoot,
+    },
+  );
   const settleSpawnError = (error: unknown): void => {
     console.error(`[jobs.startJob ${jobId}] host spawn failed`, error);
     try {
@@ -749,12 +906,17 @@ export function startJob(opts: StartJobOptions): StartJobResult {
     // Synchronous spawn failure (e.g. host binary ENOENT): settle the job to
     // failed/exit-3 BEFORE throwing — never leave a queued-forever job.
     settleSpawnError(new Error("host spawn returned no pid"));
-    throw new Error(`startJob: detached host for ${jobId} did not spawn (pid missing, job settled failed/exit 3)`);
+    throw new Error(
+      `startJob: detached host for ${jobId} did not spawn (pid missing, job settled failed/exit 3)`,
+    );
   }
   // Persist the host pid NOW: a dead-at-birth host then reads `lost`
   // (pid gone) instead of queued-forever. The host re-records same pid.
   const hostStartedAt = defaultPidStartedAt(host.pid);
-  writeJobFile(jobDir, { ...job, pid: host.pid, ...(hostStartedAt !== null ? { pidStartedAt: hostStartedAt } : {}) });
+  writeJobFile(jobDir, {
+    ...job,
+    pid: host.pid,
+    ...(hostStartedAt !== null ? { pidStartedAt: hostStartedAt } : {}),
+  });
   return { jobId, jobDir, pid: host.pid };
 }
-

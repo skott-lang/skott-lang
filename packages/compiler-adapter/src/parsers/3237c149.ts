@@ -1,9 +1,4 @@
-import {
-  SCHEMA_VERSION,
-  toUtf16Col,
-  type ColumnUnit,
-  type Diagnostic,
-} from "@skott-lang/protocol";
+import { SCHEMA_VERSION, toUtf16Col, type ColumnUnit, type Diagnostic } from "@skott-lang/protocol";
 
 /**
  * Text diagnostic parser for anthropics/rattle rev 3237c149… (the pinned rev
@@ -88,7 +83,14 @@ function classify(message: string): Classified | null {
 }
 
 /** Stable short id: FNV-1a over the identifying fields (dedupe/repair loop). */
-function diagnosticId(rev: string, code: string, file: string, line: number, col: number, message: string): string {
+function diagnosticId(
+  rev: string,
+  code: string,
+  file: string,
+  line: number,
+  col: number,
+  message: string,
+): string {
   const s = `${rev}|${code}|${file}|${line}:${col}|${message}`;
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) {
@@ -164,7 +166,12 @@ function extractGoal(block: Block): string | undefined {
  * re-joined or stripped): the block's segment for classified blocks, the
  * full verbatim input for unclassified ones.
  */
-function blockToDiagnostic(rev: string, block: Block, cls: Classified | null, raw: string): Diagnostic {
+function blockToDiagnostic(
+  rev: string,
+  block: Block,
+  cls: Classified | null,
+  raw: string,
+): Diagnostic {
   const code = cls?.code ?? CODE_UNCLASSIFIED;
   const phase: Phase = cls?.phase ?? "build";
 

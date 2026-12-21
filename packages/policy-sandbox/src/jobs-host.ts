@@ -27,7 +27,10 @@ runJobHost(jobDir, queueDir).then(
     try {
       settleJobFailed(jobDir, "HOST_FAILED", "job host exited before writing a result");
     } catch (settleError) {
-      console.error("[jobs-host] settling failed job failed (job will read lost via persisted pid)", settleError);
+      console.error(
+        "[jobs-host] settling failed job failed (job will read lost via persisted pid)",
+        settleError,
+      );
     }
     process.exitCode = 3;
   },

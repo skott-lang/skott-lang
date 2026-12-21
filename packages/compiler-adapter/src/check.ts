@@ -55,7 +55,9 @@ export interface CheckResult {
   accepted: boolean;
 }
 
-export type SandboxRunner = (spec: RunSpec) => Promise<Pick<RunResult, "exitCode" | "stdout" | "stderr">>;
+export type SandboxRunner = (
+  spec: RunSpec,
+) => Promise<Pick<RunResult, "exitCode" | "stdout" | "stderr">>;
 
 export interface CheckOptions {
   rev: string;
@@ -84,12 +86,18 @@ export interface CheckOptions {
 export function sourceKindOf(path: string): SourceKind {
   if (path.endsWith(".rt")) return "rt";
   if (path.endsWith(".rs")) return "rs";
-  throw new TypeError(`unsupported source ${path}: only .rt and .rs sources take the generated crate wrapper`);
+  throw new TypeError(
+    `unsupported source ${path}: only .rt and .rs sources take the generated crate wrapper`,
+  );
 }
 
 export function sanitizedCrateName(path: string, taken: ReadonlySet<string>): string {
   const base = path.split(/[\\/]/).pop() ?? path;
-  const stem = base.replace(/\.(rt|rs)$/, "").replace(/[^a-zA-Z0-9_]/g, "_").replace(/^_+|_+$/g, "") || "main";
+  const stem =
+    base
+      .replace(/\.(rt|rs)$/, "")
+      .replace(/[^a-zA-Z0-9_]/g, "_")
+      .replace(/^_+|_+$/g, "") || "main";
   let name = stem.replace(/^[0-9]/, "c$&");
   let i = 2;
   while (taken.has(name)) {
@@ -127,7 +135,11 @@ async function generateCrate(
   await writeFile(join(compilerTree, crateRel, files.sourceRelPath), source.content, "utf8");
   await writeFile(join(compilerTree, crateRel, "BUILD.bazel"), files.buildText, "utf8");
   for (const aux of source.aux ?? []) {
-    if (aux.path.startsWith("/") || aux.path.split("/").includes("..") || aux.path.split("\\").includes("..")) {
+    if (
+      aux.path.startsWith("/") ||
+      aux.path.split("/").includes("..") ||
+      aux.path.split("\\").includes("..")
+    ) {
       throw new TypeError(`checkSources: aux path ${aux.path} must be crate-relative without ..`);
     }
     const crateAbs = resolve(compilerTree, crateRel);
@@ -149,7 +161,10 @@ export interface BuildResult {
   target: string;
 }
 
-function columnOf(rev: string, ran: { exitCode: number; stdout: string; stderr: string }): ColumnResult {
+function columnOf(
+  rev: string,
+  ran: { exitCode: number; stdout: string; stderr: string },
+): ColumnResult {
   const text = `${ran.stdout}${ran.stderr}`;
   return {
     ok: ran.exitCode === 0,
@@ -180,7 +195,11 @@ function specFor(opts: CheckOptions, target: string): RunSpec {
     projectRoot: opts.projectRoot,
     actor: opts.actor,
     readOnlyBinds,
-    readWriteBinds: [opts.compilerTree, opts.outputUserRoot, join(opts.projectRoot, ".skott", "out")],
+    readWriteBinds: [
+      opts.compilerTree,
+      opts.outputUserRoot,
+      join(opts.projectRoot, ".skott", "out"),
+    ],
     timeoutMs: opts.timeoutMs ?? DEFAULT_CHECK_TIMEOUT_MS,
     ...(opts.cpuset !== undefined ? { cpuset: opts.cpuset } : {}),
     ...(envAllowlist.length > 0 ? { envAllowlist } : {}),
@@ -222,7 +241,9 @@ async function bazelBuild(
     (async (s) => {
       const seams = opts.seams;
       const runOpts = authorization !== undefined ? { authorization } : {};
-      return seams !== undefined ? runSandboxed(s, seams, runOpts) : runSandboxed(s, undefined, runOpts);
+      return seams !== undefined
+        ? runSandboxed(s, seams, runOpts)
+        : runSandboxed(s, undefined, runOpts);
     });
   return runner(spec);
 }
@@ -242,14 +263,13 @@ export async function checkSources(
   const rows: CheckRow[] = [];
   for (const source of sources) {
     const kind = sourceKindOf(source.path);
-    if (typeof source.content !== "string") throw new TypeError(`checkSources: content for ${source.path} must be a string`);
+    if (typeof source.content !== "string")
+      throw new TypeError(`checkSources: content for ${source.path} must be a string`);
     const crateName = sanitizedCrateName(source.path, taken);
     taken.add(crateName);
     const crateRel = `tests/skott_e02s07/${crateName}`;
     const firstTarget =
-      mode === "proved"
-        ? `//${crateRel}:${crateName}`
-        : `//${crateRel}:${crateName}_unproved`;
+      mode === "proved" ? `//${crateRel}:${crateName}` : `//${crateRel}:${crateName}_unproved`;
     // Authorize before any write into the compiler tree; the first
     // spawn below consumes the minted token (one audit per spawn).
     const authorization = preauthorize(opts, firstTarget);
@@ -258,16 +278,35 @@ export async function checkSources(
     let proved: ColumnResult | null = null;
     let firstSpawn = true;
     if (mode === "both" || mode === "unproved") {
-      unproved = columnOf(opts.rev, await bazelBuild(opts, `//${crateRel}:${crateName}_unproved`, firstSpawn ? authorization : undefined));
+      unproved = columnOf(
+        opts.rev,
+        await bazelBuild(
+          opts,
+          `//${crateRel}:${crateName}_unproved`,
+          firstSpawn ? authorization : undefined,
+        ),
+      );
       firstSpawn = false;
     }
     if (mode === "both" || mode === "proved") {
-      proved = columnOf(opts.rev, await bazelBuild(opts, `//${crateRel}:${crateName}`, firstSpawn ? authorization : undefined));
+      proved = columnOf(
+        opts.rev,
+        await bazelBuild(
+          opts,
+          `//${crateRel}:${crateName}`,
+          firstSpawn ? authorization : undefined,
+        ),
+      );
       firstSpawn = false;
     }
-    const accepted =
-      proved?.ok === true && (mode !== "both" || unproved?.ok === true);
-    rows.push({ source: source.path, kind, unproved, proved, verdict: accepted ? "accepted" : "rejected" });
+    const accepted = proved?.ok === true && (mode !== "both" || unproved?.ok === true);
+    rows.push({
+      source: source.path,
+      kind,
+      unproved,
+      proved,
+      verdict: accepted ? "accepted" : "rejected",
+    });
   }
   return { rows, accepted: rows.every((r) => r.verdict === "accepted") };
 }

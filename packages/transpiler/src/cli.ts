@@ -6,7 +6,10 @@ import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { transpile, SUPPORTED_EDITION, type LineMap } from "./index.ts";
 
-export function transpileToFiles(src: string, sourceName: string): { code: string; mapJson: string } {
+export function transpileToFiles(
+  src: string,
+  sourceName: string,
+): { code: string; mapJson: string } {
   const { rt, map } = transpile(src, { file: sourceName, edition: SUPPORTED_EDITION });
   return { code: rt, mapJson: JSON.stringify(map, null, 2) + "\n" };
 }
@@ -36,7 +39,8 @@ function main(argv: string[]): number {
   return 0;
 }
 
-const invokedDirectly = process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
+const invokedDirectly =
+  process.argv[1] !== undefined && import.meta.url === pathToFileURL(resolve(process.argv[1])).href;
 if (invokedDirectly) {
   try {
     process.exit(main(process.argv));

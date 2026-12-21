@@ -112,14 +112,27 @@ function defaultEstimateTokens(decision: Decision): number {
   return estimateTokensChars4(JSON.stringify(decision));
 }
 
-function isValidCompletionResult(result: unknown): result is Awaited<ReturnType<LlmProvider["complete"]>> {
+function isValidCompletionResult(
+  result: unknown,
+): result is Awaited<ReturnType<LlmProvider["complete"]>> {
   if (result === null || typeof result !== "object") return false;
-  const r = result as { text?: unknown; usage?: Record<string, unknown>; modelSnapshotId?: unknown; temperature?: unknown };
+  const r = result as {
+    text?: unknown;
+    usage?: Record<string, unknown>;
+    modelSnapshotId?: unknown;
+    temperature?: unknown;
+  };
   if (typeof r.text !== "string") return false;
   if (typeof r.modelSnapshotId !== "string" || r.modelSnapshotId.length === 0) return false;
   if (typeof r.temperature !== "number" || !Number.isFinite(r.temperature)) return false;
   if (r.usage === null || typeof r.usage !== "object") return false;
-  for (const key of ["inputTokens", "outputTokens", "cacheReadTokens", "cacheWriteTokens", "reasoningTokens"] as const) {
+  for (const key of [
+    "inputTokens",
+    "outputTokens",
+    "cacheReadTokens",
+    "cacheWriteTokens",
+    "reasoningTokens",
+  ] as const) {
     const v = r.usage[key];
     if (typeof v !== "number" || !Number.isFinite(v) || v < 0) return false;
   }
@@ -131,7 +144,11 @@ function isValidCompletionResult(result: unknown): result is Awaited<ReturnType<
  * else the policy-sandbox TTY gate seams (`/dev/tty` prompt). No
  * TTY and no confirm fn denies fail-closed.
  */
-async function confirmPreview(preview: string, opts: ExecutionLoopOptions, gate: GateSeams): Promise<boolean> {
+async function confirmPreview(
+  preview: string,
+  opts: ExecutionLoopOptions,
+  gate: GateSeams,
+): Promise<boolean> {
   if (opts.confirm !== undefined) {
     try {
       return (await opts.confirm(preview)) === true;
@@ -197,8 +214,13 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
     writeErr("jeeves: maxSteps must be a positive integer; refusing to run (fail closed)");
     return { exit: 4, steps: 0, executed: 0, escalations: 0 };
   }
-  if (opts.tokenCeiling !== undefined && (!Number.isFinite(opts.tokenCeiling) || opts.tokenCeiling < 0)) {
-    writeErr("jeeves: tokenCeiling must be a non-negative finite number; refusing to run (fail closed)");
+  if (
+    opts.tokenCeiling !== undefined &&
+    (!Number.isFinite(opts.tokenCeiling) || opts.tokenCeiling < 0)
+  ) {
+    writeErr(
+      "jeeves: tokenCeiling must be a non-negative finite number; refusing to run (fail closed)",
+    );
     return { exit: 4, steps: 0, executed: 0, escalations: 0 };
   }
 
@@ -233,7 +255,9 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
     const est = estimate(raw);
     if (Number.isFinite(est) && est > 0) tokens += est;
     if (opts.tokenCeiling !== undefined && tokens > opts.tokenCeiling) {
-      writeErr(`jeeves: tokenCeiling ceiling hit (${opts.tokenCeiling} tokens, ~${Math.round(tokens)} estimated); stopping`);
+      writeErr(
+        `jeeves: tokenCeiling ceiling hit (${opts.tokenCeiling} tokens, ~${Math.round(tokens)} estimated); stopping`,
+      );
       return { exit: 0, steps, executed, escalations, ceilingHit: "tokenCeiling" };
     }
     const checked = validateDecision(raw, opts.lemmaIndex);
@@ -265,12 +289,24 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
         typeof opts.escalationPayload === "string" && opts.escalationPayload.length > 0
           ? opts.escalationPayload
           : JSON.stringify(decision);
-      const providerName = opts.escalationProvider?.provider ?? opts.escalationProviderName ?? "none configured";
-      const snapshotId = opts.escalationProvider?.modelSnapshotId ?? opts.escalationModelSnapshotId ?? "unconfigured";
-      const preview = escalationPreviewLine({ decision, payload, provider: providerName, modelSnapshotId: snapshotId });
+      const providerName =
+        opts.escalationProvider?.provider ?? opts.escalationProviderName ?? "none configured";
+      const snapshotId =
+        opts.escalationProvider?.modelSnapshotId ??
+        opts.escalationModelSnapshotId ??
+        "unconfigured";
+      const preview = escalationPreviewLine({
+        decision,
+        payload,
+        provider: providerName,
+        modelSnapshotId: snapshotId,
+      });
       writeOut(preview);
       const estimateTokens = estimateTokensChars4(payload);
-      const auditEscalation = (auditDecision: AuditRecord["decision"], userConfirmed: boolean): boolean => {
+      const auditEscalation = (
+        auditDecision: AuditRecord["decision"],
+        userConfirmed: boolean,
+      ): boolean => {
         try {
           appendEscalationAudit({
             projectRoot: opts.projectRoot,
@@ -327,8 +363,12 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
         return { exit: 3, steps, executed, escalations };
       }
       if (!isValidCompletionResult(result)) {
-        console.error("[jeeves.loop] escalation provider returned an invalid result (usage/model snapshot)");
-        writeErr("jeeves: escalation provider returned an invalid result; stopping (see stderr log)");
+        console.error(
+          "[jeeves.loop] escalation provider returned an invalid result (usage/model snapshot)",
+        );
+        writeErr(
+          "jeeves: escalation provider returned an invalid result; stopping (see stderr log)",
+        );
         return { exit: 3, steps, executed, escalations };
       }
       escalations++;
@@ -356,7 +396,12 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
       writeErr(`refused by policy: ${mapped.reason}`);
       try {
         auditRefusalRecord(
-          { command: "(invalid)", argv: [...decision.argv], projectRoot: opts.projectRoot, actor: "jeeves" },
+          {
+            command: "(invalid)",
+            argv: [...decision.argv],
+            projectRoot: opts.projectRoot,
+            actor: "jeeves",
+          },
           gate,
         );
       } catch (error) {
@@ -377,7 +422,9 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
     if (tier !== "read" && opts.yes !== true) {
       const confirmed = await confirmPreview(preview, opts, gate);
       if (!confirmed) {
-        writeErr("refused by policy: beyond-read execution needs --yes or an in-session confirmation (no TTY/no --yes denied, fail closed)");
+        writeErr(
+          "refused by policy: beyond-read execution needs --yes or an in-session confirmation (no TTY/no --yes denied, fail closed)",
+        );
         try {
           auditRefusalRecord(
             {
@@ -385,7 +432,9 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
               argv: [request.command, ...(request.args ?? [])],
               projectRoot: opts.projectRoot,
               actor: "jeeves",
-              ...(request.payload !== undefined ? { jobId: (request.payload as { jobId?: string }).jobId } : {}),
+              ...(request.payload !== undefined
+                ? { jobId: (request.payload as { jobId?: string }).jobId }
+                : {}),
             },
             gate,
           );
