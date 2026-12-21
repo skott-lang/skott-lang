@@ -307,8 +307,8 @@ SKOTT-T001 with span (E02-S04 AC1); use a let binding and bare `break;` / `conti
 // C2: the other-byte count never exceeds the input length.
 
 pub total fn CountDigit(text: in [u8], digit: u8): usize
-  ensures result <= length(now(text));
+  ensures c1: result <= length(now(text));
 
 pub total fn CountOther(text: in [u8]): usize
-  ensures result <= length(now(text));
+  ensures c2: result <= length(now(text));
 <!-- END CONTRACT -->

@@ -315,14 +315,13 @@ SKOTT-T001 with span (E02-S04 AC1); use a let binding and bare `break;` / `conti
 //     false from that digit on (and on any non-digit).
 
 pub total fn BandOf(v: u32): u32
-  ensures result <= 4;
-  ensures ((v >= 10) || result == 0) && ((result != 0) || v < 10);
-  ensures ((v >= 20) || result <= 1) && ((result > 1) || v < 20);
-  ensures ((v >= 27) || result <= 2) && ((result > 2) || v < 27);
-  ensures ((v >= 33) || result <= 3) && ((result > 3) || v < 33);
-  ensures ((v < 33) || result == 4) && ((result != 4) || 33 <= v);
+  ensures c1: result <= 4;
+  ensures c2: ((v >= 10) || result == 0) && ((result != 0) || v < 10);
+  ensures c3: ((v >= 20) || result <= 1) && ((result > 1) || v < 20);
+  ensures c4: ((v >= 27) || result <= 2) && ((result > 2) || v < 27);
+  ensures c5: ((v >= 33) || result <= 3) && ((result > 3) || v < 33);
+  ensures c6: ((v < 33) || result == 4) && ((result != 4) || 33 <= v);
 
 pub total fn ReadTemp(line: in [u8]): (u32, bool)
-  ensures result.0 == (specs.reading now(line)).0;
-  ensures result.1 == (specs.reading now(line)).1;
+  ensures c7: result.0 == (specs.reading now(line)).0 && result.1 == (specs.reading now(line)).1;
 <!-- END CONTRACT -->

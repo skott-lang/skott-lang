@@ -160,6 +160,5 @@ pub fn band_of(v: u32) -> u32
 
 #[total]
 pub fn read_temp(line: &[u8]) -> (u32, bool)
-    ensures { result.0 ≡ (specs.reading line.now).0 }
-    ensures { result.1 ≡ (specs.reading line.now).1 };
+    ensures c7 { result.0 ≡ (specs.reading line.now).0 × result.1 ≡ (specs.reading line.now).1 };
 <!-- END CONTRACT -->

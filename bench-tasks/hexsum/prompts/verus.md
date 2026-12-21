@@ -11,7 +11,12 @@ Skott guide: building, functions and contracts, integers and
 arithmetic, overflow, loops and recursion, and spec signatures.
 Text below is quoted from those chapters; see them for the full
 rules. (This file is assembled from the pinned sources by excerpt;
-the sources are fetched at the pinned ref, not vendored.)
+the sources are fetched at the pinned ref, not vendored. The
+mdBook include-directive example references in the source chapters are
+expanded inline below from the pinned `examples/guide/*.rs` files
+(anchor ranges included verbatim), so this frozen guide is
+self-contained; one upstream anchor has no `ANCHOR_END` marker at
+the pinned ref and is taken up to the next anchor marker.)
 
 
 ## Building and running Verus (getting_started_cmd_line.md)
@@ -27,7 +32,27 @@ To install Verus, follow the instructions at [INSTALL.md](https://github.com/ver
 Create a file called `getting_started.rs`, and paste in the following contents:
 
 ```rust
-{{#include ../../../../examples/guide/getting_started.rs}}
+use vstd::prelude::*;
+
+verus! {
+
+spec fn min(x: int, y: int) -> int {
+    if x <= y {
+        x
+    } else {
+        y
+    }
+}
+
+fn main() {
+    assert(min(10, 20) == 10);
+    assert(min(-10, -20) == -20);
+    assert(forall|i: int, j: int| min(i, j) <= i && min(i, j) <= j);
+    assert(forall|i: int, j: int| min(i, j) == i || min(i, j) == j);
+    assert(forall|i: int, j: int| min(i, j) == min(j, i));
+}
+
+} // verus!
 ```
 
 To run Verus on the file:
@@ -136,7 +161,9 @@ Rust's fixed-bit-width integer types have both a lower and upper bound;
 a `u8` value is an integer constrained to be greater than or equal to `0` and less than 256:
 
 ```rust
-{{#include ../../../../examples/guide/integers.rs:test_u8}}
+fn test_u8(u: u8) {
+    assert(0 <= u < 256);
+}
 ```
 
 The bounds of `usize` and `isize` are platform dependent.
@@ -187,14 +214,28 @@ As in ordinary Rust, integer constants in Verus can include their type as a suff
 (e.g. `7u8` or `7u32` or `7int`) to precisely specify the type of the constant:
 
 ```rust
-{{#include ../../../../examples/guide/integers.rs:test_consts}}
+fn test_consts() {
+    let u: u8 = 1u8;
+    assert({
+        let i: int = 2int;
+        let n: nat = 3nat;
+        0int <= u < i < n < 4int
+    });
+}
 ```
 
 Usually, but not always, Verus and Rust will be able to infer types for integer constants,
 so that you can omit the suffixes unless the Rust type checker complains about not being able to infer the type:
 
 ```rust
-{{#include ../../../../examples/guide/integers.rs:test_consts_infer}}
+fn test_consts_infer() {
+    let u: u8 = 1;
+    assert({
+        let i: int = 2;
+        let n: nat = 3;
+        0 <= u < i < n < 4
+    });
+}
 ```
 
 Note that the values `0`, `u`, `i`, `n`, and `4` in the expression `0 <= u < i < n < 4`
@@ -220,12 +261,25 @@ values so that the solver can infer that the code can't overflow. For
 instance, the following simple function to compute a sum fails to verify because it
 might overflow:
 ```rust
-{{#include ../../../../examples/guide/overflow.rs:compute_sum_fails}}
+fn compute_sum_fails(x: u64, y: u64) -> (result: u64)
+    ensures
+        result == x + y,
+{
+    x + y  // error: possible arithmetic underflow/overflow
+}
 ```
 But this version succeeds at verification because the solver can easily tell
 that the bounds prevent overflow:
 ```rust
-{{#include ../../../../examples/guide/overflow.rs:compute_sum_limited}}
+fn compute_sum_limited(x: u64, y: u64) -> (result: u64)
+    requires
+        x < 1000000,
+        y < 1000000,
+    ensures
+        result == x + y,
+{
+    x + y
+}
 ```
 
 Another way to deal with overflow is to explicitly check for it at
@@ -235,7 +289,15 @@ with the value `None` indicating that an overflow would have resulted.
 Verus includes specifications for these, enabling their direct use.
 This example illustrates how:
 ```rust
-{{#include ../../../../examples/guide/overflow.rs:compute_sum_runtime_check}}
+fn compute_sum_runtime_check(x: u64, y: u64) -> (result: Option<u64>)
+    ensures
+        match result {
+            Some(z) => z == x + y,
+            None => x + y > u64::MAX,
+        },
+{
+    x.checked_add(y)
+}
 ```
 
 This works well for single operations, but performing multiple chained
@@ -250,7 +312,33 @@ previous section about [Devising loop invariants](invariants.md). If we use
 `CheckedU64`, as in the following example, we don't need to invoke
 `lemma_fib_is_monotonic` to prove that the result can't overflow:
 ```rust
-{{#include ../../../../examples/guide/invariants.rs:fib_checked}}
+fn fib_checked(n: u64) -> (result: u64)
+    requires
+        fib(n as nat) <= u64::MAX
+    ensures
+        result == fib(n as nat),
+{
+    if n == 0 {
+        return 0;
+    }
+    let mut prev: CheckedU64 = CheckedU64::new(0);
+    let mut cur: CheckedU64 = CheckedU64::new(1);
+    let mut i: u64 = 1;
+    while i < n
+        invariant
+            0 < i <= n,
+            fib(n as nat) <= u64::MAX,
+            cur@ == fib(i as nat),
+            prev@ == fib((i - 1) as nat),
+        decreases n - i,
+    {
+        i = i + 1;
+        let new_cur = cur.add_checked(&prev);
+        prev = cur;
+        cur = new_cur;
+    }
+    cur.unwrap()
+}
 ```
 There is a small cost in performance and memory footprint, since the
 checked versions consist of a runtime `Option<u64>` instead of a `u64`, but
@@ -258,7 +346,33 @@ in return the code is simpler. Another advantage is that we can remove the
 precondition mandating that the result must fit in a `u64`, and correctly
 handle the possibility of overflow:
 ```rust
-{{#include ../../../../examples/guide/invariants.rs:fib_checked_no_precondition}}
+fn fib_checked_no_precondition(n: u64) -> (result: Option<u64>)
+    ensures
+        match result {
+            Some(x) => x == fib(n as nat),
+            None => fib(n as nat) > u64::MAX,
+        },
+{
+    if n == 0 {
+        return Some(0);
+    }
+    let mut prev: CheckedU64 = CheckedU64::new(0);
+    let mut cur: CheckedU64 = CheckedU64::new(1);
+    let mut i: u64 = 1;
+    while i < n
+        invariant
+            0 < i <= n,
+            cur@ == fib(i as nat),
+            prev@ == fib((i - 1) as nat),
+        decreases n - i,
+    {
+        i = i + 1;
+        let new_cur = cur.add_checked(&prev);
+        prev = cur;
+        cur = new_cur;
+    }
+    cur.to_option()
+}
 ```
 
 ## Recursion and loops (recursion_loops.md)
@@ -275,7 +389,15 @@ triangle(n) = 0 + 1 + 2 + ... + (n - 1) + n
 We can express this as a simple recursive function:
 
 ```rust
-{{#include ../../../../examples/guide/recursion.rs:spec}}
+spec fn triangle(n: nat) -> nat
+    decreases n,
+{
+    if n == 0 {
+        0
+    } else {
+        n + triangle((n - 1) as nat)
+    }
+}
 ```
 
 This chapter discusses how to define and use recursive functions,

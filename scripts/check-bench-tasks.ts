@@ -39,10 +39,24 @@ function sha256(text: string): string {
   return createHash("sha256").update(text, "utf8").digest("hex");
 }
 
-export function clauseIds(text: string): string[] {
-  const ids = new Set<string>();
-  for (const m of text.matchAll(/\bC\d+\b/g)) ids.add(m[0]);
-  return [...ids].sort();
+/** Machine-readable clause labels in occurrence order, per arm syntax:
+ *  - skott: named ensures `ensures c1: <expr>;` (contract-subset row 8)
+ *  - rt:    labelled ensures `ensures c1 { <expr> }`
+ *  - verus: a whole-line `// C1` label immediately inside the ensures
+ *    list, attached to the clause it precedes
+ *  Header prose mentions (column-0 `// C1: ...`) are NOT labels and are
+ *  ignored, so a dropped or mislabelled clause changes this sequence
+ *  even when the prose header still lists the id. */
+export function machineClauseIds(text: string, arm: string): string[] {
+  const ids: string[] = [];
+  if (arm === "verus") {
+    for (const m of text.matchAll(/^[ \t]*\/\/\s*(C\d+)\s*$/gm)) ids.push(m[1] ?? "");
+    return ids;
+  }
+  for (const m of text.matchAll(/ensures\s+(c\d+)\s*[:{]/g)) {
+    ids.push((m[1] ?? "").toUpperCase());
+  }
+  return ids;
 }
 
 function collect(dir: string, exts: RegExp): SourceFile[] {
@@ -141,11 +155,21 @@ export function main(argv: string[]): number {
     }
     const arms = Object.keys(contractText);
     if (arms.length === 3) {
-      const reference = clauseIds(contractText["skott"] ?? "");
+      const reference = machineClauseIds(contractText["skott"] ?? "", "skott");
+      const contiguous = reference.map((_, i) => `C${i + 1}`);
+      if (JSON.stringify(reference) !== JSON.stringify(contiguous)) {
+        fail(
+          `${task}: skott clause labels are not the contiguous sequence ` +
+            `${contiguous.join(",")} (found ${reference.join(",") || "none"}; ` +
+            `a dropped/duplicated/unlabelled ensures clause fails here)`,
+        );
+      }
       for (const arm of arms) {
-        const ids = clauseIds(contractText[arm] ?? "");
+        const ids = machineClauseIds(contractText[arm] ?? "", arm);
         if (JSON.stringify(ids) !== JSON.stringify(reference)) {
-          fail(`${task}: clause ids differ: skott=${reference.join(",")} ${arm}=${ids.join(",")}`);
+          fail(
+            `${task}: clause labels differ: skott=${reference.join(",")} ${arm}=${ids.join(",")}`,
+          );
         }
       }
     }
@@ -159,7 +183,8 @@ export function main(argv: string[]): number {
         fail(`${task}: reference main.rt has ${lines} lines > maxTaskLines ${maxTaskLines}`);
       }
     }
-    taskSources.push(...collect(join(dir, "reference"), /\.(rt|skott)$/));
+    // AC3 scope: every reference source of every arm, verus .rs included.
+    taskSources.push(...collect(join(dir, "reference"), /\.(rt|skott|rs)$/));
   }
   if (shapes.size < 3) {
     fail(`contract shapes across tasks = ${shapes.size} (<3): ${[...shapes].join(", ")}`);
@@ -185,6 +210,9 @@ export function main(argv: string[]): number {
       continue;
     }
     const text = readFileSync(p, "utf8");
+    if (/\{\{#include\s+\S+\}\}/.test(text)) {
+      fail(`guides/${stem}.md contains an unexpanded mdBook {{#include}} placeholder`);
+    }
     const pin = manifest.guidePins?.[stem];
     if (pin === undefined) {
       fail(`guidePins.${stem} missing from bench/manifest.json`);

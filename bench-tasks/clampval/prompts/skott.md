@@ -311,9 +311,9 @@ SKOTT-T001 with span (E02-S04 AC1); use a let binding and bare `break;` / `conti
 
 pub total fn ClampTo(v: u32, lo: u32, hi: u32): u32
   requires lo <= hi;
-  ensures lo <= result;
-  ensures result <= hi;
-  ensures (v >= lo) || (result == lo && v < lo);
-  ensures (v <= hi) || (result == hi && hi < v);
-  ensures (v < lo || hi < v) || (result == v && lo <= v && v <= hi);
+  ensures c1: lo <= result;
+  ensures c2: result <= hi;
+  ensures c3: (v >= lo) || (result == lo && v < lo);
+  ensures c4: (v <= hi) || (result == hi && hi < v);
+  ensures c5: (v < lo || hi < v) || (result == v && lo <= v && v <= hi);
 <!-- END CONTRACT -->

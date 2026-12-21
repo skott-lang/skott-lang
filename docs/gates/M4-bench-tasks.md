@@ -11,6 +11,7 @@ Commands:
 
 ```
 scripts/bench-ref-r38.sh        # rt + skott references proved on r38, hidden tests run there
+scripts/bench-run-r141.sh       # r38-built rt/skott binaries copied to r141, hidden tests run ON r141
 scripts/bench-verus-r141.sh     # verus references verified+compiled on r141, hidden tests run there
 node scripts/check-bench-tasks.ts bench-tasks
 node scripts/check-prompts.ts bench-tasks
@@ -42,6 +43,24 @@ RESULT task=hexsum arm=skott build=pass tests=pass
 SUMMARY rows=10 fail=0
 ```
 
+`scripts/bench-run-r141.sh` (the r38-built proved binaries
+above — byte copies via the driver, no rebuild on r141 —
+hidden-tested on the run host r141):
+
+```
+RESULT task=tempband arm=rt host=r141 build_host=r38 build=pass tests=pass
+RESULT task=tempband arm=skott host=r141 build_host=r38 build=pass tests=pass
+RESULT task=fee arm=rt host=r141 build_host=r38 build=pass tests=pass
+RESULT task=fee arm=skott host=r141 build_host=r38 build=pass tests=pass
+RESULT task=digitline arm=rt host=r141 build_host=r38 build=pass tests=pass
+RESULT task=digitline arm=skott host=r141 build_host=r38 build=pass tests=pass
+RESULT task=clampval arm=rt host=r141 build_host=r38 build=pass tests=pass
+RESULT task=clampval arm=skott host=r141 build_host=r38 build=pass tests=pass
+RESULT task=hexsum arm=rt host=r141 build_host=r38 build=pass tests=pass
+RESULT task=hexsum arm=skott host=r141 build_host=r38 build=pass tests=pass
+SUMMARY rows=10 fail=0
+```
+
 `scripts/bench-verus-r141.sh` (each file verified with 0 errors
 by the pinned Verus and compiled with `--compile`; verified
 cores inside `verus!{}`, unverified IO glue in `main` outside —
@@ -58,18 +77,22 @@ RESULT task=hexsum verus=pass tests=pass
 SUMMARY rows=5 verus_pass=5 fail=0
 ```
 
-Verdict (AC4): **5/5 rt, 5/5 skott, 5/5 verus** reference
-solutions pass their hidden tests on the benchmark hosts —
-above the required 5/5, 5/5, >=3/5. Infeasible list: **empty**
+Verdict (AC4): rt and skott references **5/5 on r38 and 5/5 on
+r141** (built/proved on r38, hidden-tested on both hosts), verus
+**5/5 on r141** — above the required 5/5, 5/5, >=3/5.
+Infeasible list: **empty**
 (no task or arm dropped; `bench-tasks/PREREG.md` mirrors this).
 
 Local corpus checks (this commit):
 
 ```
-check-bench-tasks: similarity vs corpus+samples max=0.083 threshold=0.5 pairs=340
+check-bench-tasks: similarity vs corpus+samples max=0.083 threshold=0.5 pairs=510
 check-bench-tasks: PASS - 5 tasks, shapes=arithmetic bounds/collection invariants/parsing/validation, contracts+guides pinned
 check-prompts: PASS - 5 task(s) x 4 arms, TASK byte-identical, GUIDE/CONTRACT match sources
 ```
+
+Similarity scope now includes the verus `.rs` references
+(pairs 340 -> 510; max unchanged 0.083).
 
 ## Clause-form findings (recorded while freezing contracts)
 
@@ -87,3 +110,16 @@ check-prompts: PASS - 5 task(s) x 4 arms, TASK byte-identical, GUIDE/CONTRACT ma
   at `b = 48`, `b - 87` and `b - 55` are both 0). The frozen
   contracts in `bench-tasks/<id>/contracts/` are the corrected
   forms; the checker proofs above are over those forms.
+- Clause identity is machine-readable, per arm syntax: skott
+  named ensures (`ensures c1: ...`), rt labelled ensures
+  (`ensures c1 { ... }`), verus whole-line labels inside the
+  ensures list. `scripts/check-bench-tasks.ts` compares the
+  ordered label sequences across arms (and requires the
+  contiguous C1..Cn sequence), so a dropped, duplicated or
+  unlabelled clause fails even if the prose header still lists
+  its id. (Round 2: digitline rt `count_other` relabelled
+  c1 -> c2; tempband c7 / hexsum c5 combined into one labelled
+  clause per arm.)
+- digitline: no frozen clause states a sum invariant; C1-C2 are
+  per-bucket bounds only. The bucket sum follows from the TASK
+  counting definition, and `spec.md` says so explicitly.

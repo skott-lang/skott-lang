@@ -312,8 +312,8 @@ SKOTT-T001 with span (E02-S04 AC1); use a let binding and bare `break;` / `conti
 pub total fn FeeOf(amount: u64, bps: u64, cap: u64): u64
   requires amount <= 4294967295;
   requires bps <= 10000;
-  ensures result <= cap;
-  ensures result <= amount;
-  ensures ((cap < amount * bps / 10000) || result == amount * bps / 10000) && ((result != amount * bps / 10000) || amount * bps / 10000 <= cap);
-  ensures (amount * bps / 10000 <= cap) || result == cap;
+  ensures c1: result <= cap;
+  ensures c2: result <= amount;
+  ensures c3: ((cap < amount * bps / 10000) || result == amount * bps / 10000) && ((result != amount * bps / 10000) || amount * bps / 10000 <= cap);
+  ensures c4: (amount * bps / 10000 <= cap) || result == cap;
 <!-- END CONTRACT -->

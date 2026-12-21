@@ -147,5 +147,5 @@ pub fn count_digit(text: &[u8], digit: u8) -> usize
 
 #[total]
 pub fn count_other(text: &[u8]) -> usize
-    ensures c1 { result ≤ length text.now };
+    ensures c2 { result ≤ length text.now };
 <!-- END CONTRACT -->

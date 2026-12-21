@@ -77,7 +77,8 @@ frozen per-arm contracts `contracts/{skott,rt,verus}.*` (same
 clause ids C1…Cn in arm-specific syntax; hashes in
 `bench/manifest.json` `contractHashes`). No task is a copy of a
 corpus program or a bench sample: token-shingle (5-token)
-Jaccard similarity against `corpus/programs/` and
+Jaccard similarity of every reference source (rt, skott and
+verus `.rs` arms) against `corpus/programs/` and
 `bench-samples/` is under the threshold 0.5 fixed in
 `scripts/check-sample-similarity.ts` (E05-S10), re-checked by
 `scripts/check-bench-tasks.ts`.
@@ -85,18 +86,25 @@ Jaccard similarity against `corpus/programs/` and
 ## Reference solutions and infeasible list
 
 Reference solutions are committed under
-`bench-tasks/<id>/reference/{rt,skott,verus}/`. On the benchmark
-host (build r38, run r141), every task passes its hidden tests
-for the `rt` and `skott` arms (5/5 each), and the `verus` arm
-passes at least 3 of 5. A task or arm without a
+`bench-tasks/<id>/reference/{rt,skott,verus}/`. Per arm, on the
+exact recorded hosts: the `rt` and `skott` references are built
+and proved on the build host r38 (`scripts/bench-ref-r38.sh`,
+private Bazel root) and the resulting r38-built binaries pass
+their hidden tests both on r38 (there) and on the run host r141
+(`scripts/bench-run-r141.sh` copies the r38-built bytes to r141
+and executes them only there) — 5/5 per arm on each host; the
+`verus` arm is verified, compiled and hidden-tested on r141
+(`scripts/bench-verus-r141.sh`), passing 5/5 (>= 3/5 required).
+A task or arm without a
 checker-accepted reference solution is listed below as
 infeasible and dropped or declared infeasible before freeze;
 an AI-written reference proof counts only if the checker
 accepts it.
 
 INFEASIBLE-LIST: empty. Recorded reference runs
-(`docs/gates/M4-bench-tasks.md`): 5/5 rt, 5/5 skott and 5/5
-verus reference solutions pass their hidden tests on the
-benchmark host (build r38, run r141), so no task or arm is
+(`docs/gates/M4-bench-tasks.md`): rt and skott references built
+and proved on r38 and hidden-tested on r38 and on r141 (5/5 per
+arm per host), verus references verified, compiled and
+hidden-tested on r141 (5/5), so no task or arm is
 dropped or declared infeasible. The verus arm therefore also
 meets its >= 3/5 reference bar.

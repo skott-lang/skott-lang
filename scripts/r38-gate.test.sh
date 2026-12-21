@@ -348,6 +348,21 @@ grep -q 'skott_explain_syntax' "$ROOT/scripts/gen-skott-guide.ts" && grep -q 'gr
 check "skott guide generated from grammar-coverage table (static pin)" 0 $?
 [ -f "$ROOT/bench-tasks/PREREG.md" ] && grep -q '20% fewer total tokens' "$ROOT/bench-tasks/PREREG.md"
 check "PREREG.md carries the bar lines (static pin)" 0 $?
+# Round 2 (cap F1/F2/F4/F5): report-check fails closed over a
+# missing model/arm/cell (CLI exit 3 fixtures), clause labels are
+# machine-readable per arm, the verus guide carries no unexpanded
+# mdBook include, and the r141 driver executes r38-built binaries
+# on the run host. Behavioural pins run the real test files.
+node --test "$ROOT/scripts/report-check.test.ts" "$ROOT/scripts/check-bench-tasks.test.ts" >/dev/null 2>&1
+check "report-check + check-bench-tasks unit tests pass (fail-closed fixtures)" 0 $?
+grep -q 'EXPECTED_MODEL_COUNT' "$ROOT/scripts/report-check.ts" && grep -q 'cell sets differ across arms' "$ROOT/scripts/report-check.ts"
+check "report-check validates model count + per-arm cell sets (static pin)" 0 $?
+grep -q 'machineClauseIds' "$ROOT/scripts/check-bench-tasks.ts" && grep -q 'ensures c1:' "$ROOT/bench-tasks/digitline/contracts/skott.skott" && grep -q 'ensures c2 {' "$ROOT/bench-tasks/digitline/contracts/rt.rt"
+check "clause labels machine-readable in all arms (static pin)" 0 $?
+if grep -q '{{#include ' "$ROOT/bench-tasks/guides/verus.md"; then ok=1; else ok=0; fi
+check "verus guide has no unexpanded mdBook include (static pin)" 0 $ok
+grep -q 'host=r141 build_host=r38' "$ROOT/scripts/bench-run-r141.sh" && grep -q 'bench-run-r141' "$ROOT/docs/gates/M4-bench-tasks.md"
+check "r141 run driver records build_host=r38 rows (static pin)" 0 $?
 
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"

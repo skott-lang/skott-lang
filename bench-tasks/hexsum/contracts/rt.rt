@@ -21,5 +21,4 @@ pub fn hex_digit(b: u8) -> (u32, bool)
 
 #[total]
 pub fn parse_hex(line: &[u8]) -> (u32, bool)
-    ensures { result.0 ≡ (specs.hex_folded line.now).0 }
-    ensures { result.1 ≡ (specs.hex_folded line.now).1 };
+    ensures c5 { result.0 ≡ (specs.hex_folded line.now).0 × result.1 ≡ (specs.hex_folded line.now).1 };

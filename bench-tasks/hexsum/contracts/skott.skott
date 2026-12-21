@@ -13,11 +13,10 @@
 //     false on any non-hex byte from that byte on.
 
 pub total fn HexDigit(b: u8): (u32, bool)
-  ensures result.0 <= 15;
-  ensures ((b < 48 || b > 57) || (result.1 == true && result.0 == b - 48)) && ((result.1 == false || result.0 != b - 48) || (48 <= b && b <= 57));
-  ensures (b < 97 || b > 102) || (result.1 == true && result.0 == b - 87);
-  ensures (b < 65 || b > 70) || (result.1 == true && result.0 == b - 55);
+  ensures c1: result.0 <= 15;
+  ensures c2: ((b < 48 || b > 57) || (result.1 == true && result.0 == b - 48)) && ((result.1 == false || result.0 != b - 48) || (48 <= b && b <= 57));
+  ensures c3: (b < 97 || b > 102) || (result.1 == true && result.0 == b - 87);
+  ensures c4: (b < 65 || b > 70) || (result.1 == true && result.0 == b - 55);
 
 pub total fn ParseHex(line: in [u8]): (u32, bool)
-  ensures result.0 == (specs.hex_folded now(line)).0;
-  ensures result.1 == (specs.hex_folded now(line)).1;
+  ensures c5: result.0 == (specs.hex_folded now(line)).0 && result.1 == (specs.hex_folded now(line)).1;

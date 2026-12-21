@@ -5,6 +5,9 @@ Write a CLI program named `digitline` that reads all of standard input as raw by
 <!-- END TASK -->
 
 Contract shape: collection invariants. The frozen contract
-attachment (clauses C1-C2) is authoritative: each bucket count and
-the other count are bounded by the input length (C1, C2), and the
-ten digit buckets plus other sum to the input length.
+attachment (clauses C1-C2) is authoritative for the per-bucket
+bounds only: each bucket count and the other count are bounded by
+the input length (C1, C2). No frozen clause states a sum invariant;
+that the ten digit buckets plus other sum to the input length
+follows from the counting definition in the TASK text above (every
+byte increments exactly one bucket), not from C1-C2.

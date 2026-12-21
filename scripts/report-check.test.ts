@@ -3,9 +3,15 @@
 // success-count tie-break), retries sum all attempts, malformed
 // input fails closed.
 import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import {
   armMedian,
+  evaluateModel,
   evaluateSample,
   median,
   totalTokens,
@@ -98,14 +104,89 @@ test("hand-computed bar: A passes at exactly 20%, B passes, C fails; overall PAS
 });
 
 test("success tie-break: fewer skott successes than rt fails the model", () => {
-  const sample: SampleFile = {
+  const verdict = evaluateModel("m", {
+    skott: arm([seed(10, false)], [seed(10)]),
+    rt: arm([seed(100)], [seed(100)]),
+    "rattle-nomcp": arm([seed(100)], [seed(100)]),
+  });
+  assert.equal(verdict.pass, false);
+});
+
+function passingModel(): SampleFile["models"][string] {
+  return {
+    skott: arm([seed(50)], [seed(50)]),
+    rt: arm([seed(100)], [seed(100)]),
+    "rattle-nomcp": arm([seed(100)], [seed(100)]),
+  };
+}
+
+test("fail closed: a 2-of-3-model sample is malformed, never OVERALL PASS", () => {
+  const sample: SampleFile = { models: { a: passingModel(), b: passingModel() } };
+  assert.throws(() => evaluateSample(sample), /expected exactly 3 models/);
+});
+
+test("fail closed: mismatched (task, seed) cell sets across arms are malformed", () => {
+  const shortArm: SampleFile = {
     models: {
-      m: {
-        skott: arm([seed(10, false)], [seed(10)]),
-        rt: arm([seed(100)], [seed(100)]),
-        "rattle-nomcp": arm([seed(100)], [seed(100)]),
-      },
+      a: { ...passingModel(), rt: { t1: [seed(100)] } },
+      b: passingModel(),
+      c: passingModel(),
     },
   };
-  assert.equal(evaluateSample(sample).verdicts[0]?.pass, false);
+  assert.throws(() => evaluateSample(shortArm), /cell sets differ across arms/);
+  const wrongTask: SampleFile = {
+    models: {
+      a: { ...passingModel(), "rattle-nomcp": { t1: [seed(100)], tX: [seed(100)] } },
+      b: passingModel(),
+      c: passingModel(),
+    },
+  };
+  assert.throws(() => evaluateSample(wrongTask), /cell sets differ across arms/);
+});
+
+test("fail closed: missing arm and non-boolean success are malformed", () => {
+  const noArm = {
+    models: {
+      a: { skott: passingModel().skott, rt: passingModel().rt },
+      b: passingModel(),
+      c: passingModel(),
+    },
+  } as unknown as SampleFile;
+  assert.throws(() => evaluateSample(noArm), /expected arms/);
+  const badSuccess: SampleFile = {
+    models: {
+      a: {
+        ...passingModel(),
+        skott: arm([{ tokens: seed(50).tokens, success: "yes" as unknown as boolean }], [seed(50)]),
+      },
+      b: passingModel(),
+      c: passingModel(),
+    },
+  };
+  assert.throws(() => evaluateSample(badSuccess), /success missing or not a boolean/);
+});
+
+test("CLI fail closed: 2-model and mismatched-cell files exit 3, valid exits 0", () => {
+  const script = join(dirname(fileURLToPath(import.meta.url)), "report-check.ts");
+  const dir = mkdtempSync(join(tmpdir(), "report-check-"));
+  const run = (name: string, sample: SampleFile): { status: number | null; stderr: string } => {
+    const p = join(dir, name);
+    writeFileSync(p, JSON.stringify(sample));
+    const r = spawnSync(process.execPath, [script, p], { encoding: "utf8" });
+    return { status: r.status, stderr: r.stderr };
+  };
+  const two = run("two.json", { models: { a: passingModel(), b: passingModel() } });
+  assert.equal(two.status, 3);
+  assert.match(two.stderr, /expected exactly 3 models/);
+  const mismatched = run("mismatch.json", {
+    models: {
+      a: { ...passingModel(), rt: { t1: [seed(100)] } },
+      b: passingModel(),
+      c: passingModel(),
+    },
+  });
+  assert.equal(mismatched.status, 3);
+  assert.match(mismatched.stderr, /cell sets differ/);
+  const valid = run("valid.json", SAMPLE);
+  assert.equal(valid.status, 0);
 });

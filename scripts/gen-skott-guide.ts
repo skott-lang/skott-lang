@@ -40,13 +40,21 @@ function splitTableRow(line: string): string[] {
 /** Parse docs/grammar-coverage.md rows (same source skott_explain_syntax reads). */
 export function parseGrammarCoverage(tableText: string): GrammarRow[] {
   const rows: GrammarRow[] = [];
-  for (const line of tableText.split("\n")) {
+  const lines = tableText.split("\n");
+  for (let n = 0; n < lines.length; n++) {
+    const line = lines[n] ?? "";
     const trimmed = line.trim();
     if (!trimmed.startsWith("|")) continue;
     const cells = splitTableRow(trimmed);
-    if (cells.length < 4) continue;
     const production = (cells[0] ?? "").replace(/`/g, "").trim();
     if (production === "Production" || /^:?-{3,}:?$/.test(production)) continue;
+    // Fail closed: a truncated production row must never be silently
+    // skipped (that would shrink the frozen guide without a trace).
+    if (cells.length < 4) {
+      throw new Error(
+        `grammar table line ${n + 1}: row has ${cells.length} cells (<4): ${trimmed}`,
+      );
+    }
     rows.push({
       production,
       status: (cells[1] ?? "").replace(/`/g, "").trim(),

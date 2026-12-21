@@ -17,34 +17,34 @@
       "sha256": "70a0d627aee329371e7d37ff05becb69a8d3f1c91ee88f92fe16d1f4598ecd5d"
     },
     "verus": {
-      "bytes": 16483,
-      "sha256": "68011a2539808ec51a05429614b882d97211e46a4664a5c840e0333fd16c0d97"
+      "bytes": 18862,
+      "sha256": "6edee5dbccd0bc449df0cfeba9048210f5dc9f7c918604fbb8c2e1cbed640112"
     }
   },
   "contractHashes": {
     "tempband": {
-      "skott": "9ffb9dc25e62b7a385ef9d37ffb5455a6945bad9b5a5bc89caeb21f1ca206f4d",
-      "rt": "d5e0ef3d848f08d5be176a51f3e6bc9a34b3d6dde33e940b93920f12fadb619d",
+      "skott": "e89f063d80d45a9dd02608255cb17717c68aa468e2462bec045c216dc32118c3",
+      "rt": "f960369f5c116f24c67d5a6c56daf39e75a024a53fb8f7173b1ced2b0c12493e",
       "verus": "52ce54f10c7ab998697851536a6a9f39988057bbae08c7ecdabd8278954404a0"
     },
     "fee": {
-      "skott": "7836ff913e6db00585a0763a9424824178217c177e208c2cf214fb713af5fb41",
+      "skott": "d8e5e43420ccf4d3a231fce4a7103f907f07e7d786224615e9dc1c34e63d5cbc",
       "rt": "dfcf01727fd9d68b98d28e783ef177a77001baa2c217b74fc9dc21115c7c165c",
       "verus": "7ee73257bb40f3577cc3dbddca70a7866ddf994d70b888d5541debeb54706a37"
     },
     "digitline": {
-      "skott": "bf602f8aaa16b552f272b08158e84d3f6fa5087949486fbaa49ab6ed40b16ce1",
-      "rt": "f80ba04828e986e8c0332e4ee229097fac9eaa34b8e8f39fa24ca8c100cedcc1",
+      "skott": "85eab69fe806167eadef2c5327f93b4d3ed5b05dc5fa7ad4f2963f4d2f7d261d",
+      "rt": "949f34ffb8de93d18251e4c8c28ce800e4c70539d1a625ee0ebcbc4f38917619",
       "verus": "54e98b14395c01f16a050a7bdc5c03129201e3f59cc4d5dbbbe814c317e0b2cb"
     },
     "clampval": {
-      "skott": "18fd1d2c2ad51f98b773ac9ea108bec0ce78833674fe25c1281beb53904712f9",
+      "skott": "0f63f66e9eda2679a3a1867c0a5de7aadcf153a4b6c694067a4496d21e69b2b0",
       "rt": "c820d2324898a3d91c2c67fff6e9e7c4c3127d04381f6f67d4136332f2eb0d27",
       "verus": "e1fb3143442bbabd06c4d7f2a2b3a1350771e683ee3a51b21df1081565a6891f"
     },
     "hexsum": {
-      "skott": "ba57241c4e5734fe112fac386cd8b5875beba7966e369fdb4353b6c44d8d6893",
-      "rt": "47f20833621de20160fc01c132d067955566e3fbc6c27aaa288314cce2aa74c8",
+      "skott": "89fb17b8e82f3f13997544595e1a667f9dfcacee9aeea81291fd4dbb8de2690b",
+      "rt": "b6c11597b9fd4e145f493a0a9bd2ce250c0dde38bc5c6d96f6cfac96c3c7b48b",
       "verus": "92ab1c6721b5b2b957f7c783638f67c67ce4521d6a763a9039fbf37352d84db3"
     }
   },

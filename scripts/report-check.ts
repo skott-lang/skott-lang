@@ -14,6 +14,10 @@
 // least 20% below both the rt and rattle-nomcp medians AND the
 // skott success count over all (task, seed) cells is not lower
 // than either comparator's. Overall PASS needs >= 2 models PASS.
+// The input set itself is validated first (fail closed, exit 3):
+// exactly 3 models, exactly the three arms per model, and identical
+// (task, seed) cell sets across a model's arms — a missing model,
+// arm or cell is malformed input, never silently a pass.
 import { readFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 
@@ -112,7 +116,86 @@ export interface ModelVerdict {
   pass: boolean;
 }
 
+/** The pre-registered experiment shape (PREREG.md statement 3):
+ *  exactly 3 models, each with exactly the three barred arms. */
+export const EXPECTED_MODEL_COUNT = 3;
+export const EXPECTED_ARMS: (keyof ModelResults)[] = ["skott", "rt", "rattle-nomcp"];
+
+/** Ordered `(task, seedIndex)` cell ids of one arm. Seed identity is
+ *  positional: index i in every arm is the same pre-registered seed. */
+export function cellSet(arm: ArmResults): string[] {
+  const cells: string[] = [];
+  for (const task of Object.keys(arm).sort()) {
+    const seeds = arm[task] ?? [];
+    for (let i = 0; i < seeds.length; i++) cells.push(`${task}#${i}`);
+  }
+  return cells;
+}
+
+/** Fail closed over an unvalidated input set: a verdict is computed
+ *  only when every arm of a model carries the identical (task, seed)
+ *  cell set. Missing models, arms, tasks or seeds are malformed
+ *  input (the caller maps this throw to exit 3), never a pass. */
+export function validateModelShape(model: string, results: ModelResults): void {
+  if (typeof results !== "object" || results === null) {
+    throw new Error(`model ${model}: results missing`);
+  }
+  const arms = Object.keys(results).sort();
+  const wantArms = [...EXPECTED_ARMS].sort();
+  if (JSON.stringify(arms) !== JSON.stringify(wantArms)) {
+    throw new Error(
+      `model ${model}: expected arms ${wantArms.join(",")} (missing/extra arm is malformed), found ${arms.join(",") || "(none)"}`,
+    );
+  }
+  let reference: string[] | undefined;
+  for (const armName of EXPECTED_ARMS) {
+    const arm = results[armName];
+    if (typeof arm !== "object" || arm === null || Object.keys(arm).length === 0) {
+      throw new Error(`model ${model} arm ${armName}: no tasks`);
+    }
+    for (const task of Object.keys(arm).sort()) {
+      const seeds = arm[task];
+      if (!Array.isArray(seeds) || seeds.length === 0) {
+        throw new Error(`model ${model} arm ${armName} task ${task}: no seeds`);
+      }
+      for (let i = 0; i < seeds.length; i++) {
+        const seed = seeds[i];
+        if (typeof seed !== "object" || seed === null || typeof seed.success !== "boolean") {
+          throw new Error(
+            `model ${model} arm ${armName} task ${task} seed ${i}: success missing or not a boolean`,
+          );
+        }
+      }
+    }
+    const cells = cellSet(arm);
+    if (reference === undefined) {
+      reference = cells;
+    } else if (JSON.stringify(cells) !== JSON.stringify(reference)) {
+      throw new Error(
+        `model ${model}: (task, seed) cell sets differ across arms: ` +
+          `${EXPECTED_ARMS[0]}=${reference.join(",")} vs ${armName}=${cells.join(",")}`,
+      );
+    }
+  }
+}
+
+export function validateExperimentShape(sample: SampleFile): void {
+  if (typeof sample.models !== "object" || sample.models === null) {
+    throw new Error("sample.models missing");
+  }
+  const models = Object.keys(sample.models).sort();
+  if (models.length !== EXPECTED_MODEL_COUNT) {
+    throw new Error(
+      `expected exactly ${EXPECTED_MODEL_COUNT} models (PREREG.md statement 3), found ${models.length}: ${models.join(",") || "(none)"}`,
+    );
+  }
+  for (const model of models) {
+    validateModelShape(model, sample.models[model] ?? ({} as ModelResults));
+  }
+}
+
 export function evaluateModel(model: string, results: ModelResults): ModelVerdict {
+  validateModelShape(model, results);
   const skottMedian = armMedian(results.skott);
   const rtMedian = armMedian(results.rt);
   const rattleNomcpMedian = armMedian(results["rattle-nomcp"]);
@@ -147,6 +230,7 @@ export function evaluateSample(sample: SampleFile): {
   verdicts: ModelVerdict[];
   overallPass: boolean;
 } {
+  validateExperimentShape(sample);
   const verdicts = Object.keys(sample.models)
     .sort()
     .map((model) => evaluateModel(model, sample.models[model] ?? ({} as ModelResults)));
