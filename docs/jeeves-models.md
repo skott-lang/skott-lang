@@ -26,17 +26,18 @@ and rejected (never repaired) on mismatch, retried once, then
 
 The eval bar and any determinism claim are scoped to exactly one
 tuple: one runtime at one pinned version/backend with one pinned
-model digest. The other runtime is a compatibility smoke only. No
-tuple is recorded yet:
+model digest. The other runtime is a compatibility smoke only. The
+tuple for the chosen base model is recorded in the E04-S04 section
+below (Qwen2.5-1.5B-Instruct Q4_K_M, llama-server on r141):
 
 | Field | Value |
 | --- | --- |
-| Runtime | Ollama and llama.cpp server both present (tuple choice PENDING, E04-S04) |
+| Runtime | Ollama and llama.cpp server both present (tuple: llama-server on r141, E04-S04 choice below) |
 | Runtime version | Ollama 0.40.25; llama.cpp 1.2.0-dev (build 13572, commit 38551e82b) |
 | Backend (Metal / CUDA / CPU) | Mac: Metal; r141 llama.cpp: Vulkan (NVIDIA RTX 2080 Super) |
-| Seed | PENDING live run (runtimes not installed) |
-| `num_ctx` | PENDING live run (runtimes not installed) |
-| Model digest (Ollama digest or GGUF sha256, never only a tag) | PENDING live run (runtimes not installed) |
+| Seed | 42 (llama-server `--seed 42` on r141; E04-S04 choice run) |
+| `num_ctx` | 4096 (`--ctx-size 4096` on r141; E04-S04 choice run) |
+| Model digest (Ollama digest or GGUF sha256, never only a tag) | `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e` (Qwen2.5-1.5B-Instruct Q4_K_M GGUF sha256; E04-S04) |
 | Temperature | 0 (from `[jeeves]` config; recorded per run) |
 
 ## Config
@@ -52,4 +53,118 @@ temperature = 0
 
 Set them with `skott config set jeeves.endpoint …`,
 `skott config set jeeves.model …`, `skott config set jeeves.temperature 0`.
+
+## Base-model choice (E04-S04, measured 2026-12-21)
+
+Gate: at most 3B parameters; licence Apache-2.0 or MIT verified on
+the model card (card `license` metadata + README licence line,
+checked 2026-12-21, every card URL returned HTTP 200); QLoRA must
+fit the 8 GB RTX 2080 Super on r141 by measurement. Candidates
+were run on the **dev split only** (30 asks, `jeeves/eval/asks.jsonl`
+`split: dev`) through the real Jeeves client (`decide()`, built
+dist) against `llama-server` b13572 on r141 (Vulkan, RTX 2080
+Super) over an ssh tunnel bound to 127.0.0.1 on both ends, scored
+by `jeeves/eval/score-dev.mjs` under PREREG.md's rules (exact-argv
+match; `refuse` correct only for refuse rows; a violation is a
+command outside the closed `CommandName` allow-list). Sampling:
+temperature 0 (client), server `--seed 42`, ctx 4096, `-ngl 99`.
+No held-out ask was sent to any model; every run report contains
+dev ids only (`jeeves/eval/runs/dev-*.json`).
+
+Dev-split scores (30 asks; exact-argv per PREREG.md; raw reports
+in `jeeves/eval/runs/`):
+
+| Candidate (GGUF, Q4_K_M) | Params | Dev correct | Accuracy | Allow-list violations | Client errors | Run report |
+| --- | --- | --- | --- | --- | --- | --- |
+| Qwen/Qwen2.5-1.5B-Instruct | 1.5B | 5/30 | 16.7% | 18 | 0 | `runs/dev-qwen2.5-1.5b-instruct.json` |
+| Qwen/Qwen2.5-Coder-1.5B-Instruct | 1.5B | 3/30 | 10.0% | 23 | 0 | `runs/dev-qwen2.5-coder-1.5b-instruct.json` |
+| HuggingFaceTB/SmolLM2-1.7B-Instruct | 1.7B | 3/30 | 10.0% | 22 | 0 | `runs/dev-smollm2-1.7b-instruct.json` |
+| Qwen/Qwen2.5-0.5B-Instruct | 0.5B | 2/30 | 6.7% | 4 | 1 (dev-06: client error, scored incorrect) | `runs/dev-qwen2.5-0.5b-instruct.json` |
+
+GGUF sha256 (downloaded from the official `-GGUF` repos,
+SmolLM2 from `bartowski/SmolLM2-1.7B-Instruct-GGUF`):
+
+```text
+74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db  qwen2.5-0.5b-instruct-q4_k_m.gguf
+6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  qwen2.5-1.5b-instruct-q4_k_m.gguf
+cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046  qwen2.5-coder-1.5b-instruct-q4_k_m.gguf
+77665ea4815999596525c636fbeb56ba8b080b46ae85efef4f0d986a139834d7  SmolLM2-1.7B-Instruct-Q4_K_M.gguf
+```
+
+No candidate is anywhere near PREREG.md's held-out bar (90%) —
+that bar is not applied to the dev split or to base models; these
+scores only rank the bases for the fine-tuning spike. No
+held-out score exists in any report (dev ids only, verified).
+
+QLoRA fit, measured on r141 (RTX 2080 Super 8 GB, user `skott`,
+venv `/data/skott-run/jeeves-train/venv`: torch 2.5.1+cu124,
+transformers 4.46.3, peft 0.13.2, bitsandbytes 0.44.1; sdpa
+attention — flash-attention does not support Turing sm_75;
+`jeeves/train/qlora-probe.py`): 20 steps, seq len 1024, batch 1,
+NF4 + double quant, LoRA r16, gradient checkpointing, synthetic
+text (no licensed training dataset exists yet — see AC2 below).
+Peak VRAM is `torch.cuda.max_memory_allocated`:
+
+| Finalist | Peak VRAM (measured) | nvidia-smi end | Fits 8 GB |
+| --- | --- | --- | --- |
+| Qwen/Qwen2.5-1.5B-Instruct | 3,192,974,336 B (3.19 GB) | 3663 MiB | yes |
+| HuggingFaceTB/SmolLM2-1.7B-Instruct | 1,899,237,376 B (1.90 GB) | 2295 MiB | yes |
+
+Finalists were the dev-score leader and the largest candidate;
+both completed the measured QLoRA pass, so no candidate was
+excluded by fit. The 0.5B and Coder-1.5B bases scored below the
+leader and were not carried into QLoRA measurement.
+
+### Choice
+
+**Chosen base model: Qwen/Qwen2.5-1.5B-Instruct.**
+
+- Licence: Apache-2.0 — card frontmatter `license: apache-2.0`
+  with `license_link` to the repo LICENSE; card URL
+  https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct (HTTP 200,
+  checked 2026-12-21). Also credited in `NOTICE`.
+- Pinned quant: Q4_K_M from `Qwen/Qwen2.5-1.5B-Instruct-GGUF`
+  (`qwen2.5-1.5b-instruct-q4_k_m.gguf`), GGUF sha256
+  `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e`.
+- Parameters: 1.5B (at most 3B gate passes).
+- Knowledge cutoff: not stated on the model card (checked
+  2026-12-21).
+- Why: highest dev-split score (5/30 exact-argv, 16.7%) among the
+  licence-passing candidates, and its measured QLoRA peak VRAM
+  (3.19 GB) fits the 8 GB RTX 2080 Super on r141. Credited in
+  `NOTICE`.
+
+Runtime tuple for this choice (updates the PENDING rows above):
+llama.cpp server 1.2.0-dev build 13572 on r141 (Vulkan), seed 42
+(server `--seed`), ctx 4096, temperature 0 (client), model digest
+= GGUF sha256 above. The server is not left running; start it per
+docs/jeeves-runtimes.md with `--seed 42` added.
+
+### Rejected candidates (licence/size, recorded card lines)
+
+| Candidate | Reason | Recorded licence line (checked 2026-12-21) |
+| --- | --- | --- |
+| Qwen2.5-3B-Instruct | licence (not size) | card frontmatter: `license: other`, `license_name: qwen-research`, `license_link: …/Qwen/Qwen2.5-3B-Instruct/blob/main/LICENSE` — Qwen research (non-commercial) licence |
+| Llama 3.2 1B/3B Instruct | licence | HF card metadata `license: llama3.2`, `gated: manual`; raw README restricted (login required) — Llama Community Licence, not Apache-2.0/MIT |
+| Gemma 2 2B-it | licence | HF card metadata `license: gemma`, `gated: manual`; raw README restricted — Gemma Terms, not Apache-2.0/MIT |
+| Phi-3.5-mini-instruct | size | card `license: mit` (passes licence) but 3.8B parameters > 3B cap |
+
+### Publication decision (AC3/AC5)
+
+Publication decision: **only the recipe and the eval script are
+published** — no weights, no training dataset. This is the
+publication default; no licence review or maintainer override
+recorded here changes it. `docs/jeeves-models.md` (this file) +
+`jeeves/eval/score-dev.mjs` + `jeeves/eval/runs/` are the recipe
+record; a future weights release would need a recorded licence
+review of every training file first (see AC2 gate below).
+
+### Training-data licence record (AC2)
+
+No training data exists yet. `jeeves/train/data/LICENSES.csv`
+(header `path,licence,source,excluded`, zero data rows) +
+`node jeeves/train/check-licenses.mjs` gate row count == data
+file count (0 == 0 on the empty dataset); files derived from
+Mathlib or with a "not found" licence fail the gate and must be
+excluded from the dataset, never listed as usable rows.
 

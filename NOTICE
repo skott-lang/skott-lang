@@ -30,3 +30,13 @@ Licence summary
 ---------------
 Code: Apache-2.0 (see LICENSE).
 Site prose: CC BY 4.0 (see docs/LICENSING.md).
+
+Jeeves base model
+-----------------
+The chosen Jeeves base model (E04-S04) is Qwen/Qwen2.5-1.5B-Instruct,
+licensed under the Apache License, Version 2.0 (model card:
+https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct, checked
+2026-12-21; pinned quant Q4_K_M, GGUF sha256
+6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e).
+No weights are redistributed by this repository: publication is
+recipe + eval script only (see docs/jeeves-models.md).
