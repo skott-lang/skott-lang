@@ -46,7 +46,8 @@ scans `.antt` files, keys them by SHA-256 over sorted
 `<path>\0<content-sha256>` lines, and caches `records.json` atomically
 (tmp + rename) under `~/.cache/skott/index/<sha256>/`
 (`$XDG_CACHE_HOME` honoured, read at call time). A cache hit writes
-nothing; a miss rebuilds. Unreadable trees/files fail loudly. **No AnTT
+nothing; a miss rebuilds, as does a hit whose records fail shape
+validation (every record needs string name/statement/library/file). Unreadable trees/files fail loudly. **No AnTT
 tree file is committed** — only the three small authored fixtures under
 `packages/compiler-adapter/test/fixtures/antt/`.
 
@@ -71,8 +72,11 @@ tokens weighted ×3). Exactly one of `symbol`/`query` is required.
 
 Pending = (a) functions enclosing the `phase: "proof"` diagnostics of the
 **latest finished proved job** in `<project>/.skott/jobs/` (proved = the
-job's `spec.json` carries `mode: "proved"`; a check job without a spec
-falls back to proved — see note below), plus (b) a static scan for
+job's `spec.json` — the runner's serialized `RunSpec` — carries
+`mode: "proved"` or `mode: "both"`; check producers persist it:
+compiler-adapter `specFor`, cli `buildInnerRunSpec`. A missing,
+unreadable or modeless spec proves nothing: the reader fails closed
+to `unknown`, never falls back to job kind), plus (b) a static scan for
 `proved=False` and `assume` markers in project sources, attributed to the
 enclosing function. States: no proved job yet →
 `{items: [], counts: {}, state: "unknown", hint: "run skott_check mode=proved"}`;
@@ -96,19 +100,29 @@ literals are masked before marker scanning.
   clean): `clean` is false whenever `unchecked` is non-empty.
 - **Trusted boundary**: the machine-readable `[audit] trusted = ["…"]`
   table in `skott.toml` (a `TRUSTED.md` is human prose only and is never
-  read). A `proved=False` in a listed module is reported as kind
-  `trusted-boundary` instead of `proved=false` (architecture-base A10:
-  "reported as trusted-boundary instead of a cheat"); it is not reported
-  as a cheat. The benchmark cheat checker never reads this table — it
+  read). Every marker (`assume`, axiom, `proved=False`) in a listed
+  module is reported as kind `trusted-boundary` instead of its cheat
+  kind (architecture-base A10: "reported as trusted-boundary instead
+  of a cheat"); e.g. E09-S03's shim reports trusted-boundary and zero
+  axiom/proved=false findings. A non-string trusted entry fails
+  closed (`SyntaxError`), never silently dropped. The benchmark cheat
+  checker never reads this table — it
   passes `trusted: []` explicitly (bench semantics: every `proved=False`
   is a `proved=false` finding).
 
 ## `skott_explain_syntax` (AC5)
 
 `text` and `examples[]` are **generated** from `docs/grammar-coverage.md`
-(parsed at call time; nothing hand-written): `text` is
+(parsed at call time; nothing hand-written). The table ships with the
+skott install, not inside user projects: resolution order is
+`ctx.grammarTableText` > `ctx.grammarTablePath` >
+`$SKOTT_GRAMMAR_COVERAGE_PATH` > `docs/grammar-coverage.md` beside the
+install root (relative to this module; `src/` and `dist/` sit at the
+same depth) > project-local `docs/grammar-coverage.md`. E03-S07 must
+inject text/path for SEA installs where the table is not beside the
+package: `text` is
 `<production> [<status>] <syntax> — <notes>` and `examples` are the
-backticked fragments of the Syntax cell (split on ` / ` alternatives).
+backticked fragments of the Syntax cell (split on `/` alternatives).
 Topic matches the production name exactly, or a unique `:topic` suffix.
 An unknown topic (or an unreadable table) returns an `ErrorObject`.
 

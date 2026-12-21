@@ -81,6 +81,8 @@ export interface CheckOptions {
   cpuset?: string | null;
   /** Bazelisk home env name forwarded through the env allow-list extension. */
   bazeliskHome?: string;
+  /** Check mode persisted on every RunSpec this check mints (spec.json; read by skott_pending_proofs). */
+  mode?: "both" | "unproved" | "proved";
 }
 
 export function sourceKindOf(path: string): SourceKind {
@@ -190,6 +192,7 @@ function specFor(opts: CheckOptions, target: string): RunSpec {
   if (opts.bazeliskHome !== undefined) env.BAZELISK_HOME = opts.bazeliskHome;
   return {
     command: "check",
+    ...(opts.mode !== undefined ? { mode: opts.mode } : {}),
     argv: [opts.bazelPath, `--output_user_root=${opts.outputUserRoot}`, "build", target],
     cwd: opts.compilerTree,
     projectRoot: opts.projectRoot,
@@ -259,6 +262,7 @@ export async function checkSources(
 ): Promise<CheckResult> {
   if (sources.length === 0) throw new TypeError("checkSources: at least one source is required");
   const mode = opts.mode ?? "both";
+  opts = { ...opts, mode };
   const taken = new Set<string>();
   const rows: CheckRow[] = [];
   for (const source of sources) {
@@ -313,6 +317,7 @@ export async function checkSources(
 
 /** Build (link) one source's proved target through the same wrapper. */
 export async function buildSource(source: SourceInput, opts: CheckOptions): Promise<BuildResult> {
+  opts = { ...opts, mode: opts.mode ?? "proved" };
   const kind = sourceKindOf(source.path);
   const crateName = sanitizedCrateName(source.path, new Set());
   const crateRel = `tests/skott_e02s07/${crateName}`;

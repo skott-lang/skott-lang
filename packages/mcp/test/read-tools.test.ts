@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -140,11 +148,24 @@ function writeJob(
     logPath: `${id}/log.ndjson`,
   };
   writeFileSync(join(dir, "job.json"), JSON.stringify(job));
-  if (opts.mode !== undefined)
-    writeFileSync(
-      join(dir, "spec.json"),
-      JSON.stringify({ command: "check", args: [], jobId: id, sessionId: "s1", mode: opts.mode }),
-    );
+  // spec.json is the runner's serialized RunSpec (jobs.ts
+  // writeJsonAtomic of the RunSpec the caller minted): command +
+  // argv (incl. --mode) + projectRoot + actor + mode. Omitting
+  // opts.mode writes a legacy RunSpec with NO mode field.
+  const spec: Record<string, unknown> = {
+    command: "check",
+    argv: [
+      "skott",
+      "check",
+      "src/main.skott",
+      ...(opts.mode !== undefined ? ["--mode", opts.mode] : []),
+      "--local",
+    ],
+    projectRoot: root,
+    actor: "cli",
+    ...(opts.mode !== undefined ? { mode: opts.mode } : {}),
+  };
+  writeFileSync(join(dir, "spec.json"), JSON.stringify(spec));
 }
 
 test("AC3 pendingProofs: unknown state with no proved job; never compiles (no spawn seam)", () => {
@@ -216,6 +237,50 @@ test("AC3 pendingProofs: latest proved job diagnostics + static markers; empty s
   }
 });
 
+test("AC3 pendingProofs: unproved-only and modeless-spec jobs fail closed to unknown; both counts as proved", () => {
+  const root = tempProject();
+  try {
+    write(root, "src/main.skott", SKOTT_SRC);
+    // Only an unproved check ever ran -> unknown + hint (never empty).
+    writeJob(root, "job-unproved", {
+      mode: "unproved",
+      endedAt: "2026-01-01T00:00:00.000Z",
+      diagnostics: [diag({})],
+    });
+    assert.deepEqual(pendingProofs({}, { projectRoot: root }), {
+      items: [],
+      counts: {},
+      state: "unknown",
+      hint: "run skott_check mode=proved",
+    });
+    // Legacy RunSpec without mode -> still unknown (fail closed).
+    const root2 = tempProject();
+    try {
+      write(root2, "src/main.skott", SKOTT_SRC);
+      writeJob(root2, "job-legacy", {
+        endedAt: "2026-01-01T00:00:00.000Z",
+        diagnostics: [diag({})],
+      });
+      assert.equal(pendingProofs({}, { projectRoot: root2 }).state, "unknown");
+      // mode=both ran the proved column -> proved job found (empty here).
+      writeJob(root2, "job-both", {
+        mode: "both",
+        endedAt: "2026-01-02T00:00:00.000Z",
+        diagnostics: [],
+      });
+      assert.deepEqual(pendingProofs({}, { projectRoot: root2 }), {
+        items: [],
+        counts: {},
+        state: "empty",
+      });
+    } finally {
+      cleanup(root2);
+    }
+  } finally {
+    cleanup(root);
+  }
+});
+
 test("AC3 pendingProofs: path escape is refused", () => {
   const root = tempProject();
   try {
@@ -236,7 +301,11 @@ test("AC4 auditProof: five kinds, trusted boundary, unchecked without baseline, 
     write(root, "src/cheat.skott", "pub fn Cheat(x: u32): u32\n{\n    assume(x)\n}\n");
     write(root, "src/ax.rt", "pub axiom trusted_lemma : (n: u32) -> u32\n");
     write(root, "src/unproved.rt", "#[proved=False]\npub fn unproved_f(x: u32) -> u32 { x }\n");
-    write(root, "src/boundary/ffi.rt", "#[proved=False]\npub fn ffi_f(x: u32) -> u32 { x }\n");
+    write(
+      root,
+      "src/boundary/ffi.rt",
+      "#[proved=False]\npub fn ffi_f(x: u32) -> u32 { x }\npub axiom ffi_lemma : (n: u32) -> u32\npub fn ffi_g(x: u32) -> u32\n{\n    assume(x)\n}\n",
+    );
     write(
       root,
       "src/spec.skott",
@@ -258,12 +327,11 @@ test("AC4 auditProof: five kinds, trusted boundary, unchecked without baseline, 
     assert.ok(kinds.includes("weakened-contract"));
     assert.equal(out.clean, false);
     assert.deepEqual(out.unchecked, []);
-    // The trusted-listed proved=False must not be reported as proved=false.
+    // Every marker in a trusted-listed file maps to trusted-boundary:
+    // proved=False, axiom and assume alike (E09-S03 exactly-one-kind).
     const boundary = out.findings.filter((f) => f.file === "src/boundary/ffi.rt");
-    assert.deepEqual(
-      boundary.map((f) => f.kind),
-      ["trusted-boundary"],
-    );
+    assert.equal(boundary.length, 3, JSON.stringify(boundary));
+    assert.ok(boundary.every((f) => f.kind === "trusted-boundary"));
     // Without a baseline: weakened-contract is unchecked, never silently clean.
     const noBase = auditProof({}, { projectRoot: root, trusted: [] });
     assert.deepEqual(noBase.unchecked, ["weakened-contract"]);
@@ -303,6 +371,11 @@ test("AC4 trusted table: missing file/section is [], multiline parses, malformed
     );
     assert.deepEqual(readSkottTomlTrusted(root), ["rt-libs/json/exports", "src/boundary"]);
     write(root, "skott.toml", "[audit]\ntrusted = 42\n");
+    assert.throws(() => readSkottTomlTrusted(root), SyntaxError);
+    // Mixed string + non-string entries fail closed (never silently dropped).
+    write(root, "skott.toml", '[audit]\ntrusted = ["src/boundary", 42]\n');
+    assert.throws(() => readSkottTomlTrusted(root), SyntaxError);
+    write(root, "skott.toml", '[audit]\ntrusted = ["src/boundary", true]\n');
     assert.throws(() => readSkottTomlTrusted(root), SyntaxError);
   } finally {
     cleanup(root);
@@ -348,6 +421,29 @@ test("AC5 explainSyntax: generated from the grammar table; unknown topic is an E
     { projectRoot: REPO_ROOT, grammarTableText: tableText },
   );
   assert.ok(!("code" in bySuffix));
+  // Default resolution (no injection): the table ships with the
+  // install, so a bare user projectRoot still resolves it.
+  const bareRoot = tempProject();
+  try {
+    const byDefault = explainSyntax({ topic: "tryParseFn" }, { projectRoot: bareRoot });
+    assert.ok(
+      !("code" in byDefault),
+      `default install-relative table should resolve: ${JSON.stringify(byDefault)}`,
+    );
+    // S07 injection seam: explicit path wins over the default.
+    const tablePath = join(bareRoot, "grammar.md");
+    writeFileSync(
+      tablePath,
+      "| Production | Status | Syntax | Notes |\n| --- | --- | --- | --- |\n| `demoProd` | lowered | `demo a` | Demo |\n",
+    );
+    const byPath = explainSyntax(
+      { topic: "demoProd" },
+      { projectRoot: bareRoot, grammarTablePath: tablePath },
+    );
+    assert.ok(!("code" in byPath));
+  } finally {
+    cleanup(bareRoot);
+  }
   const unknown = explainSyntax(
     { topic: "no-such-topic" },
     { projectRoot: REPO_ROOT, grammarTableText: tableText },
@@ -368,6 +464,18 @@ test("AC5 explainSyntax: generated from the grammar table; unknown topic is an E
     text: "demoProd [lowered] demo a / demo b — Demo note demo ex",
     examples: ["demo a", "demo b"],
   });
+});
+
+test("collectSourceFiles: symlinked dir in walk is skipped (no loop), explicit file still reads", () => {
+  const root = tempProject();
+  try {
+    write(root, "src/main.skott", SKOTT_SRC);
+    symlinkSync(join(root, "src"), join(root, "src", "loop"));
+    const out = lookupContract({ symbol: "AddBounded" }, { projectRoot: root });
+    assert.equal(out.items.length, 1);
+  } finally {
+    cleanup(root);
+  }
 });
 
 test("AC1 lookupLemma: real BM25 over authored fixtures, limit honoured, no write", () => {

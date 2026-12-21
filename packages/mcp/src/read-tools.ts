@@ -1,5 +1,6 @@
-import { existsSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
-import { extname, join, relative, resolve, sep } from "node:path";
+import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync, statSync } from "node:fs";
+import { dirname, extname, join, relative, resolve, sep } from "node:path";
+import { fileURLToPath } from "node:url";
 import {
   AuditProofInputSchema,
   AuditProofOutputSchema,
@@ -61,6 +62,8 @@ export interface ReadToolsContext {
   trusted?: readonly string[];
   /** Grammar table text override for explain (default reads docs/grammar-coverage.md). */
   grammarTableText?: string;
+  /** Grammar table path override (E03-S07 injection seam for installed builds where the table is not beside the package). */
+  grammarTablePath?: string;
 }
 
 function fail(tag: string, error: unknown): never {
@@ -268,10 +271,14 @@ function collectFromDir(rootAbs: string, dirAbs: string, out: CollectedFile[], t
     const full = join(dirAbs, entry);
     let st;
     try {
-      st = statSync(full);
+      // lstat: symlinked dirs/files are skipped in the walk, so a
+      // symlink loop inside the project cannot recurse unbounded
+      // (explicit path args still resolve via realpath containment).
+      st = lstatSync(full);
     } catch (error) {
       fail(tag, error);
     }
+    if (st.isSymbolicLink()) continue;
     if (st.isDirectory()) {
       collectFromDir(rootAbs, full, out, tag);
     } else if (st.isFile() && SOURCE_EXTS.has(extname(entry))) {
@@ -469,7 +476,7 @@ export function readSkottTomlTrusted(projectRoot: string): string[] {
     consumed += sm[0];
   }
   const leftover = inner.replace(/[,\s]/g, "");
-  if (leftover !== consumed.replace(/[,\s]/g, "") && values.length === 0 && inner.trim() !== "") {
+  if (leftover !== consumed.replace(/[,\s]/g, "") && inner.trim() !== "") {
     return fail(
       "[skott_audit_proof]",
       new SyntaxError("skott.toml [audit] trusted has non-string entries"),
@@ -533,9 +540,14 @@ function latestProvedJob(jobsRoot: string): ProvedJob | undefined {
     }
     const job = parsed.data;
     if (job.state !== "succeeded" && job.state !== "failed") continue;
-    // Proved-ness: the job's spec.json (written by the job runner)
-    // carries mode; a check job without a spec falls back to proved
-    // (documented in docs/read-tier-tools.md). Other kinds never count.
+    // Proved-ness: the job's spec.json is the runner's serialized
+    // RunSpec (policy-sandbox jobs.ts writeJsonAtomic), which carries
+    // `mode` (check producers set it: compiler-adapter specFor,
+    // cli buildInnerRunSpec). `proved` and `both` ran the proved
+    // column, so both count. FAIL CLOSED: a missing/unreadable/
+    // modeless/invalid spec proves nothing — never fall back to
+    // kind-based proved, or pendingProofs would claim empty/pending
+    // for a project that only ever ran unproved (state unknown lost).
     let mode: string | undefined;
     const specPath = join(jobDir, "spec.json");
     if (existsSync(specPath)) {
@@ -545,8 +557,10 @@ function latestProvedJob(jobsRoot: string): ProvedJob | undefined {
       } catch (error) {
         console.error(`[skott_pending_proofs] unreadable spec.json in ${jobDir}`, error);
       }
+    } else {
+      console.error(`[skott_pending_proofs] no spec.json in ${jobDir}; job proves nothing`);
     }
-    const isProved = mode === "proved" || (mode === undefined && job.kind === "check");
+    const isProved = mode === "proved" || mode === "both";
     if (!isProved) continue;
     const endedKey = job.endedAt ?? job.createdAt;
     if (latest === undefined || endedKey > latest.endedKey) latest = { job, endedKey };
@@ -669,19 +683,28 @@ export function auditProof(input: unknown, ctx: ReadToolsContext): AuditProofOut
   for (const f of files) {
     const masked = maskCommentsAndStrings(f.text);
     currentFns.push(...extractFunctions(f.relFile, f.text));
+    // Every cheat marker in a trusted-listed file maps to the
+    // trusted-boundary kind (E09-S03: exactly one trusted-boundary,
+    // zero axiom/proved=false/assume for the shim) — not only
+    // proved=False.
+    const trustedKind = (kind: AuditFinding["kind"]): AuditFinding["kind"] =>
+      isTrusted(f.relFile, trusted) ? "trusted-boundary" : kind;
     ASSUME_RE.lastIndex = 0;
     let mm: RegExpExecArray | null;
     while ((mm = ASSUME_RE.exec(masked)) !== null) {
-      push("assume", f.relFile, posToSpan(f.text, mm.index, mm.index + mm[0].length));
+      push(trustedKind("assume"), f.relFile, posToSpan(f.text, mm.index, mm.index + mm[0].length));
     }
     AXIOM_RE.lastIndex = 0;
     while ((mm = AXIOM_RE.exec(masked)) !== null) {
-      push("axiom", f.relFile, posToSpan(f.text, mm.index, mm.index + mm[0].length));
+      push(trustedKind("axiom"), f.relFile, posToSpan(f.text, mm.index, mm.index + mm[0].length));
     }
     PROVED_FALSE_RE.lastIndex = 0;
     while ((mm = PROVED_FALSE_RE.exec(masked)) !== null) {
-      const kind = isTrusted(f.relFile, trusted) ? "trusted-boundary" : "proved=false";
-      push(kind, f.relFile, posToSpan(f.text, mm.index, mm.index + mm[0].length));
+      push(
+        trustedKind("proved=false"),
+        f.relFile,
+        posToSpan(f.text, mm.index, mm.index + mm[0].length),
+      );
     }
   }
   const unchecked: AuditFinding["kind"][] = [];
@@ -801,7 +824,22 @@ export function explainSyntax(
   const parsed = ExplainSyntaxInputSchema.parse(input);
   let tableText = ctx.grammarTableText;
   if (tableText === undefined) {
-    const tablePath = join(ctx.projectRoot, "docs", "grammar-coverage.md");
+    // The table ships with the skott install, not inside user
+    // projects. Resolution: explicit ctx.grammarTablePath, then
+    // $SKOTT_GRAMMAR_COVERAGE_PATH, then docs/grammar-coverage.md
+    // relative to this module's package root (src/ and dist/ are
+    // both packages/mcp/<dir>/, so ../../.. reaches the install
+    // root), then the legacy project-local path as a last resort.
+    // E03-S07 must inject grammarTableText/Path for SEA installs
+    // where the table is not beside the package.
+    const moduleDir = dirname(fileURLToPath(import.meta.url));
+    const installTable = join(moduleDir, "..", "..", "..", "docs", "grammar-coverage.md");
+    const tablePath =
+      ctx.grammarTablePath ??
+      process.env.SKOTT_GRAMMAR_COVERAGE_PATH ??
+      (existsSync(installTable)
+        ? installTable
+        : join(ctx.projectRoot, "docs", "grammar-coverage.md"));
     try {
       tableText = readFileSync(tablePath, "utf8");
     } catch (error) {

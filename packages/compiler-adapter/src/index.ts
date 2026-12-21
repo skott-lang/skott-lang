@@ -60,6 +60,7 @@ export {
   ensureAnttIndex,
   extractAnttRecords,
   findAnttFiles,
+  isValidAnttRecords,
   libraryForPath,
   stemToken,
   tokenizeForBm25,

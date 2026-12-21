@@ -1,5 +1,13 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -129,6 +137,12 @@ test("AC7 cache: keyed by content sha256 under <XDG_CACHE_HOME>/skott/index/<sha
     assert.equal(first.index.records.length, 1);
     const second = ensureAnttIndex({ treeRoot: tree, env });
     assert.equal(second.fromCache, true);
+    // Wrong-shaped cached records are rebuilt, never trusted.
+    writeFileSync(join(second.cacheDir, "records.json"), "[{}]");
+    const rebuilt = ensureAnttIndex({ treeRoot: tree, env });
+    assert.equal(rebuilt.fromCache, false);
+    assert.equal(rebuilt.index.records[0]?.name, "add_comm");
+    assert.equal(rebuilt.index.search("add comm", 3).length, 1);
     assert.equal(second.key, first.key);
     // Content change -> new key, fresh build.
     writeFileSync(
@@ -143,6 +157,25 @@ test("AC7 cache: keyed by content sha256 under <XDG_CACHE_HOME>/skott/index/<sha
     const k1 = anttIndexKey([{ file: "a.antt", text: "x" }]);
     const k2 = anttIndexKey([{ file: "b.antt", text: "x" }]);
     assert.notEqual(k1, k2);
+  } finally {
+    rmSync(scratch, { recursive: true, force: true });
+  }
+});
+
+test("findAnttFiles: symlinked dirs are skipped (loop cannot recurse)", () => {
+  const scratch = mkdtempSync(join(tmpdir(), "skott-antt-walk-"));
+  try {
+    const tree = join(scratch, "tree");
+    mkdirSync(join(tree, "native"), { recursive: true });
+    writeFileSync(
+      join(tree, "native", "A.antt"),
+      "pub add_comm : (n m : \u2115) \u2192 n + m \u2261 m + n\n",
+    );
+    symlinkSync(join(tree, "native"), join(tree, "native", "loop"));
+    symlinkSync(join(tree, "gone"), join(tree, "native", "dangling.antt"));
+    const found = findAnttFiles(tree);
+    assert.equal(found.length, 1);
+    assert.ok(found[0]?.endsWith(join("native", "A.antt")));
   } finally {
     rmSync(scratch, { recursive: true, force: true });
   }

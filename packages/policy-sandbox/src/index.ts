@@ -86,6 +86,8 @@ export function kernelAtLeastRunFloor(release: string): boolean {
 
 export interface RunSpec {
   command: string;
+  /** Check mode of this run (`unproved|proved|both`); persisted verbatim in the job's spec.json (jobs.ts) and read back by `skott_pending_proofs` to decide proved-ness — producers of check/build specs must set it (absent = fail closed to unknown there). */
+  mode?: "both" | "unproved" | "proved";
   /** Host role this spec executes under (default "build"); "run" specs skip the Bazel-in-bwrap probe requirement (E03-S11). */
   hostRole?: HostRole;
   argv: readonly string[];

@@ -1,11 +1,11 @@
 import { createHash } from "node:crypto";
 import {
   existsSync,
+  lstatSync,
   mkdirSync,
   readFileSync,
   readdirSync,
   renameSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { homedir } from "node:os";
@@ -269,7 +269,7 @@ export function libraryForPath(relFile: string, rootBaseName: string): string {
   return first ?? rootBaseName;
 }
 
-/** Recursively list `.antt` files under `rootDir` (sorted, symlinks to dirs not followed). */
+/** Recursively list `.antt` files under `rootDir` (sorted; symlinks skipped via lstat, so a symlink loop cannot recurse unbounded). */
 export function findAnttFiles(rootDir: string): string[] {
   const out: string[] = [];
   const walk = (dir: string): void => {
@@ -284,7 +284,8 @@ export function findAnttFiles(rootDir: string): string[] {
     for (const entry of entries) {
       if (entry.startsWith(".") || entry === "node_modules") continue;
       const full = join(dir, entry);
-      const st = statSync(full);
+      const st = lstatSync(full);
+      if (st.isSymbolicLink()) continue;
       if (st.isDirectory()) walk(full);
       else if (st.isFile() && entry.endsWith(".antt")) out.push(full);
     }
@@ -330,6 +331,22 @@ export interface EnsureAnttIndexResult {
   fromCache: boolean;
 }
 
+/** Shape guard for cached records: every entry must carry string name/statement/library/file, else the cache is rebuilt (a parseable-but-wrong array must never reach Bm25Index tokenization). */
+export function isValidAnttRecords(v: unknown): v is AnttRecord[] {
+  return (
+    Array.isArray(v) &&
+    v.every(
+      (r) =>
+        typeof r === "object" &&
+        r !== null &&
+        typeof (r as AnttRecord).name === "string" &&
+        typeof (r as AnttRecord).statement === "string" &&
+        typeof (r as AnttRecord).library === "string" &&
+        typeof (r as AnttRecord).file === "string",
+    )
+  );
+}
+
 /**
  * Build (or load) the AnTT index for a tree root. On a cache miss the
  * records are written atomically (tmp + rename) to
@@ -373,12 +390,12 @@ export function ensureAnttIndex(opts: {
   const recordsPath = join(cacheDir, "records.json");
   if (existsSync(recordsPath)) {
     try {
-      const cached = JSON.parse(readFileSync(recordsPath, "utf8")) as AnttRecord[];
-      if (Array.isArray(cached)) {
+      const cached: unknown = JSON.parse(readFileSync(recordsPath, "utf8"));
+      if (isValidAnttRecords(cached)) {
         return { index: new Bm25Index(cached), cacheDir, key, fromCache: true };
       }
       console.error(
-        `[antt-index.ensureAnttIndex] cache file ${recordsPath} is not a records array`,
+        `[antt-index.ensureAnttIndex] cache file ${recordsPath} has wrong-shaped records; rebuilding`,
       );
     } catch (error) {
       console.error(
