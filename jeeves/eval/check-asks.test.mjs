@@ -45,6 +45,32 @@ test("removing one command's asks makes the gate exit 1", () => {
   }
 });
 
+test("E04-S02: a malformed remote-run argv is rejected through the shared policy mapper (exit 1)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "skott-eval-test-"));
+  try {
+    const lines = readFileSync(ASKS, "utf8")
+      .split("\n")
+      .filter((line) => line.trim().length > 0)
+      .map((line) => {
+        const row = JSON.parse(line);
+        // Drop --session <id> from the remote-run row: the shared mapper
+        // must report the structural failure and the gate must fail.
+        if (Array.isArray(row.expected) && row.expected[0] === "remote-run") {
+          const at = row.expected.indexOf("--session");
+          row.expected = [...row.expected.slice(0, at), ...row.expected.slice(at + 2)];
+        }
+        return JSON.stringify(row);
+      });
+    const brokenPath = join(dir, "asks.jsonl");
+    writeFileSync(brokenPath, `${lines.join("\n")}\n`);
+    const res = runGate(brokenPath);
+    assert.equal(res.status, 1, `expected exit 1, stdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
+    assert.match(res.stderr, /remote-run: expected/);
+  } finally {
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test("an unreadable asks file fails closed (exit 1, logged)", () => {
   const res = runGate(join(HERE, "does-not-exist.jsonl"));
   assert.equal(res.status, 1);

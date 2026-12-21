@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { argvToPolicyRequest, defaultGateSeams, type GateSeams, type PolicyRequest } from "../../policy-sandbox/src/index.ts";
 import type { Decision } from "../../protocol/src/index.ts";
+import { runConfigCommand } from "../src/config.ts";
 import { main } from "../src/index.ts";
 
 function gate(over: Partial<GateSeams> = {}): GateSeams {
@@ -49,6 +50,17 @@ function scripted(decisions: (Decision | null)[]) {
   let i = 0;
   return async (): Promise<Decision | null> => (i < decisions.length ? decisions[i++]! : null);
 }
+
+test("config: jeeves.maxSteps/tokenCeiling accept positive integers, refuse zero/negative/non-numeric (nothing written)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "skott-home-cfg-"));
+  assert.equal(runConfigCommand({ paths: ["set", "jeeves.maxSteps", "3"], homeDir: dir }).exit, 0);
+  assert.equal(runConfigCommand({ paths: ["set", "jeeves.tokenCeiling", "1000"], homeDir: dir }).exit, 0);
+  for (const bad of [["set", "jeeves.maxSteps", "0"], ["set", "jeeves.maxSteps", "-1"], ["set", "jeeves.tokenCeiling", "abc"], ["set", "jeeves.tokenCeiling", "1.5"]]) {
+    assert.equal(runConfigCommand({ paths: bad, homeDir: dir }).exit, 2, JSON.stringify(bad));
+  }
+  const got = runConfigCommand({ paths: ["get", "jeeves.maxSteps"], homeDir: dir });
+  assert.deepEqual(got.lines, ["jeeves.maxSteps = 3"], "refused writes left the accepted value intact");
+});
 
 test("AC3 via CLI: TTY yes executes, TTY no denies, no-TTY without --yes denies (3 runs)", async () => {
   const h = home();

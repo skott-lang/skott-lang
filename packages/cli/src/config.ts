@@ -219,7 +219,9 @@ function fail(message: string): ConfigCommandResult {
 /** Validate one set; returns an error message (no value echoed) or null. */
 export function validateConfigSet(key: string, value: string): string | null {
   const isRefKey = key === "jeeves.apiKeyEnv" || key === "escalation.apiKeyEnv";
-  if (!isRefKey && SECRET_KEY_RE.test(key)) {
+  // jeeves.tokenCeiling legitimately contains the substring "token"
+  // (a token budget, never a credential): exempt it by exact name.
+  if (!isRefKey && key !== "jeeves.tokenCeiling" && SECRET_KEY_RE.test(key)) {
     return `config set refused: "${key}" looks like an API-key/secret key; store only an env-var NAME via jeeves.apiKeyEnv or escalation.apiKeyEnv, never a plaintext key`;
   }
   if (!(CONFIG_KEYS as readonly string[]).includes(key)) {
