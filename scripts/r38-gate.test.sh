@@ -292,6 +292,37 @@ check "contracts block keeps first failing step (static pin)" 0 $?
 grep -q 'c99_tmp_failpath.*FAIL.*transpile.*transpile-fail' "$ROOT/docs/gates/M1-spk3b.md"
 check "live r38 transpile-fail evidence recorded (E02-S06 round 2)" 0 $?
 
+# 12. E05-S10: the samples gate proves bench-samples probes + CLIs,
+#     applies each one-line edit.patch and re-proves, smoke-runs the
+#     originals, and prints per-primitive verdicts. Static pins only;
+#     live evidence is the recorded run in docs/gates/M4-io-probe.md.
+grep -q 'samples) DIR=samples' "$ROOT/scripts/r38-gate.sh"
+check "r38-gate.sh has samples mode (E05-S10, static pin)" 0 $?
+grep -q 'bench-samples/' "$ROOT/scripts/r38-gate.sh" && grep -q 'edit.patch' "$ROOT/scripts/r38-gate.sh"
+check "samples gate syncs bench-samples and applies edit.patch (static pin)" 0 $?
+grep -q 'PRIMITIVE $pname' "$ROOT/scripts/r38-gate.sh"
+check "samples gate prints per-primitive verdicts (static pin)" 0 $?
+grep -q '3237c1496bb7566637d2bacf51c67d8c984d4e56' "$ROOT/docs/gates/M4-io-probe.md"
+check "M4-io-probe gate records compiler rev (static pin)" 0 $?
+grep -q 'Socket closed|terminated abruptly' "$ROOT/scripts/r38-gate.sh" && grep -q 'bazel-root shutdown' "$ROOT/scripts/r38-gate.sh"
+check "samples build retries once after bazel socket death (static pin)" 0 $?
+# Round-2 TC#BE-FAILOPEN-1: samples gate must fail closed over an
+# empty/partial input set — exactly 3 probes + 5 samples compared;
+# the stdnet loop (same mechanism, sibling) must not pass over
+# zero probes either. These pins fail if the count guards revert.
+grep -q 'probe_count" != "3"' "$ROOT/scripts/r38-gate.sh" && grep -q 'sample_count" != "5"' "$ROOT/scripts/r38-gate.sh"
+check "samples gate requires exactly 3 probes + 5 samples (static pin)" 0 $?
+grep -q 'samples-count' "$ROOT/scripts/r38-gate.sh" && grep -q 'zero probes compared (fail closed)' "$ROOT/scripts/r38-gate.sh"
+check "samples-count RESULT + stdnet zero-probe fail-closed (static pin)" 0 $?
+# Round-2 failpath sweep pins: dedup Ok(0) is a write failure;
+# csvsum reads COLUMN via next_bytes (never String next()).
+grep -q 'Ok(0)' "$ROOT/bench-samples/dedup/main.rt" && awk '/Ok\(0\)/{f=1} f&&/exit\(3\)/{found=1} END{exit !found}' "$ROOT/bench-samples/dedup/main.rt"
+check "dedup Ok(0) exits 3 (static pin)" 0 $?
+if grep -q 'arguments.next()' "$ROOT/bench-samples/csvsum/main.rt"; then ok=1; else ok=0; fi
+check "csvsum has no String arguments.next() (static pin)" 0 $ok
+grep -q 'next_bytes()' "$ROOT/bench-samples/csvsum/main.rt" && grep -q 'from_utf8' "$ROOT/bench-samples/csvsum/main.rt"
+check "csvsum uses next_bytes + UTF-8 check (static pin)" 0 $?
+
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
 exit "$fails"

@@ -1,0 +1,21 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.dedup.crate.given use count_removed-given, dedup_bytes-given, dedup_len_bound-given
+from Rattle.dedup.specs use dedup, dedup_from
+from RattleGenerated.Prelude use length, ◌+◌, ◌++◌, ◌≤◌, ◌≡◌
+
+abbrev pub dedup_bytes {𝓁} : dedup_bytes-given {𝓁, _}
+dedup_bytes = record {
+  loop-b = λ now. now.kept ++ dedup_from now.prev now.b-iterator ≡ dedup now.text.now;
+}
+
+abbrev pub dedup_len_bound {𝓁} : dedup_len_bound-given {𝓁, _}
+dedup_len_bound = record {
+  loop-b = λ now. now.n + length now.b-iterator ≤ length now.text.now;
+}
+
+abbrev pub count_removed {𝓁} : count_removed-given {𝓁, _}
+count_removed = record {
+  loop-b = λ now. now.removed + length now.b-iterator ≤ length now.text.now;
+}

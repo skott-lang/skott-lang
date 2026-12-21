@@ -1,0 +1,26 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.wordcount.crate.given use count_newlines-given, count_words-given, last_byte-given, longest_word-given
+from Rattle.wordcount.specs use count_nl
+from RattleGenerated.Prelude use length, ℕ, ◌+◌, ◌≤◌, ◌≡◌
+
+abbrev pub count_newlines {𝓁} : count_newlines-given {𝓁, _}
+count_newlines = record {
+  loop-b = λ now. now.count + count_nl now.b-iterator ≡ count_nl now.text.now;
+}
+
+abbrev pub last_byte {𝓁} : last_byte-given {𝓁, _}
+last_byte = record {
+  loop-b = λ now. now.last ≤ 255;
+}
+
+abbrev pub count_words {𝓁} : count_words-given {𝓁, _}
+count_words = record {
+  loop-b = λ now. now.count + length now.b-iterator ≤ length now.text.now;
+}
+
+abbrev pub longest_word {𝓁} : longest_word-given {𝓁, _}
+longest_word = record {
+  loop-b = λ now. (now.cur + length now.b-iterator ≤ length now.text.now) × (now.best ≤ length now.text.now);
+}

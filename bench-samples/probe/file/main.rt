@@ -1,0 +1,37 @@
+//! I/O probe (file read): reads the file named by its first
+//! argument (`std::fs::read_to_string`) and prints `file_bytes=N`
+//! to stdout. Exits 2 with no argument, 3 when the file cannot be
+//! read or is not valid UTF-8. The byte count is a total proved
+//! function; the file access lives in the unconfined main.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn byte_count(text: &[u8]) -> usize
+    ensures { result ≡ length text.now }
+{
+    text.len()
+}
+
+#[unconfined]
+fn main() {
+    let mut arguments = std::env::args();
+    let _program = arguments.next_bytes();
+    let Some(path_bytes) = arguments.next_bytes() else {
+        eprintln!("usage: probe-file PATH");
+        std::process::exit(2);
+    };
+    let Ok(path) = String::from_utf8(path_bytes.to_vec()) else {
+        eprintln!("probe-file: PATH is not valid UTF-8");
+        std::process::exit(2);
+    };
+    match std::fs::read_to_string(path.as_str()) {
+        Ok(text) => {
+            println!("file_bytes={}", byte_count(text.as_bytes()));
+        }
+        Err(_) => {
+            eprintln!("probe-file: failed to read file");
+            std::process::exit(3);
+        }
+    }
+}

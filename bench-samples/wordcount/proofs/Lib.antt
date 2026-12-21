@@ -1,0 +1,33 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌
+from RattleGenerated.Prelude use List, [], cond, eqb, inl, inr, length, refl, ◌∷◌, ◌≡◌
+from Rattle.wordcount.crate.needs use count_newlines-loop-b-preserved-goal, stats-returns-clause-unnamed-2-goal
+from Rattle.wordcount.specs use count_nl
+
+pub count_nl_cons : (b : ℕ) (rest : List ℕ)
+  → count_nl (b ∷ rest) ≡ cond (eqb b 10) (1 + count_nl rest) (count_nl rest)
+count_nl_cons b rest = refl
+
+pub count_nl_le : (xs : List ℕ) → count_nl xs ≤ length xs
+unfolding count_nl
+count_nl_le [] = grind
+count_nl_le (b ∷ rest) = grind (count_nl_le rest)
+
+pub count_newlines-loop-b-preserved {𝓁} : count_newlines-loop-b-preserved-goal {𝓁}
+count_newlines-loop-b-preserved known =
+  elim known.if-b-eq10.branch [
+    inl way ↦ grind (count_nl_cons, count_nl_le _, known.loop-b.invariant, known.next.ensures.value,
+      way.count-is, way.saturating_add-count.ensures.value, known.ranges-loop-b.count, known.ranges.text-length)
+  | inr way ↦ grind (count_nl_cons, known.loop-b.invariant, known.next.ensures.value, way.count-is)
+  ]
+
+pub stats-returns-clause-unnamed-2 {𝓁} : stats-returns-clause-unnamed-2-goal {𝓁}
+stats-returns-clause-unnamed-2 known =
+  elim known.after-if-not-is_empty.branch [
+    inl way ↦ grind (count_nl_le _, way.lines-is, way.saturating_add-lines.ensures.bounds,
+      known.count_newlines-lines.ensures.value)
+  | inr way ↦ grind (count_nl_le _, way.lines-is, known.count_newlines-lines.ensures.value)
+  ]

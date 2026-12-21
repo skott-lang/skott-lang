@@ -1,0 +1,17 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.logfilter.specs as specs
+from Rattle.logfilter.crate.given use starts_with-given, without_newline-given
+from RattleGenerated.Prelude use drop, length, ◌≤◌, ◌≡◌
+
+abbrev pub starts_with {𝓁} : starts_with-given {𝓁, _}
+starts_with = record {
+  loop-b = λ now. (specs.starts_from (drop now.j now.prefix.now) now.b-iterator
+    ≡ specs.starts_from now.prefix.now now.line.now) × (now.j ≤ length now.prefix.now);
+}
+
+abbrev pub without_newline {𝓁} : without_newline-given {𝓁, _}
+without_newline = record {
+  loop-b = λ now. now.last ≤ 255;
+}

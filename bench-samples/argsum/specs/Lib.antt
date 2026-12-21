@@ -1,0 +1,37 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌+◌, ◌++◌,
+    ◌-◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+abbrev pub is_digit : ℕ → Bool
+is_digit b = ltb 47 b && ltb b 58
+
+-- One decimal digit step with a u32 cap: state is (acc, ok).
+abbrev pub parse_step : ℕ × Bool → ℕ → ℕ × Bool
+parse_step (acc, ok) b =
+  cond ok
+    (cond (is_digit b)
+      (cond (ltb 429496729 acc)
+        (4294967295, false)
+        (cond (eqb acc 429496729)
+          (cond (ltb 5 (b - 48)) (4294967295, false) (acc * 10 + (b - 48), true))
+          (acc * 10 + (b - 48), true)))
+      (acc, false))
+    (acc, false)
+
+abbrev pub parse_from : ℕ × Bool → List ℕ → ℕ × Bool
+parse_from st [] = st
+parse_from st (b ∷ rest) = parse_from (parse_step st b) rest
+
+abbrev pub parsed : List ℕ → ℕ × Bool
+parsed xs = parse_from (0, true) xs
+

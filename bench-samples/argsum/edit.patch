@@ -1,0 +1,9 @@
+--- a/src/main.rt
++++ b/src/main.rt
+@@ -96,5 +96,5 @@
+         }
+     }
+     let valid = values.len();
+-    println!("sum={} valid={valid} invalid={invalid}", sum_values(values.as_slice()));
++    println!("sum: {} valid: {valid} invalid: {invalid}", sum_values(values.as_slice()));
+ }

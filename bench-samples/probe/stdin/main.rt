@@ -1,0 +1,41 @@
+//! I/O probe (stdin): reads stdin line by line (`read_line`) and
+//! prints `stdin_lines=N` to stdout. The per-line newline count is
+//! a total proved function; the read loop lives in unconfined main.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn count_newlines(text: &[u8]) -> usize
+    ensures { result ≤ length text.now }
+{
+    let mut count: usize = 0;
+    for &b in text {
+        if b == b'\n' {
+            count = count.saturating_add(1);
+        }
+    }
+    count
+}
+
+#[unconfined]
+fn main() {
+    use std::io::{self, BufRead};
+    let stdin = io::stdin();
+    let mut lock = stdin.lock();
+    let mut total: usize = 0;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        match lock.read_line(&mut line) {
+            Ok(0) => break,
+            Ok(_) => {
+                total = total.saturating_add(count_newlines(line.as_bytes()));
+            }
+            Err(_) => {
+                eprintln!("probe-stdin: failed to read stdin");
+                std::process::exit(2);
+            }
+        }
+    }
+    println!("stdin_lines={total}");
+}

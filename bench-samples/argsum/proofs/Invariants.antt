@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.argsum.specs as specs
+from Rattle.argsum.crate.given use parse_u32-given, sum_values-given
+from Rattle.argsum.specs use parsed
+from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌≤◌, ◌≡◌
+
+abbrev pub parse_u32 {𝓁} : parse_u32-given {𝓁, _}
+parse_u32 = record {
+  loop-b = λ now. (specs.parse_from (now.acc, now.ok) now.b-iterator ≡ parsed now.text.now)
+    × (now.acc ≤ 4294967295);
+}
+
+abbrev pub sum_values {𝓁} : sum_values-given {𝓁, _}
+sum_values = record {
+  loop-v = λ now. now.sum + length now.v-iterator * 4294967295
+    ≤ length now.values.now * 4294967295;
+}

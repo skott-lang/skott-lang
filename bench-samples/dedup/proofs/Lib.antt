@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+pub from Rattle.core.specs.Lemmas.Auto use auto as default_tactic
+from Prim.Native.Nat use ℕ
+from RattleGenerated.Prelude use Bool, List, [], cond, eqb, false, inl, inr, refl, true, ◌++◌, ◌∷◌, ◌≡◌
+from Rattle.dedup.crate.needs use dedup_bytes-loop-b-preserved-goal, dedup_bytes-returns-goal
+from Rattle.dedup.specs use dedup_from, is_dup
+from std.List use append-nil, append_assoc
+
+pub dedup_from_nil : (prev : ℕ) → dedup_from prev [] ≡ []
+dedup_from_nil prev = refl
+
+pub dedup_from_dup : (prev b : ℕ) (rest : List ℕ) → eqb b prev ≡ true
+  → dedup_from prev (b ∷ rest) ≡ dedup_from b rest
+unfolding dedup_from
+dedup_from_dup prev b rest h = rw h refl
+
+pub dedup_from_new : (prev b : ℕ) (rest : List ℕ) → eqb b prev ≡ false
+  → dedup_from prev (b ∷ rest) ≡ b ∷ dedup_from b rest
+unfolding dedup_from
+dedup_from_new prev b rest h = rw h refl
+
+pub is_dup_eqb : (prev b : ℕ) → is_dup prev b ≡ eqb b prev
+is_dup_eqb prev b = refl
+
+pub dedup_bytes-loop-b-preserved {𝓁} : dedup_bytes-loop-b-preserved-goal {𝓁}
+dedup_bytes-loop-b-preserved known =
+  elim known.if-not-is_duplicate.branch [
+    inl way ↦ grind (append_assoc, known.loop-b.invariant, known.next.ensures.value,
+      way.kept-is, way.push.ensures.value, way.if-not-is_duplicate.is,
+      known.is_duplicate.ensures.value, is_dup_eqb, known.bv.is,
+      dedup_from_new known.loop-b.prev known.in-Some.field-0.now known.borrow-next.new (grind only (way.if-not-is_duplicate.is,
+        known.is_duplicate.ensures.value, is_dup_eqb)))
+  | inr way ↦ grind (known.loop-b.invariant, known.next.ensures.value,
+      way.kept-is, way.if-not-is_duplicate.is,
+      known.is_duplicate.ensures.value, is_dup_eqb, known.bv.is,
+      dedup_from_dup known.loop-b.prev known.in-Some.field-0.now known.borrow-next.new (grind only (way.if-not-is_duplicate.is,
+        known.is_duplicate.ensures.value, is_dup_eqb)))
+  ]
+
+pub dedup_bytes-returns {𝓁} : dedup_bytes-returns-goal {𝓁}
+dedup_bytes-returns known = grind (append-nil, dedup_from_nil, known.loop-b.invariant)

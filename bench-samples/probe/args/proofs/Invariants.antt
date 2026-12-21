@@ -1,0 +1,11 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.probe_args.crate.given use sum_lengths-given
+from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌≤◌
+
+abbrev pub sum_lengths {𝓁} : sum_lengths-given {𝓁, _}
+sum_lengths = record {
+  loop-n = λ now. now.sum + length now.n-iterator * 18446744073709551615
+    ≤ length now.lengths.now * 18446744073709551615;
+}
