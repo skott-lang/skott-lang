@@ -150,6 +150,25 @@ interface ToolSpec {
 }
 
 /**
+ * Policy tier per shipped tool (E06-S08): the single source the site
+ * tool list (`scripts/gen-tools.ts`) reads, so the docs page derives
+ * tiers from the server instead of a second hand-written list.
+ * `skott_translate` is schema-frozen but unshipped until E08 and has
+ * no entry here.
+ */
+export const TOOL_TIERS = {
+  skott_check: "code-execution",
+  skott_build: "code-execution",
+  skott_get_job: "read",
+  skott_lookup_lemma: "read",
+  skott_lookup_contract: "read",
+  skott_pending_proofs: "read",
+  skott_audit_proof: "read",
+  skott_explain_syntax: "read",
+} as const satisfies Readonly<Record<string, PolicyTier>>;
+export type ShippedToolName = keyof typeof TOOL_TIERS;
+
+/**
  * Build the McpServer with all 8 shipped tools (skott_translate is
  * schema-frozen but unlisted until E08). Every handler is wrapped:
  * domain failures become ErrorObject results with `isError:true`
@@ -260,7 +279,7 @@ export function createSkottMcpServer(deps: SkottMcpDeps): McpServer {
   const specs: ToolSpec[] = [
     {
       name: "skott_check",
-      tier: "code-execution",
+      tier: TOOL_TIERS.skott_check,
       run: async (input: CheckInput) => {
         policyGate("check", "code-execution", input.paths);
         if (deps.check === undefined) throw missingRunner("skott_check");
@@ -275,7 +294,7 @@ export function createSkottMcpServer(deps: SkottMcpDeps): McpServer {
     },
     {
       name: "skott_build",
-      tier: "code-execution",
+      tier: TOOL_TIERS.skott_build,
       run: async (input: CheckInput) => {
         policyGate("build", "code-execution", input.paths);
         if (deps.build === undefined) throw missingRunner("skott_build");
@@ -290,7 +309,7 @@ export function createSkottMcpServer(deps: SkottMcpDeps): McpServer {
     },
     {
       name: "skott_get_job",
-      tier: "read",
+      tier: TOOL_TIERS.skott_get_job,
       run: (input: {
         jobId: string;
         sinceSeq?: number;
@@ -316,7 +335,7 @@ export function createSkottMcpServer(deps: SkottMcpDeps): McpServer {
     },
     {
       name: "skott_lookup_lemma",
-      tier: "read",
+      tier: TOOL_TIERS.skott_lookup_lemma,
       run: (input: unknown) => {
         if (deps.lemmaSearcher === undefined) {
           throw mcpToolError(
@@ -331,12 +350,12 @@ export function createSkottMcpServer(deps: SkottMcpDeps): McpServer {
     },
     {
       name: "skott_lookup_contract",
-      tier: "read",
+      tier: TOOL_TIERS.skott_lookup_contract,
       run: (input: unknown) => LookupContractOutputSchema.parse(lookupContract(input, readCtx)),
     },
     {
       name: "skott_pending_proofs",
-      tier: "read",
+      tier: TOOL_TIERS.skott_pending_proofs,
       run: (input: { paths?: string[] }) => {
         policyGate("pending", "read", input.paths);
         return PendingProofsOutputSchema.parse(pendingProofs(input, readCtx));
@@ -344,7 +363,7 @@ export function createSkottMcpServer(deps: SkottMcpDeps): McpServer {
     },
     {
       name: "skott_audit_proof",
-      tier: "read",
+      tier: TOOL_TIERS.skott_audit_proof,
       run: (input: { paths?: string[]; baseline?: string }) => {
         policyGate("audit", "read", input.paths);
         return AuditProofOutputSchema.parse(auditProof(input, readCtx));
@@ -352,7 +371,7 @@ export function createSkottMcpServer(deps: SkottMcpDeps): McpServer {
     },
     {
       name: "skott_explain_syntax",
-      tier: "read",
+      tier: TOOL_TIERS.skott_explain_syntax,
       run: (input: unknown) => {
         const out = explainSyntax(input, readCtx);
         if ("code" in out && "retryable" in out) return out;

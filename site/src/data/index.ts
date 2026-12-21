@@ -1,7 +1,7 @@
-// THE MOCK seam (E06 milestone). Every route/component imports data ONLY from here.
-// Each getter body is a MOCK stand-in: Phase 2 (hydration) replaces the fixture
-// import behind the same typed getter without touching route code.
-//   // MOCK: E06-S0x replaces this import
+// THE data seam (E06 milestone). Every route/component imports data ONLY from here.
+// Remaining MOCK getters are stand-ins replaced story by story behind the same
+// typed getter; getTools/getDuties are real (generated tools/list snapshot and
+// the E04 duty-verdict file, fail-closed when absent).
 
 import { getCollection, type CollectionEntry } from 'astro:content';
 import { assertChangelogVersion, assertNoReservedBlogSlug } from '../lib/blog-slugs.mjs';
@@ -13,8 +13,9 @@ import {
   type NavItem,
   type FooterLink,
 } from './fixtures/site';
-import { tools as toolsFixture, type Tool } from './fixtures/tools';
-import { duties as dutiesFixture, type Duty } from './fixtures/duties';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { resolveDuties, type ResolvedDuty } from '../lib/duty-verdicts.mjs';
 import { benchResults as benchFixture, benchArms, type BenchResults } from './fixtures/bench';
 import {
   bakedProofs as proofsFixture,
@@ -26,7 +27,22 @@ import {
 } from './fixtures/proofs';
 import { credits as creditsFixture, type Credit } from './fixtures/about';
 
-export type { NavItem, FooterLink, Tool, Duty, BenchResults, BakedProof, ProofSample, Credit };
+export type { NavItem, FooterLink, BenchResults, BakedProof, ProofSample, Credit };
+
+/** One shipped MCP tool, from the generated server `tools/list` snapshot. */
+export interface Tool {
+  name: string;
+  purpose: string;
+  tier: 'Read-only' | 'Sandboxed run' | 'Project write';
+  protocolTier: string;
+  inputSchema: Record<string, unknown>;
+  outputSchema: Record<string, unknown>;
+  schemaIn: string;
+  schemaOut: string;
+}
+
+/** One Jeeves duty with its gate-verdict label (resolved fail-closed). */
+export type Duty = ResolvedDuty;
 
 /** Published blog/changelog entries (E06-S09): real content collections, drafts omitted. */
 export type BlogPost = CollectionEntry<'blog'>;
@@ -76,18 +92,71 @@ export async function getFooterLinks(): Promise<FooterLink[]> {
   return links.map((l) => ({ ...l, href: l.external ? l.href : withBase(l.href) }));
 }
 
-export function getTools(): Tool[] {
-  // MOCK: E06-S08 replaces this import (tools/list from packages/protocol)
-  return toolsFixture.filter((t) => t.shipped);
+/** Read the first existing candidate path (cwd is `site/` under pnpm, repo root otherwise); null when none exists. */
+function readFirstExisting(candidates: string[]): string | null {
+  for (const candidate of candidates) {
+    try {
+      return readFileSync(candidate, 'utf8');
+    } catch {
+      // try the next candidate; callers fail closed on null
+    }
+  }
+  return null;
 }
 
+const TOOLS_GENERATED_CANDIDATES = [
+  join(process.cwd(), 'src/data/generated/tools.json'),
+  join(process.cwd(), 'site/src/data/generated/tools.json'),
+];
+const DUTY_VERDICTS_CANDIDATES = [
+  join(process.cwd(), '../docs/gates/E04-duty-verdicts.json'),
+  join(process.cwd(), 'docs/gates/E04-duty-verdicts.json'),
+];
+
+/**
+ * Shipped MCP tools (E06-S08 AC1/AC5): read from the generated
+ * `site/src/data/generated/tools.json` snapshot of the real server's
+ * `tools/list` (written by `scripts/gen-tools.ts`, drift-checked at
+ * build). Only tools the server lists appear here, so an unshipped
+ * tool (e.g. `skott_translate` before E08) is never shown. A missing
+ * or malformed snapshot fails the build naming the file — never a
+ * silent empty list.
+ */
+export function getTools(): Tool[] {
+  const text = readFirstExisting(TOOLS_GENERATED_CANDIDATES);
+  if (text === null) {
+    throw new Error(
+      '[data.getTools] generated tool list missing: site/src/data/generated/tools.json (run `node scripts/gen-tools.ts`)',
+    );
+  }
+  let parsed: { tools?: unknown };
+  try {
+    parsed = JSON.parse(text) as { tools?: unknown };
+  } catch (error) {
+    throw new Error('[data.getTools] generated tool list is not valid JSON', { cause: error });
+  }
+  if (!Array.isArray(parsed.tools) || parsed.tools.length === 0) {
+    throw new Error('[data.getTools] generated tool list has no tools (fail closed)');
+  }
+  return (parsed.tools as Omit<Tool, 'schemaIn' | 'schemaOut'>[]).map((t) => ({
+    ...t,
+    schemaIn: JSON.stringify(t.inputSchema, null, 2),
+    schemaOut: JSON.stringify(t.outputSchema, null, 2),
+  }));
+}
+
+/**
+ * Jeeves duties (E06-S08 AC4): labels resolved from
+ * `docs/gates/E04-duty-verdicts.json` when present; an absent file or
+ * a duty missing from it resolves to "not yet proven" (fail closed,
+ * see `lib/duty-verdicts.mjs`).
+ */
 export function getDuties(): Duty[] {
-  // MOCK: E04 replaces this import (gate verdicts)
-  return dutiesFixture;
+  return resolveDuties(readFirstExisting(DUTY_VERDICTS_CANDIDATES));
 }
 
 export function getBenchResults(): BenchResults | null {
-  // MOCK: E05 replaces this import (bench/results.json)
+  // MOCK: E05 replaces this import (bench/results.json) — unchanged by E06-S08
   return benchFixture;
 }
 

@@ -76,7 +76,7 @@ const panels = [
             {duties.map((d) => (
               <GlassPanel variant="nested" class="flex items-start justify-between gap-3">
                 <div class="min-w-0 text-small text-ink-100">{d.label}</div>
-                <StatusLabel variant={d.verdict} />
+                <StatusLabel variant={d.verdict === 'not-yet-proven' ? 'pending' : d.verdict} label={d.verdict === 'not-yet-proven' ? 'Not yet proven' : undefined} />
               </GlassPanel>
             ))}
           </div>
