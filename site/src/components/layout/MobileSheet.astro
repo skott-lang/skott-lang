@@ -4,7 +4,7 @@ import { getNavItems, withBase } from '../../data';
 /** Mobile sheet (id=mobile-sheet). static: gallery-only relative positioning. open: forced open (gallery). current: nav key (or label, gallery). Links from the data seam (D-4). */
 interface Props { static?: boolean; open?: boolean; current?: string }
 const { static: isStatic = false, open = false, current } = Astro.props;
-const links = getNavItems();
+const links = await getNavItems();
 ---
 <div
   id="mobile-sheet"

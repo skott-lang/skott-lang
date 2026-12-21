@@ -3,6 +3,9 @@
 // import behind the same typed getter without touching route code.
 //   // MOCK: E06-S0x replaces this import
 
+import { getCollection, type CollectionEntry } from 'astro:content';
+import { assertChangelogVersion, assertNoReservedBlogSlug } from '../lib/blog-slugs.mjs';
+
 import {
   navItems as navFixture,
   footerLinks as footerFixture,
@@ -10,7 +13,6 @@ import {
   type NavItem,
   type FooterLink,
 } from './fixtures/site';
-import { posts as postsFixture, changelog as changelogFixture, type Post, type ChangelogEntry } from './fixtures/blog';
 import { tools as toolsFixture, type Tool } from './fixtures/tools';
 import { duties as dutiesFixture, type Duty } from './fixtures/duties';
 import { benchResults as benchFixture, benchArms, type BenchResults } from './fixtures/bench';
@@ -24,7 +26,11 @@ import {
 } from './fixtures/proofs';
 import { credits as creditsFixture, type Credit } from './fixtures/about';
 
-export type { NavItem, FooterLink, Tool, Duty, BenchResults, BakedProof, ProofSample, Post, ChangelogEntry, Credit };
+export type { NavItem, FooterLink, Tool, Duty, BenchResults, BakedProof, ProofSample, Credit };
+
+/** Published blog/changelog entries (E06-S09): real content collections, drafts omitted. */
+export type BlogPost = CollectionEntry<'blog'>;
+export type ChangelogEntry = CollectionEntry<'changelog'>;
 // Docs pages no longer pass through this seam: they render from the `docs`
 // content collection (src/content.config.ts, E06-S02 AC1).
 export { install, benchArms, proofFieldStatements, depositStatement };
@@ -36,21 +42,37 @@ export function withBase(path: string): string {
   return `${base}${path.startsWith('/') ? path : `/${path}`}`;
 }
 
-/** True when at least one blog post exists; gates /blog/* routes and nav/footer Blog items. */
-export function getHasPosts(): boolean {
-  // MOCK: E06-S09 replaces this import
-  return postsFixture.length > 0;
+/** Published posts, newest first (E06-S09 AC1/AC3). Drafts omitted; a
+ * reserved-slug entry (`changelog`) fails the build naming the file. */
+export async function getPublishedPosts(): Promise<BlogPost[]> {
+  const posts = await getCollection('blog', ({ data }) => !data.draft);
+  assertNoReservedBlogSlug(posts.map((p) => p.id));
+  return posts.sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
 }
 
-export function getNavItems(): NavItem[] {
-  // MOCK: E06-S02 replaces this import
-  const items = navFixture.filter((i) => i.key !== 'blog' || getHasPosts());
+/** Published changelog entries, newest first (E06-S09 AC2). Each entry's
+ * frontmatter version must equal its filename stem or the build fails. */
+export async function getPublishedChangelog(): Promise<ChangelogEntry[]> {
+  const entries = await getCollection('changelog', ({ data }) => !data.draft);
+  for (const e of entries) assertChangelogVersion(e.filePath ?? e.id, e.data.version);
+  return entries.sort((a, b) => b.data.date.getTime() - a.data.date.getTime());
+}
+
+/** True when at least one published blog post exists; gates /blog/* routes
+ * and nav/footer Blog items (E06-S09 AC3: 0 posts -> no /blog/ route, no nav item). */
+export async function getHasPosts(): Promise<boolean> {
+  return (await getPublishedPosts()).length > 0;
+}
+
+export async function getNavItems(): Promise<NavItem[]> {
+  const hasPosts = await getHasPosts();
+  const items = navFixture.filter((i) => i.key !== 'blog' || hasPosts);
   return items.map((i) => ({ ...i, href: i.external ? i.href : withBase(i.href) }));
 }
 
-export function getFooterLinks(): FooterLink[] {
-  // MOCK: E06-S02 replaces this import
-  const links = footerFixture.filter((l) => l.label !== 'Blog' || getHasPosts());
+export async function getFooterLinks(): Promise<FooterLink[]> {
+  const hasPosts = await getHasPosts();
+  const links = footerFixture.filter((l) => l.label !== 'Blog' || hasPosts);
   return links.map((l) => ({ ...l, href: l.external ? l.href : withBase(l.href) }));
 }
 
@@ -90,21 +112,6 @@ export function getSampleTicks(sample: ProofSample): Record<number, string> {
 
 export function getProof(id: string): BakedProof | undefined {
   return proofsFixture.find((p) => p.id === id);
-}
-
-export function getPosts(): Post[] {
-  // MOCK: E06-S09 replaces this import (blog collection)
-  return [...postsFixture].sort((a, b) => b.date.localeCompare(a.date));
-}
-
-export function getPost(slug: string): Post | undefined {
-  if (slug === 'changelog') return undefined; // reserved slug
-  return postsFixture.find((p) => p.slug === slug);
-}
-
-export function getChangelog(): ChangelogEntry[] {
-  // MOCK: E06-S09 replaces this import
-  return [...changelogFixture].sort((a, b) => b.date.localeCompare(a.date));
 }
 
 export function getCredits(): Credit[] {

@@ -129,6 +129,10 @@ function siteBase() {
 
 export default defineConfig({
   output: 'static',
+  // Absolute origin for feed/canonical URLs (E06-S09 AC1). GitHub Pages
+  // origin until a custom domain; SITE_URL overrides. The path part of
+  // every URL still comes from `base` (SITE_BASE).
+  site: (process.env.SITE_URL ?? 'https://skott-lang.github.io').replace(/\/$/, ''),
   base: siteBase(),
   // Dev toolbar is Astro chrome, not shipped UI: its tab stop has no visible
   // focus indicator and fails the a11y floor on every dev-rendered page.
