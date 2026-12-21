@@ -242,7 +242,7 @@ test("startJob: dead-at-birth host (setsid ENOENT) settles failed/exit-3, never 
 test("jobs-host entry: unreadable spec settles the job failed/exit-3 (host never leaves it queued)", () => {
   const f = fixtureJob({ state: "queued", pid: process.pid }); // no spec.json written
   const queueDir = mkdtempSync(join(tmpdir(), "skott-host-q-"));
-  const hostScript = join(dirname(FIXTURES), "src", "jobs-host.ts");
+  const hostScript = join(dirname(FIXTURES), "..", "src", "jobs-host.ts");
   const res = spawnSync(process.execPath, [hostScript, f.jobDir, queueDir], { encoding: "utf8", timeout: 30_000 });
   assert.equal(res.status, 0, `host failed: ${res.stderr}`);
   const view = getJob(f.jobId, { jobsRoot: f.jobsRoot, ...DEAD_SEAMS });
