@@ -1,7 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import { execFileSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import svelte from '@astrojs/svelte';
@@ -93,6 +93,33 @@ function mockGuard(dirPath) {
   }
 }
 
+/** Licence collection (E06-S10 AC6): copy every third-party licence file into
+ * dist/licenses/ (one file per package) and the shader licence to its
+ * vendored path dist/vendor/black_hole_shader/LICENSE.txt (AC5). Texts are
+ * copied verbatim from node_modules / public — never hand-written. A missing
+ * source fails the build (fail closed, no silent partial collection). */
+function collectLicences(distPath) {
+  const copies = [
+    ['node_modules/@fontsource/syncopate/LICENSE', 'licenses/syncopate-LICENSE'],
+    ['node_modules/@fontsource/geist-sans/LICENSE', 'licenses/geist-sans-LICENSE'],
+    ['node_modules/@fontsource/geist-mono/LICENSE', 'licenses/geist-mono-LICENSE'],
+    ['node_modules/@lucide/astro/LICENSE', 'licenses/lucide-LICENSE'],
+    ['node_modules/pagefind/LICENSE/LICENSE', 'licenses/pagefind-LICENSE'],
+    ['node_modules/pagefind/LICENSE/LICENSE-vscode-ripgrep', 'licenses/pagefind-LICENSE-vscode-ripgrep'],
+    ['public/vendor/black_hole_shader/LICENSE', 'licenses/black_hole_shader-LICENSE.txt'],
+    ['public/vendor/black_hole_shader/LICENSE', 'vendor/black_hole_shader/LICENSE.txt'],
+    ['public/vendor/gaia_sky_map/LICENSE.md', 'licenses/gaia_sky_map-LICENSE.md'],
+    ['public/stills/LICENSE.md', 'licenses/gaia_stills-LICENSE.md'],
+  ];
+  for (const [src, dest] of copies) {
+    const from = join(here, src);
+    const to = join(distPath, dest);
+    if (!existsSync(from)) throw new Error(`licence collection: missing source ${src}`);
+    mkdirSync(join(to, '..'), { recursive: true });
+    copyFileSync(from, to);
+  }
+}
+
 /** SITE_BASE (E06-S01 AC1): '/skott-lang/' on GitHub Pages, '/' for a custom domain or local dev. Normalised to leading+trailing slash. */
 function siteBase() {
   const raw = (process.env.SITE_BASE ?? '/').trim();
@@ -120,6 +147,7 @@ export default defineConfig({
             throw new Error(`dev-only route leaked into dist: ${target}`);
           }
           mockGuard(dir.pathname);
+          collectLicences(dir.pathname);
           buildPagefind(dir.pathname);
         },
       },
