@@ -102,7 +102,7 @@ test('AC1: --check passes clean and fails on a hand edit (drift gate)', () => {
   assert.equal(restored.status, 0, restored.stderr);
 });
 
-test('AC2: three snippets present and their skott argv parses with the CLI parser', { skip }, async () => {
+test('AC2: two snippets present (Claude Code + remote) and their skott argv parses with the CLI parser', { skip }, async () => {
   const argvModule = join(repoRoot, 'packages/cli/dist/argv.js');
   assert.ok(existsSync(argvModule), 'packages/cli/dist/argv.js missing — run pnpm build first');
   const { parseArgv, USAGE } = await import(pathToFileURL(argvModule).href);
@@ -114,8 +114,8 @@ test('AC2: three snippets present and their skott argv parses with the CLI parse
   const compactIncludes = (s) => compact.includes(s.replace(/\s+/g, ''));
   assert.ok(compactIncludes('claude mcp add skott -- skott mcp'), 'Claude Code snippet missing');
   assert.ok(
-    compactIncludes('{"mcpServers":{"skott":{"command":"skott","args":["mcp"]}}}'),
-    'Cursor snippet missing',
+    !compactIncludes('{"mcpServers":{"skott":{"command":"skott","args":["mcp"]}}}'),
+    'local JSON snippet must not be offered (Cursor dropped from v1)',
   );
   assert.ok(
     compactIncludes('{"mcpServers":{"skott":{"command":"skott","args":["mcp","--remote","<alias>"]}}}'),
@@ -123,10 +123,8 @@ test('AC2: three snippets present and their skott argv parses with the CLI parse
   );
 
   const claudeArgv = 'claude mcp add skott -- skott mcp'.split(' -- ')[1].split(' ').slice(1);
-  const cursor = JSON.parse('{"mcpServers":{"skott":{"command":"skott","args":["mcp"]}}}');
   const remote = JSON.parse('{"mcpServers":{"skott":{"command":"skott","args":["mcp","--remote","<alias>"]}}}');
   assert.equal(parseArgv(claudeArgv).command, 'mcp');
-  assert.equal(parseArgv(cursor.mcpServers.skott.args).command, 'mcp');
   const parsedRemote = parseArgv(remote.mcpServers.skott.args);
   assert.equal(parsedRemote.command, 'mcp');
   assert.equal(parsedRemote.remote, '<alias>', 'remote variant must carry --remote <alias>');
@@ -134,6 +132,14 @@ test('AC2: three snippets present and their skott argv parses with the CLI parse
   assert.ok(USAGE.includes('--remote <user@host|alias>'), 'USAGE (--help) must list --remote');
   assert.ok(USAGE.includes('mcp'), 'USAGE (--help) must list the mcp command');
   assert.throws(() => parseArgv(['mcp', '--bogus-flag']), /unknown flag/);
+});
+
+test('AC2: no Cursor product mention in built jeeves-mcp or home page (user decision: dropped from v1)', { skip }, () => {
+  assert.ok(pageHtml.length > 0, 'built jeeves-mcp page missing — run build first');
+  assert.doesNotMatch(pageHtml, /\bCursor\b/, 'dist/jeeves-mcp/index.html mentions Cursor');
+  const homePath = join(dist, 'index.html');
+  assert.ok(existsSync(homePath), 'built home page missing — run build first');
+  assert.doesNotMatch(read(homePath), /\bCursor\b/, 'dist/index.html mentions Cursor');
 });
 
 test('AC3: execution policy uses the exact AC phrases, names tiers and sandbox', { skip }, () => {

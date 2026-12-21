@@ -25,8 +25,7 @@ const policy: [string, string][] = [
 ];
 const panels = [
   { id: 'seg-panel-Client-0', heading: 'Claude Code', lang: 'bash', label: 'Claude Code', code: 'claude mcp add skott -- skott mcp', explainer: 'Adds Skott to Claude Code as a local MCP server.' },
-  { id: 'seg-panel-Client-1', heading: 'Cursor', lang: 'json', label: 'Cursor MCP settings', code: '{"mcpServers":{"skott":{"command":"skott","args":["mcp"]}}}', explainer: 'Paste this into your Cursor MCP settings.' },
-  { id: 'seg-panel-Client-2', heading: 'Remote over ssh', lang: 'json', label: 'Remote MCP settings', code: '{"mcpServers":{"skott":{"command":"skott","args":["mcp","--remote","<alias>"]}}}', explainer: 'From macOS, the checker runs on your own Linux x86-64 host over ssh.' },
+  { id: 'seg-panel-Client-1', heading: 'Remote over ssh', lang: 'json', label: 'Remote MCP settings', code: '{"mcpServers":{"skott":{"command":"skott","args":["mcp","--remote","<alias>"]}}}', explainer: 'From macOS, the checker runs on your own Linux x86-64 host over ssh.' },
 ];
 ---
 <Base title="Jeeves & MCP — Skott" description="Connect your agent: skott mcp gives an agent the checker as tools, under one execution policy." current="jeeves-mcp">
@@ -48,7 +47,7 @@ const panels = [
 
         <ArticleSurface>
           <h2 id="connect">Connect</h2>
-          <div class="mt-4"><SegmentedControl form="tabs" items={['Claude Code', 'Cursor', 'Remote over ssh']} label="Client" /></div>
+          <div class="mt-4"><SegmentedControl form="tabs" items={['Claude Code', 'Remote over ssh']} label="Client" /></div>
           {panels.map((panel, i) => (
             <div role="tabpanel" id={panel.id} data-seg="Client" aria-labelledby={`seg-Client-${i}`} class="mt-4">
               <h3 data-seg-heading class="text-h3 font-semibold text-ink-100">{panel.heading}</h3>
