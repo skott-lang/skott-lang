@@ -1052,7 +1052,9 @@ const READ_COMMANDS: ReadonlySet<string> = new Set([
   "config-get",
   "version",
   "remote-tail",
-  "remote-env",
+  // "remote-env" deliberately absent: internal CLI ssh probe, not in
+  // the agent-facing allow-list (protocol COMMAND_NAMES); validate()
+  // denies it exit 4 and classify() fails closed to ask-first.
   "mcp",
 ]);
 const CODE_EXECUTION_COMMANDS: ReadonlySet<string> = new Set(["check", "build", "run", "translate", "bake", "bench"]);

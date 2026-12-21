@@ -155,7 +155,9 @@ export const COMMAND_NAMES = [
   "setup",
   "remote-run",
   "remote-tail",
-  "remote-env",
+  // NOTE: no "remote-env" — that internal ssh transport probe is a
+  // CLI-only dispatch (see cli argv/index), never an agent-facing
+  // command: no Decision or PolicyRequest may request it (exit 4).
   "bake",
   "bench",
   "mcp",

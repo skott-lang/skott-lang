@@ -927,12 +927,14 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
       return finish(EXIT_CODES.envMissing);
     }
     case "remote-env":
-      // Internal transport probe (E03-S11): invoked ONLY as
+      // Internal transport probe (E03-S11), dispatched OUTSIDE the
+      // policy allow-list (not a protocol CommandName; validate()
+      // denies agent requests for it exit 4): invoked ONLY as
       // `$HOME/bin/skott remote-env` over ssh, where the install
       // wrapper has exported the build-host env. Prints the compiler
       // tree location so the routed-run client can pull the built
       // artefact; a bare `printenv` over ssh would NOT see it.
-      writeOut(JSON.stringify({ SKOTT_COMPILER_TREE: process.env.SKOTT_COMPILER_TREE ?? null }));
+      writeOut(JSON.stringify({ SKOTT_COMPILER_TREE: (seams.env ?? process.env).SKOTT_COMPILER_TREE ?? null }));
       return EXIT_CODES.ok;
     case "remote-run":
       return finish(await runRemoteRunCommand(parsed, seams));

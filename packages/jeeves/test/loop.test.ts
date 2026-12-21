@@ -285,6 +285,27 @@ test("AC2/AC5: schema-invalid decision exits 4 (not success) and executes nothin
   }
 });
 
+test("remote-env Decision is denied exit 4 at the loop (internal CLI probe, never agent-requestable), 0 executions", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-loop-remote-env-"));
+  try {
+    let executed = 0;
+    const c = capture();
+    const r = await runExecutionLoop({
+      nextDecision: plan([cmd(["remote-env"])]),
+      projectRoot: root,
+      gate: gate(),
+      yes: true,
+      execute: async () => { executed++; return 0; },
+      ...c,
+    });
+    assert.equal(r.exit, 4);
+    assert.equal(executed, 0);
+    assert.ok(c.err.some((l) => l.includes("refused by policy")));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
 test("AC2a: loop requests equal direct mapper requests for 10 fixtures; no argv parser exists in jeeves src", async () => {
   const root = mkdtempSync(join(tmpdir(), "skott-loop-ac2a-"));
   try {

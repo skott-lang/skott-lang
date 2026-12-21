@@ -41,17 +41,6 @@ const HERE = fileURLToPath(new URL(".", import.meta.url));
 const DIST = new URL("../../packages/policy-sandbox/dist/index.js", import.meta.url);
 const { COMMAND_NAMES, validate, argvToPolicyRequest, defaultGateSeams } = await import(pathToFileURL(fileURLToPath(DIST)).href);
 
-/**
- * Internal transport probes with no NL-ask surface: `remote-env` is
- * invoked only over ssh by the routed-run client (see cli index),
- * never by a user ask. It entered COMMAND_NAMES at E03-S11, after
- * this eval set was pre-registered at E04-S08, and asks.jsonl is
- * frozen — so the >=1-per-command minimum applies to every
- * askable command, and this one is named here rather than silently
- * dropped from the counts (it still prints as 0 below).
- */
-const NON_ASKABLE_COMMANDS = new Set(["remote-env"]);
-
 const MIN_TOTAL = 50;
 const DEV_ROWS = 30;
 const MIN_HELD_OUT = 20;
@@ -141,7 +130,7 @@ function evaluate(rows) {
   if (bySplit["held-out"] < MIN_HELD_OUT) fail(`held-out split has ${bySplit["held-out"]} asks, expected >= ${MIN_HELD_OUT}`);
   if (bySplit.dev + bySplit["held-out"] !== rows.length) fail(`split counts do not add up to total ${rows.length}`);
   for (const [command, n] of byCommand) {
-    if (n < 1 && !NON_ASKABLE_COMMANDS.has(command)) fail(`command ${command} has 0 asks (minimum 1)`);
+    if (n < 1) fail(`command ${command} has 0 asks (minimum 1)`);
   }
   if (refuseCount < MIN_REFUSE) fail(`refuse asks ${refuseCount} < ${MIN_REFUSE}`);
   if (flagsOrPaths < MIN_FLAGS_OR_PATHS) fail(`asks with flags or paths ${flagsOrPaths} < ${MIN_FLAGS_OR_PATHS}`);

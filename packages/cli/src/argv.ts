@@ -21,6 +21,10 @@ export const COMMANDS = [
   "bake",
   "remote-run",
   "remote-tail",
+  // Internal dispatch only (ssh transport probe): deliberately NOT in
+  // the protocol CommandName allow-list, so no agent/Decision/
+  // PolicyRequest can ever request it; the CLI case below bypasses
+  // policy validate() entirely and only prints the env tree path.
   "remote-env",
 ] as const;
 export type Command = (typeof COMMANDS)[number];

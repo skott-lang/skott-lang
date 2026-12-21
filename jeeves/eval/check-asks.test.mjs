@@ -86,6 +86,16 @@ test("frozen remote-run rows (no --yes token) pass via the gate's explicit ctx.y
   assert.match(res.stdout, /validate\(\) rejected: 0/);
 });
 
+test("remote-env is not in the gate's per-command minimum at all (internal CLI probe, out of the agent allow-list)", () => {
+  // E04-S02 round 3: remote-env left the closed CommandName enum, so
+  // the pre-registered >=1-per-command minimum needs no exemption.
+  // If it re-entered COMMAND_NAMES without an ask, the real-file gate
+  // above would exit 1; here we pin its absence from the counts.
+  const res = runGate(ASKS);
+  assert.equal(res.status, 0, `stdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
+  assert.doesNotMatch(res.stdout, /remote-env:/);
+});
+
 test("an unreadable asks file fails closed (exit 1, logged)", () => {
   const res = runGate(join(HERE, "does-not-exist.jsonl"));
   assert.equal(res.status, 1);

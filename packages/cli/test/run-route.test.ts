@@ -103,6 +103,18 @@ function routedFakes(opts: { runKernel?: string; runExit?: number } = {}): Route
   } as RoutedFakes;
 }
 
+test("cli internal remote-env: prints only SKOTT_COMPILER_TREE, exit 0 (routed-run probe, outside policy allow-list)", async () => {
+  const outs: string[] = [];
+  const code = await main(["remote-env"], {
+    platform: "linux",
+    env: { SKOTT_COMPILER_TREE: "/data/skott-run/e02s07/tree/rattle", PATH: "/usr/bin:/bin" },
+    writeOut: (t) => outs.push(t),
+    writeErr: () => {},
+  });
+  assert.equal(code, 0);
+  assert.deepEqual(outs, ['{"SKOTT_COMPILER_TREE":"/data/skott-run/e02s07/tree/rattle"}']);
+});
+
 test("kernel floor: 6.18 parsing is fail-closed (AC3)", () => {
   assert.ok(kernelAtLeastRunFloor("7.0.0-29-generic"));
   assert.ok(kernelAtLeastRunFloor("6.18.0"));

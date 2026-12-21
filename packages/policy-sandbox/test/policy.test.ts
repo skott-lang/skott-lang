@@ -75,7 +75,7 @@ test("AC1/AC3: every closed-enum command is allowed under its tier conditions", 
     translate: "code-execution", bake: "code-execution", bench: "code-execution",
     lookup: "read", "lookup-contract": "read", "lookup-lemma": "read", pending: "read",
     audit: "read", explain: "read", doctor: "read", "config-get": "read", version: "read",
-    "remote-tail": "read", "remote-env": "read", mcp: "read",
+    "remote-tail": "read", mcp: "read",
     setup: "ask-first", "config-set": "ask-first", init: "ask-first", "remote-run": "ask-first",
   };
   for (const command of COMMAND_NAMES) {
@@ -136,6 +136,21 @@ test("AC2: 8+ path cases incl. symlink escape via realpath", () => {
     assert.equal(d.allow, ok, `${p} -> ${d.reason ?? "allowed"}`);
     if (!ok) assert.equal(d.exit, 4, p);
   }
+});
+
+test("remote-env is outside the agent allow-list: PolicyRequest denied exit 4 for every actor, classify fails closed", () => {
+  assert.ok(!(COMMAND_NAMES as readonly string[]).includes("remote-env"), "remote-env must not be a CommandName");
+  for (const actor of ["cli", "mcp", "jeeves", "bench"] as const) {
+    const d = validate({ command: "remote-env", actor, yes: true });
+    assert.equal(d.allow, false, actor);
+    assert.equal(d.exit, 4, actor);
+  }
+  assert.equal(classify("remote-env"), "ask-first", "unknown commands fail closed to ask-first");
+  // A remote-run JobSpec naming remote-env as its inner command is
+  // likewise unparseable against the closed CommandName enum.
+  const inner = validate({ command: "remote-run", payload: { ...JOB_SPEC, command: "remote-env" }, yes: true });
+  assert.equal(inner.allow, false);
+  assert.equal(inner.exit, 4);
 });
 
 test("AC3: remote-run accepts only a typed JobSpec; extra key / string payload denied", () => {
