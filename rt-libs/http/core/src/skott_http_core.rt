@@ -1,0 +1,632 @@
+//! E09-S02 proved HTTP/1.1 message handling core: request parsing,
+//! JSON-body gating through the E07 JSON core, and response building.
+//!
+//! The parser works on the bytes already in memory (transport is
+//! E09-S03): it scans the head line by line, so a bare LF in the
+//! head is rejected while a bare LF inside the body is data. The
+//! head is capped (MAX_HEADERS headers, MAX_HEAD_BYTES total head
+//! bytes); over-cap input returns an error record, never a crash.
+//! Request-smuggling inputs are rejected with their own codes:
+//! conflicting Content-Length values, Content-Length together with
+//! Transfer-Encoding, a negative length, and an overflowing length.
+//!
+//! Errors are `(code, offset)` pairs: `code` is one of the stable
+//! codes below, `offset` is the byte index of the offending byte
+//! (or the input length for UNEXPECTED_END / BODY_SHORT). The JSON
+//! gate returns the JSON core's own `JsonError { code, offset }`.
+//!
+//! Clauses never name `HttpRequest`/`HttpHeader`: a clause can name
+//! only crate-root types of the crate it is written in, and this
+//! file must prove both as the `skott_http_core` crate (Bazel,
+//! depending on the `skott_json_core` crate) and as a submodule of
+//! the `skott check` crate (named `skott_json_core`, see
+//! `core/check/`). `JsonError` is the one exception: it is a root
+//! type of the `skott_json_core` crate in the Bazel layout and of
+//! the check crate root in the `skott check` layout, so the ghost
+//! import below resolves identically in both.
+
+ghost { from Rattle.skott_json_core.types use JsonError };
+
+// Both names resolve in both layouts: `crate::skott_json_core`
+// is the dependency crate re-exported at the root of
+// src/lib.rt (Bazel) resp. the staged submodule (`skott check`),
+// and `crate::JsonError` is the JSON core's root type (the
+// dependency's pub re-export in src/lib.rt resp. the check
+// trailer's definition — the JSON submodule itself does not
+// re-export it, it only imports it).
+use crate::JsonError;
+use crate::skott_json_core::validate as json_validate;
+
+/// Stable error code: no error.
+pub const OK: u32 = 0;
+/// Stable error code: input ended inside the head (no CRLF, or no
+/// terminating blank line).
+pub const UNEXPECTED_END: u32 = 1;
+/// Stable error code: request-line syntax (method, path or version).
+pub const BAD_REQUEST_LINE: u32 = 2;
+/// Stable error code: header-line syntax (missing colon, bad name,
+/// control byte in value, bare CR).
+pub const BAD_HEADER: u32 = 3;
+/// Stable error code: a bare LF (not preceded by CR) in the head.
+pub const BARE_LF: u32 = 4;
+/// Stable error code: more than MAX_HEADERS headers.
+pub const TOO_MANY_HEADERS: u32 = 5;
+/// Stable error code: head larger than MAX_HEAD_BYTES bytes.
+pub const HEAD_TOO_LARGE: u32 = 6;
+/// Stable error code: Content-Length empty or containing a non-digit.
+pub const CL_INVALID: u32 = 7;
+/// Stable error code: Content-Length with a leading '-'.
+pub const CL_NEGATIVE: u32 = 8;
+/// Stable error code: Content-Length larger than u64::MAX.
+pub const CL_OVERFLOW: u32 = 9;
+/// Stable error code: two Content-Length headers with different values.
+pub const CL_CONFLICT: u32 = 10;
+/// Stable error code: Transfer-Encoding together with Content-Length.
+pub const TE_WITH_CL: u32 = 11;
+/// Stable error code: Transfer-Encoding without Content-Length
+/// (chunked transfer coding is out of scope for this core).
+pub const TE_UNSUPPORTED: u32 = 12;
+/// Stable error code: fewer than Content-Length body bytes present.
+pub const BODY_SHORT: u32 = 13;
+/// Stable error code: response status outside 100..=599.
+pub const BAD_STATUS: u32 = 14;
+/// Stable error code: a response header the builder refuses (bad
+/// name/value bytes, or a caller-supplied Content-Length).
+pub const BAD_RESPONSE_HEADER: u32 = 15;
+
+/// Maximum number of headers in one request head.
+pub const MAX_HEADERS: usize = 100;
+/// Maximum total head size in bytes: request line, header lines and
+/// their CRLFs, plus the terminating blank line's CRLF.
+pub const MAX_HEAD_BYTES: usize = 8192;
+
+/// One proved-error record: `(code, offset)`; see the codes above.
+pub type HttpError = (u32, u64);
+
+/// One request header, name and value copied out of the input
+/// (the value has surrounding SP/HTAB trimmed).
+#[derive(Drop)]
+pub struct HttpHeader {
+    pub name: Vec<u8>,
+    pub value: Vec<u8>,
+}
+
+/// A parsed HTTP/1.1 request. `consumed` is the head size plus the
+/// Content-Length body size: bytes past it belong to the next
+/// message on the connection.
+#[derive(Drop)]
+pub struct HttpRequest {
+    pub method: Vec<u8>,
+    pub path: Vec<u8>,
+    pub headers: Vec<HttpHeader>,
+    pub body: Vec<u8>,
+    pub consumed: usize,
+}
+
+#[total]
+fn err<T>(code: u32, offset: usize) -> Result<T, HttpError>
+    ensures { result ≡ Err (code, offset) }
+{
+    Err((code, offset as u64))
+}
+
+#[total]
+fn is_digit(b: u8) -> bool
+    ensures { result ≡ true → 48 ≤ b × b ≤ 57 }
+{
+    b >= b'0' && b <= b'9'
+}
+
+#[total]
+fn is_token_char(b: u8) -> bool {
+    (b >= b'0' && b <= b'9')
+        || (b >= b'a' && b <= b'z')
+        || (b >= b'A' && b <= b'Z')
+        || b == b'!'
+        || b == b'#'
+        || b == b'$'
+        || b == b'%'
+        || b == b'&'
+        || b == b'\''
+        || b == b'*'
+        || b == b'+'
+        || b == b'-'
+        || b == b'.'
+        || b == b'^'
+        || b == b'_'
+        || b == b'`'
+        || b == b'|'
+        || b == b'~'
+}
+
+#[total]
+fn fold_lower(b: u8) -> u8 {
+    if b >= b'A' && b <= b'Z' { b + 32 } else { b }
+}
+
+/// True iff `data[s..e]` equals `lit` byte for byte.
+#[total]
+fn span_eq_lit(data: &[u8], s: usize, e: usize, lit: &[u8]) -> bool
+    requires { s ≤ e × e ≤ length data.now }
+{
+    if e - s != lit.len() {
+        return false;
+    }
+    let mut k: usize = 0;
+    while k < lit.len() {
+        match data.get(s + k) {
+            Some(b) => {
+                if *b != lit[k] {
+                    return false;
+                }
+            }
+            None => return false,
+        }
+        k += 1;
+    }
+    true
+}
+
+/// True iff `data[s..e]` equals `lit` up to ASCII case (`lit` is
+/// lower-case at every call site).
+#[total]
+fn span_eq_icase(data: &[u8], s: usize, e: usize, lit: &[u8]) -> bool
+    requires { s ≤ e × e ≤ length data.now }
+{
+    if e - s != lit.len() {
+        return false;
+    }
+    let mut k: usize = 0;
+    while k < lit.len() {
+        match data.get(s + k) {
+            Some(b) => {
+                if fold_lower(*b) != lit[k] {
+                    return false;
+                }
+            }
+            None => return false,
+        }
+        k += 1;
+    }
+    true
+}
+
+/// First index of `target` in `data[s..e]`, if any.
+#[total]
+fn find_in_span(data: &[u8], s: usize, e: usize, target: u8) -> Option<usize>
+    requires { s ≤ e × e ≤ length data.now }
+    ensures { (x : ℕ) → result ≡ Some x → s ≤ x × x < e }
+{
+    let mut i = s;
+    while i < e {
+        if data[i] == target {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// True iff every byte of `data[s..e]` is an HTTP token character.
+#[total]
+fn token_valid(data: &[u8], s: usize, e: usize) -> bool
+    requires { s ≤ e × e ≤ length data.now }
+{
+    let mut i = s;
+    while i < e {
+        if !is_token_char(data[i]) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// True iff every byte of `data[s..e]` may appear in a header value:
+/// HTAB, or any byte >= 0x20 except DEL.
+#[total]
+fn value_valid(data: &[u8], s: usize, e: usize) -> bool
+    requires { s ≤ e × e ≤ length data.now }
+{
+    let mut i = s;
+    while i < e {
+        let b = data[i];
+        if b != b'\t' && (b < b' ' || b == 0x7f) {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// The span `data[s..e]` with surrounding SP/HTAB trimmed.
+#[total]
+fn trim_span(data: &[u8], s: usize, e: usize) -> (usize, usize)
+    requires { s ≤ e × e ≤ length data.now }
+    ensures { s ≤ result.0 × result.0 ≤ result.1 × result.1 ≤ e }
+{
+    let mut a = s;
+    'triml: while a < e {
+        let b = data[a];
+        if b == b' ' || b == b'\t' {
+            a += 1;
+        } else {
+            break;
+        }
+    }
+    let mut b = e;
+    'trimr: while b > a {
+        match data.get(b - 1) {
+            Some(c) => {
+                if *c == b' ' || *c == b'\t' {
+                    b -= 1;
+                } else {
+                    break;
+                }
+            }
+            None => break,
+        }
+    }
+    (a, b)
+}
+
+/// A copy of `data[s..e]`.
+#[total]
+fn copy_span(data: &[u8], s: usize, e: usize) -> Vec<u8>
+    requires { s ≤ e × e ≤ length data.now }
+    ensures { length result ≡ e - s }
+{
+    let mut out: Vec<u8> = Vec::new();
+    let mut i = s;
+    while i < e {
+        out.push(data[i]);
+        i += 1;
+    }
+    out
+}
+
+/// Append all of `data` to `out`.
+#[total]
+fn append_span(out: &mut Vec<u8>, data: &[u8]) {
+    let mut i: usize = 0;
+    while i < data.len() {
+        out.push(data[i]);
+        i += 1;
+    }
+}
+
+/// Append the decimal text of `n` to `out` (no leading zeros;
+/// `0` appends a single `0`).
+#[total]
+fn append_u64(out: &mut Vec<u8>, n: u64) {
+    if n == 0 {
+        out.push(b'0');
+        return;
+    }
+    let mut rev: Vec<u8> = Vec::new();
+    let mut x = n;
+    'digits: while x > 0 {
+        rev.push(b'0' + (x % 10) as u8);
+        x /= 10;
+    }
+    let mut text: Vec<u8> = Vec::new();
+    'emit: while rev.len() > 0 {
+        match rev.pop() {
+            Some(b) => text.push(b),
+            None => {}
+        }
+    }
+    append_span(out, &text);
+}
+
+/// The line starting at `start`: `(content_end, next)` where the
+/// content is `data[start..content_end]` and `next` is just past
+/// the CRLF. A bare LF is BARE_LF; a CR not followed by LF is
+/// BAD_HEADER; running off the end is UNEXPECTED_END.
+#[total]
+fn line_end(data: &[u8], start: usize) -> Result<(usize, usize), HttpError>
+    requires { start ≤ length data.now }
+    ensures bounded { (e : ℕ × ℕ) → result ≡ Err e → e.1 ≤ length data.now }
+    ensures code { (e : ℕ × ℕ) → result ≡ Err e → e.0 ≤ 15 }
+    ensures ok { (p : ℕ × ℕ) → result ≡ Ok p → start ≤ p.0 × p.0 + 2 ≡ p.1 × p.1 ≤ length data.now }
+{
+    let mut i = start;
+    while i < data.len() {
+        let b = data[i];
+        if b == b'\r' {
+            match data.get(i + 1) {
+                Some(n) => {
+                    if *n == b'\n' {
+                        return Ok((i, i + 2));
+                    }
+                    return err(BAD_HEADER, i);
+                }
+                None => return err(UNEXPECTED_END, data.len()),
+            }
+        } else if b == b'\n' {
+            return err(BARE_LF, i);
+        }
+        i += 1;
+    }
+    err(UNEXPECTED_END, data.len())
+}
+
+/// True iff `data[s..e]` is a usable request path: starts with `/`
+/// (or is exactly `*`), and contains no controls or spaces.
+#[total]
+fn path_valid(data: &[u8], s: usize, e: usize) -> bool
+    requires { s ≤ e × e ≤ length data.now }
+{
+    match data.get(s) {
+        Some(b'*') => e - s == 1,
+        Some(b'/') => {
+            let mut i = s + 1;
+            while i < e {
+                let b = data[i];
+                if b <= b' ' || b == 0x7f {
+                    return false;
+                }
+                i += 1;
+            }
+            true
+        }
+        _ => false,
+    }
+}
+
+/// Parse a trimmed Content-Length value span. A leading '-' is
+/// CL_NEGATIVE (checked before digits, so `-5` is not CL_INVALID);
+/// any other non-digit is CL_INVALID; a value above u64::MAX is
+/// CL_OVERFLOW.
+#[total]
+fn parse_cl(data: &[u8], s: usize, e: usize) -> Result<u64, HttpError>
+    requires { s ≤ e × e ≤ length data.now }
+    ensures bounded { (err2 : ℕ × ℕ) → result ≡ Err err2 → err2.1 ≤ e }
+    ensures code { (err2 : ℕ × ℕ) → result ≡ Err err2 → err2.0 ≤ 15 }
+{
+    if s == e {
+        return err(CL_INVALID, s);
+    }
+    match data.get(s) {
+        Some(b'-') => return err(CL_NEGATIVE, s),
+        _ => {}
+    }
+    let mut acc: u64 = 0;
+    let mut i = s;
+    while i < e {
+        let b = data[i];
+        if !is_digit(b) {
+            return err(CL_INVALID, i);
+        }
+        let d = (b - b'0') as u64;
+        if acc > 1844674407370955161u64 || (acc == 1844674407370955161u64 && d > 5) {
+            return err(CL_OVERFLOW, s);
+        }
+        acc = acc * 10 + d;
+        i += 1;
+    }
+    Ok(acc)
+}
+
+/// Parse one HTTP/1.1 request message from `bytes`.
+///
+/// Method, path, up to MAX_HEADERS headers (at most
+/// MAX_HEAD_BYTES of head in total) and exactly Content-Length
+/// body bytes are returned in an `HttpRequest`; `consumed` says
+/// where this message ends. Over-cap and malformed inputs return
+/// an `(code, offset)` error record — never a crash. A bare LF
+/// anywhere in the head is BARE_LF; a bare LF in the body is data.
+#[total]
+pub fn parse_request(bytes: &[u8]) -> Result<HttpRequest, HttpError>
+    ensures bounded { (e : ℕ × ℕ) → result ≡ Err e → e.1 ≤ length bytes.now }
+    ensures code { (e : ℕ × ℕ) → result ≡ Err e → e.0 ≤ 15 }
+{
+    let (rl_end, mut pos) = match line_end(bytes, 0) {
+        Ok(p) => p,
+        Err(e) => return Err(e),
+    };
+    // Request line: METHOD SP PATH SP HTTP/1.1
+    let sp1 = match find_in_span(bytes, 0, rl_end, b' ') {
+        Some(x) => x,
+        None => return err(BAD_REQUEST_LINE, rl_end),
+    };
+    let sp2 = match find_in_span(bytes, sp1 + 1, rl_end, b' ') {
+        Some(x) => x,
+        None => return err(BAD_REQUEST_LINE, rl_end),
+    };
+    if sp1 == 0 || !token_valid(bytes, 0, sp1) {
+        return err(BAD_REQUEST_LINE, 0);
+    }
+    if !path_valid(bytes, sp1 + 1, sp2) {
+        return err(BAD_REQUEST_LINE, sp1 + 1);
+    }
+    if !span_eq_lit(bytes, sp2 + 1, rl_end, b"HTTP/1.1") {
+        return err(BAD_REQUEST_LINE, sp2 + 1);
+    }
+    // Header lines until the blank line.
+    let mut headers: Vec<HttpHeader> = Vec::new();
+    let mut cl_seen = false;
+    let mut cl_val: u64 = 0;
+    let mut te_seen = false;
+    let mut te_off: usize = 0;
+    let mut head_end: usize = 0;
+    'hdr: while pos < bytes.len() {
+        let (content_end, next) = match line_end(bytes, pos) {
+            Ok(p) => p,
+            Err(e) => return Err(e),
+        };
+        if next > MAX_HEAD_BYTES {
+            return err(HEAD_TOO_LARGE, MAX_HEAD_BYTES);
+        }
+        if content_end == pos {
+            head_end = next;
+            pos = next;
+            break;
+        }
+        let colon = match find_in_span(bytes, pos, content_end, b':') {
+            Some(x) => x,
+            None => return err(BAD_HEADER, pos),
+        };
+        if colon == pos || !token_valid(bytes, pos, colon) {
+            return err(BAD_HEADER, pos);
+        }
+        let (vs, ve) = trim_span(bytes, colon + 1, content_end);
+        if !value_valid(bytes, vs, ve) {
+            return err(BAD_HEADER, vs);
+        }
+        if span_eq_icase(bytes, pos, colon, b"content-length") {
+            let v = match parse_cl(bytes, vs, ve) {
+                Ok(v) => v,
+                Err(e) => return Err(e),
+            };
+            if cl_seen && v != cl_val {
+                return err(CL_CONFLICT, pos);
+            }
+            cl_seen = true;
+            cl_val = v;
+        } else if span_eq_icase(bytes, pos, colon, b"transfer-encoding") {
+            te_seen = true;
+            te_off = pos;
+        }
+        if headers.len() >= MAX_HEADERS {
+            return err(TOO_MANY_HEADERS, pos);
+        }
+        headers.push(HttpHeader {
+            name: copy_span(bytes, pos, colon),
+            value: copy_span(bytes, vs, ve),
+        });
+        pos = next;
+    }
+    if head_end == 0 {
+        return err(UNEXPECTED_END, bytes.len());
+    }
+    if te_seen && cl_seen {
+        return err(TE_WITH_CL, te_off);
+    }
+    if te_seen {
+        return err(TE_UNSUPPORTED, te_off);
+    }
+    let body_len: u64 = if cl_seen { cl_val } else { 0 };
+    if body_len > (bytes.len() - head_end) as u64 {
+        return err(BODY_SHORT, bytes.len());
+    }
+    let blen = body_len as usize;
+    let body = copy_span(bytes, head_end, head_end + blen);
+    Ok(HttpRequest {
+        method: copy_span(bytes, 0, sp1),
+        path: copy_span(bytes, sp1 + 1, sp2),
+        headers,
+        body,
+        consumed: head_end + blen,
+    })
+}
+
+/// Validate a parsed request's body as JSON through the E07 JSON
+/// core. This is the handler gate: call it before the handler
+/// reads `req.body`. The returned error is the JSON core's own
+/// `{code, offset}` (offset relative to the body start); an empty
+/// body is UNEXPECTED_END, so a JSON endpoint answers it with 400
+/// via `bad_request_response`.
+#[total]
+pub fn validate_json_body(req: &HttpRequest) -> Result<(), JsonError>
+    ensures { (e : JsonError) → result ≡ Err e → e.offset ≤ length req.now.body }
+{
+    json_validate(&req.body)
+}
+
+/// Reason phrase for a status code (the builder's fixed table;
+/// unlisted codes get `Unknown`).
+#[total]
+fn reason_for(status: u32) -> &'static [u8] {
+    match status {
+        200 => b"OK",
+        201 => b"Created",
+        204 => b"No Content",
+        400 => b"Bad Request",
+        404 => b"Not Found",
+        405 => b"Method Not Allowed",
+        500 => b"Internal Server Error",
+        501 => b"Not Implemented",
+        _ => b"Unknown",
+    }
+}
+
+/// Build a complete HTTP/1.1 response: status line, the caller's
+/// headers in order, a `Content-Length` computed from `body`, the
+/// blank line, and the body bytes. The builder owns Content-Length:
+/// a caller-supplied one is BAD_RESPONSE_HEADER, as are header
+/// names that are not tokens and values with control bytes (so a
+/// value can never smuggle a second header line). Statuses outside
+/// 100..=599 are BAD_STATUS.
+#[total]
+pub fn build_response(
+    status: u32,
+    headers: &[HttpHeader],
+    body: &[u8],
+) -> Result<Vec<u8>, HttpError>
+    ensures bounded { (e : ℕ × ℕ) → result ≡ Err e → e.1 ≤ length body.now + length headers.now }
+    ensures code { (e : ℕ × ℕ) → result ≡ Err e → e.0 ≤ 15 }
+{
+    if status < 100 || status > 599 {
+        return err(BAD_STATUS, 0);
+    }
+    let mut vi: usize = 0;
+    'validate: while vi < headers.len() {
+        let h = &headers[vi];
+        if h.name.is_empty() || !token_valid(&h.name, 0, h.name.len()) {
+            return err(BAD_RESPONSE_HEADER, vi);
+        }
+        if !value_valid(&h.value, 0, h.value.len()) {
+            return err(BAD_RESPONSE_HEADER, vi);
+        }
+        if span_eq_icase(&h.name, 0, h.name.len(), b"content-length") {
+            return err(BAD_RESPONSE_HEADER, vi);
+        }
+        vi += 1;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    append_span(&mut out, b"HTTP/1.1 ");
+    append_u64(&mut out, status as u64);
+    append_span(&mut out, b" ");
+    append_span(&mut out, reason_for(status));
+    append_span(&mut out, b"\r\n");
+    let mut i: usize = 0;
+    'emit: while i < headers.len() {
+        let h = &headers[i];
+        append_span(&mut out, &h.name);
+        append_span(&mut out, b": ");
+        append_span(&mut out, &h.value);
+        append_span(&mut out, b"\r\n");
+        i += 1;
+    }
+    append_span(&mut out, b"Content-Length: ");
+    append_u64(&mut out, body.len() as u64);
+    append_span(&mut out, b"\r\n\r\n");
+    append_span(&mut out, body);
+    Ok(out)
+}
+
+/// Build the 400 response for a rejected request: a JSON error
+/// body `{"code":N,"offset":M}` with a correct Content-Length.
+/// Pass the JSON core's `{code, offset}` from `validate_json_body`
+/// for a JSON-body rejection.
+#[total]
+pub fn bad_request_response(code: u32, offset: u64) -> Result<Vec<u8>, HttpError>
+    ensures bounded { (e : ℕ × ℕ) → result ≡ Err e → e.1 ≤ 0 }
+    ensures code { (e : ℕ × ℕ) → result ≡ Err e → e.0 ≤ 15 }
+{
+    let mut body: Vec<u8> = Vec::new();
+    append_span(&mut body, b"{\"code\":");
+    append_u64(&mut body, code as u64);
+    append_span(&mut body, b",\"offset\":");
+    append_u64(&mut body, offset);
+    append_span(&mut body, b"}");
+    let hdrs: [HttpHeader; 1] = [HttpHeader {
+        name: b"Content-Type".to_vec(),
+        value: b"application/json".to_vec(),
+    }];
+    match build_response(400, &hdrs, &body) {
+        Ok(v) => Ok(v),
+        Err(e) => err(e.0, 0),
+    }
+}

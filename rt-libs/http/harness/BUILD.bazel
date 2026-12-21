@@ -1,0 +1,14 @@
+load("//bazel:rules.bzl", "rattle_binary")
+
+# Test tooling only (proved = False binary, the rt-libs/json
+# harness/caller precedent): links the proved cores and drives
+# them over stdin for the python table/golden driver. Outside
+# every package; not a library crate.
+rattle_binary(
+    name = "http_harness",
+    proved = False,
+    deps = [
+        "//library/std",
+        "//tests/skott_http/core:skott_http_core",
+    ],
+)

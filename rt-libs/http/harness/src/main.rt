@@ -1,0 +1,153 @@
+//! E09-S02 HTTP core harness (test tooling, proved=False binary):
+//! reads stdin bytes and prints one line describing the result.
+//!
+//! Modes (argv[1]):
+//!   parse    -> `ok method=<len>:<raw> path=<len>:<raw> consumed=<n>
+//!                bodyhex=<hex> nhead=<n> h<i>=<nlen>:<raw>=<vlen>:<raw>...`
+//!               or `err:<code>:<offset>`
+//!   jsongate -> parse, then `validate_json_body`:
+//!               `ok`, `err:<code>:<offset>` (JSON core error), or
+//!               `parseerr:<code>:<offset>`
+//!   golden   -> five fixed response builds as `G<i>=<hex>` lines
+//!               (byte-compared against test-data/golden/ by the
+//!               python driver, against its own independent
+//!               reference construction as well)
+//! Exit 3 only on IO error.
+
+use skott_http_core::{
+    HttpHeader, bad_request_response, build_response, parse_request, validate_json_body,
+};
+use std::io::{Read, Write};
+
+fn hexval(b: u8) -> u8 {
+    if b < 10 { b'0' + b } else { b'a' + (b - 10) }
+}
+
+fn push_hex(out: &mut Vec<u8>, data: &[u8]) {
+    for &b in data {
+        out.push(hexval(b / 16));
+        out.push(hexval(b % 16));
+    }
+}
+
+fn push_num(out: &mut Vec<u8>, n: u64) {
+    out.extend_from_slice(n.to_string().as_bytes());
+}
+
+fn push_span(out: &mut Vec<u8>, data: &[u8]) {
+    push_num(out, data.len() as u64);
+    out.push(b':');
+    out.extend_from_slice(data);
+}
+
+fn hdr(name: &[u8], value: &[u8]) -> HttpHeader {
+    HttpHeader {
+        name: name.to_vec(),
+        value: value.to_vec(),
+    }
+}
+
+fn golden(out: &mut Vec<u8>, idx: u64, r: &Result<Vec<u8>, (u32, u64)>) {
+    out.push(b'G');
+    push_num(out, idx);
+    out.extend_from_slice(b"=");
+    match r {
+        Ok(bytes) => push_hex(out, bytes),
+        Err(_) => out.extend_from_slice(b"ERR"),
+    }
+    out.push(b'\n');
+}
+
+fn main() -> u8 {
+    let args: Vec<String> = std::env::args().collect();
+    let mode: &[u8] = if args.len() > 1 {
+        args[1].trim().as_bytes()
+    } else {
+        b"parse"
+    };
+    if mode == b"golden" {
+        let mut out: Vec<u8> = Vec::new();
+        let g0 = build_response(
+            200,
+            &[hdr(b"Content-Type", b"application/json")],
+            b"{\"ok\":true}",
+        );
+        golden(&mut out, 0, &g0);
+        let g1 = build_response(404, &[], b"");
+        golden(&mut out, 1, &g1);
+        let g2 = build_response(
+            201,
+            &[hdr(b"X-Test", b"abc"), hdr(b"Content-Type", b"text/plain")],
+            b"hi\n",
+        );
+        golden(&mut out, 2, &g2);
+        let g3 = build_response(500, &[hdr(b"X-Empty", b"")], b"");
+        golden(&mut out, 3, &g3);
+        let g4 = bad_request_response(2, 17);
+        golden(&mut out, 4, &g4);
+        let mut stdout = std::io::stdout();
+        if stdout.write_all(&out).is_err() {
+            return 3;
+        }
+        return 0;
+    }
+    let mut buf: Vec<u8> = Vec::new();
+    let mut input = std::io::stdin();
+    if input.read_to_end(&mut buf).is_err() {
+        return 3;
+    }
+    let mut out: Vec<u8> = Vec::new();
+    let r = parse_request(&buf);
+    match &r {
+        Ok(req) => {
+            if mode == b"jsongate" {
+                match validate_json_body(req) {
+                    Ok(()) => out.extend_from_slice(b"ok"),
+                    Err(e) => {
+                        out.extend_from_slice(b"err:");
+                        push_num(&mut out, e.code as u64);
+                        out.push(b':');
+                        push_num(&mut out, e.offset);
+                    }
+                }
+            } else {
+                out.extend_from_slice(b"ok method=");
+                push_span(&mut out, &req.method);
+                out.extend_from_slice(b" path=");
+                push_span(&mut out, &req.path);
+                out.extend_from_slice(b" consumed=");
+                push_num(&mut out, req.consumed as u64);
+                out.extend_from_slice(b" bodyhex=");
+                push_hex(&mut out, &req.body);
+                out.extend_from_slice(b" nhead=");
+                push_num(&mut out, req.headers.len() as u64);
+                let mut i: usize = 0;
+                while i < req.headers.len() {
+                    out.extend_from_slice(b" h");
+                    push_num(&mut out, i as u64);
+                    out.push(b'=');
+                    push_span(&mut out, &req.headers[i].name);
+                    out.push(b'=');
+                    push_span(&mut out, &req.headers[i].value);
+                    i += 1;
+                }
+            }
+        }
+        Err(e) => {
+            if mode == b"jsongate" {
+                out.extend_from_slice(b"parseerr:");
+            } else {
+                out.extend_from_slice(b"err:");
+            }
+            push_num(&mut out, e.0 as u64);
+            out.push(b':');
+            push_num(&mut out, e.1);
+        }
+    }
+    out.push(b'\n');
+    let mut stdout = std::io::stdout();
+    if stdout.write_all(&out).is_err() {
+        return 3;
+    }
+    0
+}
