@@ -266,6 +266,18 @@ test("AC4 deleting a contract in the emitter fixture raises SKOTT-T900", () => {
   assert.throws(() => assertContractPreservation(ast, good.code, mangled), /SKOTT-T900/);
 });
 
+test("parser captures contract clause spans; truncated clause still rejects", () => {
+  const ast = parseSource(FIXTURES[0]!.src);
+  const fnDecl = ast.items.find((it) => it.k === "fn")!;
+  assert.equal(fnDecl.k, "fn");
+  if (fnDecl.k === "fn") {
+    const [req, ens] = fnDecl.contracts;
+    assert.deepEqual([req!.line, req!.col, req!.endLine, req!.endCol], [2, 3, 2, 18]);
+    assert.deepEqual([ens!.line, ens!.col, ens!.endLine, ens!.endCol], [3, 3, 3, 26]);
+  }
+  assert.throws(() => parseSource("fn F(): i64 requires a > 0 { 1 }"), /SKOTT|expected|unexpected|;/);
+});
+
 test("AC4 no .rt is written when transpilation fails (cli exit 1, output absent)", () => {
   const dir = mkdtempSync(join(tmpdir(), "skott-t900-"));
   const bad = join(dir, "bad.skott");
