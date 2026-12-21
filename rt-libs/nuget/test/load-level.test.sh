@@ -16,6 +16,9 @@
 #         path: this case goes red either way.
 #   3. SKOTT_JSON_SO=<the real .so>
 #      -> LOAD_OK abi=1, exit 0.
+#   4. SKOTT_JSON_SO='' (set but empty)
+#      -> fail closed naming SKOTT_JSON_SO set-but-empty; never
+#         fall through to the bundled .so.
 #
 # Usage: load-level.test.sh <built SkottLang.Json.Tests.dll> <real libskott_json.so>
 # Needs a C compiler (cc) and dotnet on PATH. Recorded run: r141.
@@ -60,6 +63,13 @@ SKOTT_JSON_SO="$REAL_SO" dotnet "$DLL" --load-only >"$WORK/case3.out" 2>&1
 rc=$?
 if [ "$rc" -ne 0 ]; then echo "FAIL case3 real .so load rc=$rc:"; cat "$WORK/case3.out"; failures=$((failures+1)); fi
 if ! grep -q "LOAD_OK abi=1" "$WORK/case3.out"; then echo "FAIL case3 output lacks LOAD_OK abi=1:"; cat "$WORK/case3.out"; failures=$((failures+1)); fi
+
+# Case 4: SKOTT_JSON_SO set but empty must fail closed.
+SKOTT_JSON_SO="" dotnet "$DLL" --load-only >"$WORK/case4.out" 2>&1
+rc=$?
+if [ "$rc" -eq 0 ]; then echo "FAIL case4 empty override load succeeded (fell through?)"; failures=$((failures+1)); fi
+if ! grep -q "SKOTT_JSON_SO is set but empty" "$WORK/case4.out"; then echo "FAIL case4 output does not name set-but-empty SKOTT_JSON_SO:"; cat "$WORK/case4.out"; failures=$((failures+1)); fi
+if grep -q "LOAD_OK" "$WORK/case4.out"; then echo "FAIL case4 printed LOAD_OK"; failures=$((failures+1)); fi
 
 if [ "$failures" -gt 0 ]; then echo "LOAD_LEVEL_TEST_FAIL failures=$failures"; exit 1; fi
 echo "LOAD_LEVEL_TEST_OK"

@@ -3,12 +3,16 @@
  * Build (on the run host, next to the .so):
  *   cc -O2 -Wall -Wextra -I<include> -o c_abi_test c_abi_test.c \
  *      -L. -lskott_json -Wl,-rpath,'$ORIGIN' -lm
- * Run: ./c_abi_test
+ * Run: ./c_abi_test            (fixed unit cases)
+ *      ./c_abi_test --real <dir> (E07-S04 AC1 corpus, same CASE
+ *      `real` lines the Node harness prints, for diffing)
  * Prints one CASE line per behaviour (the .NET console test prints
  * the same CASE lines for the same inputs; the runner diffs them)
  * and C_ABI_OK on success. Exit 0 iff every check passes. */
+#include <dirent.h>
 #include <math.h>
 #include <stddef.h>
+#include <stdlib.h>
 #include <stdint.h>
 #include <stdio.h>
 #include <string.h>
@@ -28,7 +32,67 @@ static uint32_t validate_str(const char *s, struct skott_json_error *err) {
     return skott_json_validate((const uint8_t *)s, strlen(s), err);
 }
 
-int main(void) {
+/* E07-S04 AC1: `--real <dir>` mode. Runs validate/parse over every
+ * .json file in <dir> (sorted) and prints one CASE line per file in
+ * exactly the prefix format the Node harness prints
+ * (`CASE real file=.. bytes=.. valid=.. kind=..`), so the two
+ * outputs diff case by case. kind is the native value type, or -1
+ * when the document is invalid. */
+static int cmp_str(const void *a, const void *b) {
+    return strcmp(*(const char *const *)a, *(const char *const *)b);
+}
+
+static int run_real(const char *dir) {
+    DIR *d = opendir(dir);
+    if (!d) { printf("FAIL cannot open %s\n", dir); return 4; }
+    char *names[256];
+    size_t n = 0;
+    struct dirent *ent;
+    while ((ent = readdir(d)) != NULL) {
+        size_t len = strlen(ent->d_name);
+        if (len > 5 && strcmp(ent->d_name + len - 5, ".json") == 0 && n < 256) {
+            names[n++] = ent->d_name;
+        }
+    }
+    closedir(d);
+    /* readdir storage is reused: copy names before sorting. */
+    char *owned[256];
+    for (size_t i = 0; i < n; i++) { owned[i] = strdup(names[i]); if (!owned[i]) return 4; }
+    qsort(owned, n, sizeof(char *), cmp_str);
+    int checked = 0;
+    for (size_t i = 0; i < n; i++) {
+        char path[1024];
+        snprintf(path, sizeof path, "%s/%s", dir, owned[i]);
+        FILE *f = fopen(path, "rb");
+        if (!f) { printf("FAIL cannot read %s\n", path); return 4; }
+        fseek(f, 0, SEEK_END);
+        long size = ftell(f);
+        fseek(f, 0, SEEK_SET);
+        uint8_t *buf = malloc(size > 0 ? (size_t)size : 1);
+        if (!buf) { fclose(f); return 4; }
+        if (fread(buf, 1, (size_t)size, f) != (size_t)size) { fclose(f); free(buf); return 4; }
+        fclose(f);
+        struct skott_json_error err = {0, 0};
+        uint32_t rc = skott_json_validate(buf, (uint64_t)size, &err);
+        int valid = (rc == 0);
+        int kind = -1;
+        if (valid) {
+            skott_json_document_t *doc = skott_json_parse(buf, (uint64_t)size, &err);
+            if (doc) { kind = (int)skott_json_value_type(doc); skott_json_free_handle(doc); }
+            else valid = 0;
+        }
+        printf("CASE real file=%s bytes=%ld valid=%d kind=%d\n", owned[i], size, valid, kind);
+        free(buf);
+        free(owned[i]);
+        checked++;
+    }
+    printf("C_REAL_CHECKED count=%d\n", checked);
+    printf("C_REAL_OK\n");
+    return 0;
+}
+
+int main(int argc, char **argv) {
+    if (argc == 3 && strcmp(argv[1], "--real") == 0) return run_real(argv[2]);
     /* Struct layout is part of the frozen ABI. */
     expect(sizeof(struct skott_json_error) == 16, "error struct size==16");
     expect(offsetof(struct skott_json_error, offset) == 8, "error offset at 8");

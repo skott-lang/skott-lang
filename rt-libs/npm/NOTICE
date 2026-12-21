@@ -1,0 +1,38 @@
+@skott-lang/json — notices
+
+1. Skott code in this package is Apache-2.0 (see the repository
+   LICENSE). The shipped binary contains compiled Apache-2.0
+   Rattle library code, redistributed after the E07-S05 licence
+   scan (not the Rattle source tree).
+
+2. koffi 2.16.4 (Node FFI loader, exact-pinned dependency)
+   Licence: MIT — read from the koffi package itself
+   (LICENSE.txt in the koffi-2.16.4 tarball and the `license`
+   field of koffi@2.16.4, both "MIT";
+   Copyright (C) 2025 Niels Martignène).
+   Release date: 2026-11-15 (npm registry `time` for 2.16.4),
+   within the last 12 months at packaging time.
+   The 2.x line is pinned deliberately: koffi 3.5.1's callback
+   trampoline recurses against the Rattle probe .so on
+   linux-x64 (reproduced on r141; the same probe works from C,
+   .NET and a C stub via koffi 3.5.1), while 2.16.4 passes the
+   callback case there. Its prebuilt native addons ship inside
+   the koffi tarball (build/koffi/<triplet>/koffi.node); the
+   install script (cnoke --prebuild) selects the bundled
+   prebuild and performs no network fetch.
+   Full MIT text: Copyright (C) 2025 Niels Martignène —
+   permission is hereby granted, free of charge, to any person
+   obtaining a copy of this software and associated documentation
+   files (the "Software"), to deal in the Software without
+   restriction, including without limitation the rights to use,
+   copy, modify, merge, publish, distribute, sublicense, and/or
+   sell copies of the Software, and to permit persons to whom the
+   Software is furnished to do so, subject to the following
+   conditions: the above copyright notice and this permission
+   notice shall be included in all copies or substantial portions
+   of the Software. THE SOFTWARE IS PROVIDED "AS IS", WITHOUT
+   WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.
+
+3. Test data (not shipped in this package): the 20 documents in
+   rt-libs/json/test-data/real/ are authored by the committed
+   generator in that directory; see its provenance.txt per file.

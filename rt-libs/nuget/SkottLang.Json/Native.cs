@@ -97,6 +97,12 @@ public static class SkottJsonNative
         // Fail closed when it is set: load exactly that path or
         // throw -- never silently fall through to another copy.
         string? overridePath = Environment.GetEnvironmentVariable("SKOTT_JSON_SO");
+        if (overridePath is not null && overridePath.Length == 0)
+        {
+            throw new InvalidOperationException(
+                "SKOTT_JSON_SO is set but empty; refusing to fall back to another " +
+                "libskott_json.so. Unset SKOTT_JSON_SO or set it to an explicit path.");
+        }
         if (!string.IsNullOrEmpty(overridePath))
         {
             if (!File.Exists(overridePath))

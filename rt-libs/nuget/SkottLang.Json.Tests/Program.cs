@@ -208,9 +208,11 @@ internal static class Program
             // Lifecycle: double Dispose is a no-op, and any use
             // after Dispose fails closed (ObjectDisposedException)
             // instead of calling into a freed native handle.
+            long liveBefore = SkottJson.LiveHandles;
             JsonDocument disposed = SkottJson.Parse(Utf8("1"));
             disposed.Dispose();
             disposed.Dispose();
+            bool doubleDisposeOk = SkottJson.LiveHandles == liveBefore;
             bool threwAfterDispose = false;
             try
             {
@@ -220,7 +222,8 @@ internal static class Program
             {
                 threwAfterDispose = true;
             }
-            Console.WriteLine($"CASE dispose_semantics double_dispose_ok=1 use_after_dispose_throws={(threwAfterDispose ? 1 : 0)}");
+            Console.WriteLine($"CASE dispose_semantics double_dispose_ok={(doubleDisposeOk ? 1 : 0)} use_after_dispose_throws={(threwAfterDispose ? 1 : 0)}");
+            Expect(doubleDisposeOk, "double Dispose frees exactly once");
             Expect(threwAfterDispose, "use after Dispose throws ObjectDisposedException");
 
             Expect(SkottJson.LiveHandles == 0, "live handles return to 0");
