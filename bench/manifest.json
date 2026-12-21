@@ -5,6 +5,8 @@
     "runHost": "r141"
   },
   "hostLoadThresholdLoad1m": 4,
+  "maxRounds": 10,
+  "maxTaskLines": 300,
   "pins": {
     "verus": {
       "version": "0.2026.12.20.7c69201",
