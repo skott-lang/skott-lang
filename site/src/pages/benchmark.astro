@@ -94,10 +94,10 @@ const failureRows = report
     : [{ cells: [{ text: '—' }, { text: '—' }, { text: '—' }, { text: '—' }, { text: '—' }, { text: '—' }, { text: 'No failed or capped runs in this report.' }] }]
   : [{ cells: [{ text: '—' }, { text: 'No runs yet; failures and negative results will be published here' }] }];
 ---
-<Base title="Benchmark — Skott" description="Total tokens, lower is better, median of 3 seeds. The method below is the contract the run will be judged against." current="benchmark">
+<Base title="Benchmark — Skott" description="The method below is the contract the run will be judged against." current="benchmark">
   <div class="pt-28 pb-16 sm:pb-20 lg:pt-36 lg:pb-24">
     <div class="flex flex-col gap-5 sm:gap-6">
-      <PageHeader kicker="Benchmark" title="Benchmark" lede="Total tokens, lower is better, median of 3 seeds. The method below is the contract the run will be judged against.">
+      <PageHeader kicker="Benchmark" title="Benchmark" lede="The method below is the contract the run will be judged against.">
         {report ? (
           <Badge slot="right">{report.tag} · {report.generatedAt.slice(0, 10)}</Badge>
         ) : (
@@ -109,28 +109,36 @@ const failureRows = report
         <GlassPanel class="min-w-0">
           <section aria-labelledby="bench-results-h">
             <h2 id="bench-results-h" class={h2Cls}>Results</h2>
-            <div class="mt-4"><SegmentedControl form="toggle" items={['Total tokens', 'Wall time']} label="Metric" /></div>
-            <p id="metricNote" class="mt-4 text-small text-ink-300">Total tokens, lower is better, median of 3 seeds.</p>
-            <div class="mt-4 flex flex-col gap-4">
-              {arms ? arms.map((arm) => (
-                <BenchBar
-                  label={arm.label}
-                  sub={arm.tokensMedian !== null && arm.tokensMedian === minTokens ? 'lowest median' : undefined}
-                  pct={pctOf(arm.tokensMedian, maxTokens)}
-                  value={arm.tokensMedian === null ? '—' : formatInt(arm.tokensMedian)}
-                  pattern={arm.pattern}
-                  wallPct={pctOf(arm.wallMedianMs, maxWall)}
-                  wallValue={arm.wallMedianMs === null ? '—' : formatWallMs(arm.wallMedianMs)}
-                />
-              )) : BENCH_ARM_ORDER.map((arm) => (
-                <BenchBar label={arm.label} sub={arm.sub} pct={0} value="—" pattern={arm.pattern} />
-              ))}
-            </div>
-            <p class="mt-4 text-small text-ink-300">
-              {report
-                ? `Timing comparability: ${report.timingComparability}. Measure your own workload.`
-                : 'Measure your own workload.'}
-            </p>
+            {arms ? (
+              <>
+                <div class="mt-4"><SegmentedControl form="toggle" items={['Total tokens', 'Wall time']} label="Metric" /></div>
+                <p id="metricNote" class="mt-4 text-small text-ink-300">Total tokens, lower is better, median of 3 seeds.</p>
+                <div class="mt-4 flex flex-col gap-4">
+                  {arms.map((arm) => (
+                    <BenchBar
+                      label={arm.label}
+                      sub={arm.tokensMedian !== null && arm.tokensMedian === minTokens ? 'lowest median' : undefined}
+                      pct={pctOf(arm.tokensMedian, maxTokens)}
+                      value={arm.tokensMedian === null ? '—' : formatInt(arm.tokensMedian)}
+                      pattern={arm.pattern}
+                      wallPct={pctOf(arm.wallMedianMs, maxWall)}
+                      wallValue={arm.wallMedianMs === null ? '—' : formatWallMs(arm.wallMedianMs)}
+                    />
+                  ))}
+                </div>
+                <p class="mt-4 text-small text-ink-300">
+                  Timing comparability: {report?.timingComparability}. Measure your own workload.
+                </p>
+              </>
+            ) : (
+              <>
+                <p class="mt-4 text-body text-ink-200">First run pending. No results yet — these arms will be compared:</p>
+                <ul class={`${proseListCls} text-body text-ink-200`}>
+                  {BENCH_ARM_ORDER.map((arm) => <li>{arm.label}</li>)}
+                </ul>
+                <p class="mt-4 text-small text-ink-300">Measure your own workload. Rerun it yourself — see the Rerun panel below.</p>
+              </>
+            )}
           </section>
         </GlassPanel>
 

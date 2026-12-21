@@ -2,7 +2,7 @@
 // from the JSON values, and the pending/measured page source contract.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   parseBenchResults,
@@ -180,4 +180,38 @@ test('page source: AC3/AC4 literals, pending label, real-file seam, no fixture n
   assert.match(page, /aggregateArms\(report\)/);
   // No illustrative benchmark numbers in the route source.
   assert.doesNotMatch(page, /41k|58k|97k|124k/);
+  // Round 2 (item 2): hero lede keeps only the contract sentence; the
+  // metric explanation lives with the measured Results panel only.
+  assert.match(page, /lede="The method below is the contract the run will be judged against\."/);
+  assert.doesNotMatch(page, /lede="[^"]*Total tokens, lower is better/);
+});
+
+test('round 2 pending dist: results region has no bars/meter/segmented control; arms listed as plain names; no visible metric sentence', { skip: !existsSync(join(import.meta.dirname, '..', 'dist', 'benchmark', 'index.html')) && 'no dist build — run pnpm --filter site build first' }, () => {
+  const html = readFileSync(join(import.meta.dirname, '..', 'dist', 'benchmark', 'index.html'), 'utf8');
+  // This dist is built with no bench/results.json (pending state).
+  assert.match(html, /First run pending/);
+  // Results region = from its heading to the next panel heading.
+  const start = html.indexOf('bench-results-h');
+  const end = html.indexOf('bench-table-h');
+  assert.ok(start >= 0 && end > start, 'results + table headings present in dist');
+  const region = html.slice(start, end);
+  assert.doesNotMatch(region, /data-bench-bar/);
+  assert.doesNotMatch(region, /<meter[\s>]/);
+  assert.doesNotMatch(region, /role="(?:meter|progressbar)"/);
+  assert.doesNotMatch(region, /aria-label="Metric"/);
+  assert.doesNotMatch(region, /Wall time/);
+  // Pending message + every arm that will be compared, names only.
+  assert.match(region, /First run pending\. No results yet/);
+  assert.match(region, /<li>Skott syntax<\/li>/);
+  assert.match(region, /<li>plain \.rt<\/li>/);
+  assert.match(region, /<li>Rattle without MCP<\/li>/);
+  assert.match(region, /<li>Verus<\/li>/);
+  // Rerun instructions remain on the pending page (AC2/AC4).
+  assert.match(html, /skott bench run --tag bench-v1/);
+  assert.match(html, /skott bench verify/);
+  // Item 2: visible metric sentence absent everywhere in pending state
+  // (strip <script> — the toggle note strings there never render pending).
+  const visible = html.replace(/<script[\s\S]*?<\/script>/g, '');
+  assert.doesNotMatch(visible, /Total tokens, lower is better, median of 3 seeds\./);
+  assert.match(visible, /The method below is the contract the run will be judged against\./);
 });
