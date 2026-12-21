@@ -1,4 +1,6 @@
 import assert from "node:assert/strict";
+import { createServer, type Server } from "node:http";
+import type { AddressInfo } from "node:net";
 import {
   existsSync,
   mkdirSync,
@@ -22,7 +24,9 @@ import type {
 import {
   createHttpLlmProvider,
   escalationPreviewLine,
+  estimateTokensBytes4,
   estimateTokensChars4,
+  redactApiKey,
   runExecutionLoop,
   type ExecutionLoopOptions,
 } from "../src/index.ts";
@@ -118,8 +122,8 @@ test("AC1/AC1b: preview names payload, provider, snapshot and estimate; 0 reques
     assert.ok(preview.includes(payload), "preview names what is sent");
     assert.ok(preview.includes("estimate"), "token figure labelled estimate (AC1b)");
     assert.ok(
-      preview.includes(`~${estimateTokensChars4(payload)} tokens (estimate, chars/4)`),
-      `estimate is chars/4: ${preview}`,
+      preview.includes(`~${estimateTokensBytes4(payload)} tokens (estimate, UTF-8 bytes/4)`),
+      `estimate is UTF-8 bytes/4: ${preview}`,
     );
 
     const c2 = capture();
@@ -143,7 +147,7 @@ test("AC1/AC1b: preview names payload, provider, snapshot and estimate; 0 reques
     const audit = readFileSync(join(root, ".skott", "audit.log"), "utf8");
     assert.ok(audit.includes('"provider":"stub-cloud"'), "audit stores provider");
     assert.ok(
-      audit.includes(`"estimateTokens":${estimateTokensChars4(payload)}`),
+      audit.includes(`"estimateTokens":${estimateTokensBytes4(payload)}`),
       "audit stores estimate",
     );
     assert.ok(
@@ -377,8 +381,197 @@ test("AC1a/AC1b units: preview builder is one line with estimate; estimateTokens
   });
   assert.ok(!line.includes("\n"), "one line even for multi-line payloads");
   assert.ok(line.includes("line one line two"), "payload snippet flattened");
-  assert.ok(line.includes("(estimate, chars/4)"), "estimate labelled");
-  assert.equal(estimateTokensChars4(""), 0);
-  assert.equal(estimateTokensChars4("abcd"), 1);
-  assert.equal(estimateTokensChars4("abcde"), 2);
+  assert.ok(line.includes("(estimate, UTF-8 bytes/4)"), "estimate labelled");
+  assert.equal(estimateTokensBytes4(""), 0);
+  assert.equal(estimateTokensBytes4("abcd"), 1);
+  assert.equal(estimateTokensBytes4("abcde"), 2);
+  // UTF-8 bytes, not characters: "é" is 2 bytes, "ก" (Thai) is 3 bytes.
+  // The deprecated alias must agree (same documented proxy).
+  assert.equal(estimateTokensBytes4("\u00e9".repeat(4)), 2, "4x 2-byte chars = 8 bytes -> 2");
+  assert.equal(estimateTokensBytes4("\u0e01".repeat(4)), 3, "4x 3-byte chars = 12 bytes -> 3");
+  assert.equal(estimateTokensChars4("\u0e01".repeat(4)), 3, "alias agrees with the bytes proxy");
+  assert.equal(redactApiKey("a SECRET b SECRET", "SECRET"), "a [redacted] b [redacted]");
+  assert.equal(redactApiKey("unchanged", undefined), "unchanged");
+  assert.equal(redactApiKey("unchanged", ""), "unchanged");
+});
+
+test("AC4 boundary: multibyte payload refused at ceiling 100 by UTF-8 estimate (chars/4 would have sent it)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-esc-ac4-bytes-"));
+  try {
+    const stub = new StubProvider();
+    // 140 Thai chars: chars/4 = 35 tokens (would send), UTF-8 bytes/4 =
+    // ceil(420/4) = 105 > ceiling 100 (must refuse, naming the ceiling).
+    const payload = "\u0e01".repeat(140);
+    assert.equal(Math.ceil(payload.length / 4), 35);
+    assert.equal(estimateTokensBytes4(payload), 105);
+    const c = capture();
+    const r = await runExecutionLoop(
+      loopOpts(root, {
+        escalationProvider: stub,
+        escalationPayload: payload,
+        tokenCeiling: 100,
+        yes: true,
+        ...c,
+      }),
+    );
+    assert.equal(r.exit, 4, "byte-estimate exceeds ceiling 100: refused exit 4");
+    assert.equal(stub.requests.length, 0, "nothing sent");
+    assert.ok(
+      c.err.some((l) => l.includes("tokenCeiling") && l.includes("100") && l.includes("105")),
+      `ceiling + estimate named: ${JSON.stringify(c.err)}`,
+    );
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+/** Start a real local HTTP stub provider on an ephemeral port (AC1/AC2). */
+async function startHttpStub(
+  handler: (reqCount: number) => { status: number; body: unknown },
+): Promise<{ server: Server; endpoint: string; count: () => number }> {
+  let count = 0;
+  const server = createServer((req, res) => {
+    count++;
+    void req.resume();
+    const { status, body } = handler(count);
+    res.writeHead(status, { "content-type": "application/json" });
+    res.end(JSON.stringify(body));
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+  const { port } = server.address() as AddressInfo;
+  return { server, endpoint: `http://127.0.0.1:${port}/v1`, count: () => count };
+}
+
+const okReply = {
+  model: "stub-snapshot-2026-01-01",
+  choices: [{ message: { content: "ok", tool_calls: [] } }],
+  usage: { prompt_tokens: 20, completion_tokens: 5 },
+};
+
+test("AC1/AC2/AC3 against a real local HTTP stub: 0 requests without --yes, 1 with --yes; planted key in no file", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-esc-http-"));
+  const home = mkdtempSync(join(tmpdir(), "skott-esc-http-home-"));
+  const stub = await startHttpStub(() => ({ status: 200, body: okReply }));
+  const PLANTED = "sk-planted-http-key-0123456789abcdef";
+  try {
+    // Config dir names the env var only (never holds a key value).
+    mkdirSync(join(home, ".config", "skott"), { recursive: true });
+    writeFileSync(
+      join(home, ".config", "skott", "config.toml"),
+      '[escalation]\nprovider = "stub-cloud"\napiKeyEnv = "PLANTED_HTTP_KEY"\n',
+    );
+    const provider = createHttpLlmProvider({
+      provider: "stub-cloud",
+      endpoint: stub.endpoint,
+      modelSnapshotId: "stub-snapshot-2026-01-01",
+      apiKeyEnv: "PLANTED_HTTP_KEY",
+      env: { PLANTED_HTTP_KEY: PLANTED },
+    });
+    const c1 = capture();
+    const r1 = await runExecutionLoop(
+      loopOpts(root, { escalationProvider: provider, escalationPayload: "repair me", ...c1 }),
+    );
+    assert.equal(r1.exit, 4, "no TTY, no --yes: denied exit 4 (AC3)");
+    assert.equal(stub.count(), 0, "stub logged 0 requests without --yes");
+
+    const c2 = capture();
+    const r2 = await runExecutionLoop(
+      loopOpts(root, {
+        escalationProvider: provider,
+        escalationPayload: "repair me",
+        yes: true,
+        ...c2,
+      }),
+    );
+    assert.equal(r2.exit, 0);
+    assert.equal(stub.count(), 1, "stub logged exactly 1 request with --yes");
+
+    const searched = [...walk(join(root, ".skott")), ...walk(join(home, ".config", "skott"))];
+    assert.ok(searched.length > 0, "audit/config files exist to grep");
+    for (const file of searched) {
+      assert.ok(!readFileSync(file, "utf8").includes(PLANTED), `${file} must not contain the key`);
+    }
+    for (const line of [...c1.out, ...c1.err, ...c2.out, ...c2.err]) {
+      assert.ok(!line.includes(PLANTED), "key never appears in output");
+    }
+  } finally {
+    await new Promise<void>((resolve) => stub.server.close(() => resolve()));
+    rmSync(root, { recursive: true, force: true });
+    rmSync(home, { recursive: true, force: true });
+  }
+});
+
+test("AC2: provider 401 (body echoing the planted key) never shows the key — message, logs, loop output, audit", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-esc-401-"));
+  const PLANTED = "sk-planted-401-key-fedcba9876543210";
+  const stub = await startHttpStub(() => ({
+    status: 401,
+    body: { error: { message: `invalid api key ${PLANTED}` } },
+  }));
+  const logged: string[] = [];
+  const origError = console.error;
+  console.error = (...args: unknown[]) => {
+    logged.push(args.map((a) => (a instanceof Error ? a.message : String(a))).join(" "));
+  };
+  try {
+    const provider = createHttpLlmProvider({
+      provider: "stub-cloud",
+      endpoint: stub.endpoint,
+      modelSnapshotId: "stub-snapshot-2026-01-01",
+      apiKeyEnv: "PLANTED_401_KEY",
+      env: { PLANTED_401_KEY: PLANTED },
+    });
+    // Direct call: the thrown message names HTTP 401, never the key.
+    await assert.rejects(
+      provider.complete({ messages: [{ role: "user", content: "hi" }] }),
+      (e: unknown) => {
+        assert.ok(e instanceof Error && e.message.includes("401"), `401 named: ${String(e)}`);
+        assert.ok(!e.message.includes(PLANTED), "thrown message must not contain the key");
+        return true;
+      },
+    );
+    assert.equal(stub.count(), 1, "exactly one attempt, no retry");
+
+    // Transport-throw path: an error embedding the key is scrubbed in log + message.
+    const throwing = createHttpLlmProvider({
+      provider: "stub-cloud",
+      endpoint: "https://provider.invalid/v1",
+      modelSnapshotId: "stub-snapshot-2026-01-01",
+      apiKeyEnv: "PLANTED_401_KEY",
+      env: { PLANTED_401_KEY: PLANTED },
+      fetchFn: async () => {
+        throw new Error(`dial failed with ${PLANTED}`);
+      },
+    });
+    await assert.rejects(
+      throwing.complete({ messages: [{ role: "user", content: "hi" }] }),
+      (e: unknown) => {
+        assert.ok(e instanceof Error && !e.message.includes(PLANTED), "message scrubbed");
+        return true;
+      },
+    );
+
+    // Loop path: exit 3, captured output and audit files stay key-free.
+    const c = capture();
+    const r = await runExecutionLoop(
+      loopOpts(root, {
+        escalationProvider: provider,
+        escalationPayload: "repair me",
+        yes: true,
+        ...c,
+      }),
+    );
+    assert.equal(r.exit, 3, "provider 401 through the loop exits 3");
+    assert.equal(stub.count(), 2, "loop made exactly one more attempt");
+    for (const line of [...c.out, ...c.err, ...logged]) {
+      assert.ok(!line.includes(PLANTED), `key must not appear in output/log: ${line}`);
+    }
+    for (const file of walk(join(root, ".skott"))) {
+      assert.ok(!readFileSync(file, "utf8").includes(PLANTED), `${file} must not contain the key`);
+    }
+  } finally {
+    console.error = origError;
+    await new Promise<void>((resolve) => stub.server.close(() => resolve()));
+    rmSync(root, { recursive: true, force: true });
+  }
 });

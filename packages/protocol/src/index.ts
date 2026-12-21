@@ -421,7 +421,7 @@ export const AuditRecordSchema = z.strictObject({
   jobId: z.string().min(1).optional(),
   /** Escalation records only (E04-S07): provider name — never content or key. */
   provider: z.string().min(1).optional(),
-  /** Escalation records only: estimated tokens (chars/4) for the payload. */
+  /** Escalation records only: estimated tokens (ceil(UTF-8 bytes/4)) for the payload. */
   estimateTokens: z.number().int().min(0).optional(),
   /** Escalation records only: the escalate decision's reason enum value. */
   escalationReason: z.string().min(1).optional(),
