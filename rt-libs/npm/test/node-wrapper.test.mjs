@@ -25,8 +25,17 @@ const nativeSkip = native
   ? false
   : `needs linux-x64 + libskott_json.so (platform=${process.platform}-${process.arch}, so_present=${soPresent}); real run is on r141`;
 
-const { assertSupportedPlatform, checkAbiVersion, JsonAbiVersionError } =
+const { assertSupportedPlatform, checkAbiVersion, JsonAbiVersionError, resolveLibraryPath } =
   await import("../dist/index.js");
+
+// ---- SKOTT_JSON_SO set-but-empty fails closed ----------------------
+test("override: SKOTT_JSON_SO set-but-empty throws instead of falling through", () => {
+  assert.throws(() => resolveLibraryPath(""), /SKOTT_JSON_SO is set but empty/);
+  assert.throws(
+    () => resolveLibraryPath(join(PKG, "no-such-libskott_json.so")),
+    /refusing to fall back/,
+  );
+});
 
 // ---- AC5: non-Linux host throws naming the platform ---------------
 test("platform: non-linux host throws 'linux-x64 (glibc) only'", () => {

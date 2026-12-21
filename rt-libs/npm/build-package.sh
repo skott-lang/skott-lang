@@ -17,6 +17,18 @@ DEST_DIR="$HERE/native"
 OUT_DIR="${2:-$HERE/out}"
 
 [ -f "$SO" ] || { echo "build-package: no such .so: $SO" >&2; exit 3; }
+# The input must be ELF64 x86-64 (little-endian e_machine=62):
+# a text file or another architecture's binary must never pack
+# as a verified linux-x64 asset. Header bytes: magic 7f454c46,
+# EI_CLASS=02 (64-bit), e_machine=3e00 at offset 18.
+command -v od >/dev/null || { echo "build-package: od not on PATH" >&2; exit 3; }
+ELF_MAGIC="$(dd if="$SO" bs=1 count=4 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+ELF_CLASS="$(dd if="$SO" bs=1 skip=4 count=1 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+ELF_MACHINE="$(dd if="$SO" bs=1 skip=18 count=2 2>/dev/null | od -An -tx1 | tr -d ' \n')"
+if [ "$ELF_MAGIC" != "7f454c46" ] || [ "$ELF_CLASS" != "02" ] || [ "$ELF_MACHINE" != "3e00" ]; then
+  echo "build-package: FAIL $SO is not ELF64 x86-64 (magic=$ELF_MAGIC class=$ELF_CLASS machine=$ELF_MACHINE, want 7f454c46/02/3e00)" >&2
+  exit 1
+fi
 command -v npm >/dev/null || { echo "build-package: npm not on PATH" >&2; exit 3; }
 command -v tar >/dev/null || { echo "build-package: tar not on PATH" >&2; exit 3; }
 [ -x "$HERE/node_modules/.bin/tsc" ] || { echo "build-package: typescript not installed in $HERE (run npm ci first)" >&2; exit 3; }

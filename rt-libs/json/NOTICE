@@ -17,11 +17,17 @@ Skott rt-libs/json — notices
    npm package.
 
 3. REAL DOCUMENTS (E07-S04 AC1) — test-data/real/
-   20 JSON documents authored by the committed generator
-   test-data/real/generate-real.mjs in this repository (no
-   network, no third-party content); per-file provenance,
-   sizes and sha256 are recorded in test-data/real/
-   provenance.txt. Licence: Apache-2.0 (repository LICENSE).
+   20 JSON documents: 15 copied verbatim from real-world
+   sources (this repository, Apache-2.0; typescript@5.9.3
+   Apache-2.0, vite@8.4.4 / prettier@3.10.3 / css-tree@2.2.1 /
+   iconv-lite@0.7.3 MIT, mdn-data@2.0.28 CC0-1.0, each licence
+   read from that package's own package.json), 4 constructed
+   scalar roots with no real-world source at >= 1 KiB (per-file
+   provenance says so), and 1 real document truncated mid-way.
+   The committed assembler test-data/real/generate-real.mjs
+   rebuilds the corpus from those listed sources; per-file
+   source path, licence and sha256 are recorded in
+   test-data/real/provenance.txt (one line per file).
    This corpus is test-only: it is in neither package.
 
 4. koffi 2.16.4 (Node wrapper dependency, exact-pinned, MIT)

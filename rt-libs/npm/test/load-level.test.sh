@@ -15,6 +15,13 @@
 #         successfully or fails without naming the path: red either way.
 #   3. SKOTT_JSON_SO=<the real .so>
 #      -> LOAD_OK abi=1, exit 0.
+#   4. SKOTT_JSON_SO=<existing non-ELF file>
+#      -> koffi.load throws; the wrapper's catch must log and
+#         rethrow NAMING the path ("failed to load ... from").
+#         Removing the catch surfaces the raw koffi error: red.
+#   5. SKOTT_JSON_SO='' (set but empty)
+#      -> fail closed naming SKOTT_JSON_SO set-but-empty; never
+#         fall through to the bundled .so.
 #
 # Usage: load-level.test.sh <real libskott_json.so>
 # Needs a C compiler (cc) and node on PATH. Recorded run: r141.
@@ -59,6 +66,24 @@ SKOTT_JSON_SO="$REAL_SO" node "$HERE/harness.mjs" --load-only >"$WORK/case3.out"
 rc=$?
 if [ "$rc" -ne 0 ]; then echo "FAIL case3 real .so load rc=$rc:"; cat "$WORK/case3.out"; failures=$((failures+1)); fi
 if ! grep -q "LOAD_OK abi=1" "$WORK/case3.out"; then echo "FAIL case3 output lacks LOAD_OK abi=1:"; cat "$WORK/case3.out"; failures=$((failures+1)); fi
+
+# Case 4: existing but corrupt (non-ELF) .so exercises the
+# koffi.load catch branch: wrapped message must name the path.
+NOTELF="$WORK/not-an-elf.so"
+printf 'this is not an ELF shared object\n' > "$NOTELF"
+SKOTT_JSON_SO="$NOTELF" node "$HERE/harness.mjs" --load-only >"$WORK/case4.out" 2>&1
+rc=$?
+if [ "$rc" -eq 0 ]; then echo "FAIL case4 non-ELF load succeeded"; failures=$((failures+1)); fi
+if ! grep -q "failed to load libskott_json.so from" "$WORK/case4.out"; then echo "FAIL case4 output lacks wrapped koffi.load failure message:"; cat "$WORK/case4.out"; failures=$((failures+1)); fi
+if ! grep -qF "$NOTELF" "$WORK/case4.out"; then echo "FAIL case4 output does not name the corrupt path:"; cat "$WORK/case4.out"; failures=$((failures+1)); fi
+if grep -q "LOAD_OK" "$WORK/case4.out"; then echo "FAIL case4 printed LOAD_OK"; failures=$((failures+1)); fi
+
+# Case 5: SKOTT_JSON_SO set but empty must fail closed.
+SKOTT_JSON_SO="" node "$HERE/harness.mjs" --load-only >"$WORK/case5.out" 2>&1
+rc=$?
+if [ "$rc" -eq 0 ]; then echo "FAIL case5 empty override load succeeded (fell through?)"; failures=$((failures+1)); fi
+if ! grep -q "SKOTT_JSON_SO is set but empty" "$WORK/case5.out"; then echo "FAIL case5 output does not name set-but-empty SKOTT_JSON_SO:"; cat "$WORK/case5.out"; failures=$((failures+1)); fi
+if grep -q "LOAD_OK" "$WORK/case5.out"; then echo "FAIL case5 printed LOAD_OK"; failures=$((failures+1)); fi
 
 if [ "$failures" -gt 0 ]; then echo "LOAD_LEVEL_TEST_FAIL failures=$failures"; exit 1; fi
 echo "LOAD_LEVEL_TEST_OK"

@@ -30,7 +30,7 @@ skip-with-reason off linux-x64 (5 pass / 4 skipped on macOS,
 
 | AC | Status | Evidence |
 | --- | --- | --- |
-| AC1 20 real documents (1 KiB–1 MiB, every root kind, UTF-8 multibyte, one invalid, provenance per file); Node outputs equal the C test program | PASS | `rt-libs/json/test-data/real/` (generator + `provenance.txt`, 20 lines); harness `--real` on r141 (`REAL_OK`); C-vs-Node CASE diff empty (`CASE_DIFF_EMPTY`) |
+| AC1 20 real documents (1 KiB–1 MiB, every root kind, UTF-8 multibyte, one invalid, provenance per file); Node outputs equal the C test program | PASS | `rt-libs/json/test-data/real/` (15 verbatim real-world documents + 4 constructed scalar roots + 1 truncated real document; `provenance.txt`, 20 lines); harness `--real` on r141 (`REAL_OK`); C-vs-Node equality over all 20 (`C_REAL_EQUALITY_OK`) — see Round 2 section |
 | AC2 1,000,000 calls, RSS(100k→1M) growth < 5%, no handle leaks | PASS | harness `--stress` on r141: `growth_pct=0.06 live_handles=0 freed_handles=1200000` |
 | AC3 struct + slice vs real API, callback vs probe `.so` only, ABI asserted at load; 4 tests pass | PASS | `node --test` on r141 passes 9/9 incl. struct/slice/callback/version-mismatch; shipped header/src state no callback API for the shipped library |
 | AC4 tarball contains linux-x64 `.so` only, koffi exact-pinned, README boundary wording | PASS | `rt-libs/npm/build-package.sh`: `TARBALL_VERIFIED ... size_bytes=81034`; `npm pack --dry-run` lists 7 files, no test-data |
@@ -66,18 +66,12 @@ through `scripts/build-so.sh` exactly as the `json` gate leg):
 bytes, `nm -D` shows all 11 exports; `file`: ELF 64-bit LSB
 shared object, x86-64, dynamically linked.
 
-AC1 real documents (`node test/harness.mjs --real`): 19 valid
-documents agree with `JSON.parse` (kinds: object ×8 incl.
-`05-object-large.json` 206613 bytes, array ×6, string ×2,
-number ×1, bool ×1, null ×1) and the one invalid document
-(`19-object-invalid.json`, 1333 bytes, truncated object) is
-rejected by both; every file is 1024–1048576 bytes; UTF-8
-multibyte present (02/08/11 and others);
-`REAL_CHECKED count=20 live_handles=0`, `REAL_OK`. Provenance:
-each file has one line in `provenance.txt` (20 lines) stating
-it was authored 2026-12-21 by the committed deterministic
-generator (no network, no third-party content), licence
-Apache-2.0, with byte size and sha256.
+AC1 real documents (`node test/harness.mjs --real`) — round-1
+synthetic corpus superseded by the Round 2 section below
+(verbatim real-world documents, C-program equality on all 20):
+19 valid documents agree with `JSON.parse` and the one invalid
+document is rejected by both; every file is 1024–1048576
+bytes; `REAL_CHECKED count=20 live_handles=0`, `REAL_OK`.
 
 AC1/AC3 C test vs Node harness (same inputs): diff of the shared
 CASE subset is empty (`CASE_DIFF_EMPTY`); Node-only CASE lines:
@@ -153,6 +147,84 @@ install script selects the bundled `koffi.node` — no fetch):
 `SKOTT_JSON_SO`, importing the installed `@skott-lang/json`
 validated/parsed via the bundled `native/libskott_json.so`
 (`validate=null kind=4 len=2 live=0`).
+
+## Round 2 (cap follow-up, 2026-12-21)
+
+Cap APPROVED round 1 with six open items; all closed here.
+Runs on r141 in a fresh `~/e07s04-run2` against the round-1
+r38-built `.so` (library source unchanged in round 2; r38 was
+unreachable this round — `ssh skott@192.168.1.40` timed out —
+so no rebuild was needed or claimed). No `install-remote.sh`
+was run; no build was performed on r38.
+
+1. **Real documents replaced.** The 15 non-scalar documents are
+   now verbatim copies of real-world files: this repo
+   (`packages/cli/package.json`, protocol snapshots/schemas,
+   `bench/manifest.json`, `packaging/pins.json`, the TextMate
+   grammar, `site/src/data/generated/tools.json`, the MCP tools
+   snapshot; Apache-2.0), `typescript@5.9.3` `package.json`
+   (Apache-2.0), `vite@8.4.4`/`prettier@3.10.3`/`css-tree@2.2.1`
+   `package.json` and iconv-lite@0.7.3 tables (MIT),
+   `mdn-data@2.0.28` `l10n/css.json` (CC0-1.0) — every licence
+   read from that package's own `package.json`. The assembler
+   `rt-libs/json/test-data/real/generate-real.mjs` now only
+   copies/constructs and writes `provenance.txt` (one line per
+   file: source path, licence, sha256 — all 20 verified).
+   Scalar roots with no real ≥1 KiB source are constructed and
+   say so: string root = repo LICENSE text as a JSON string;
+   number root = pi digits; bool/null roots = bare token +
+   JSON whitespace (the only syntactic padding those tokens
+   admit). The invalid document is the real tools-data document
+   truncated mid-way at 4096 bytes. Roots seen: object ×12,
+   array ×3, string, number, bool, null; UTF-8 multibyte in
+   `11-object-css-tree-patch.json` and `12-object-mdn-l10n-css.json`.
+2. **C equality on all 20.** `c_abi_test.c` gained a `--real
+   <dir>` mode printing the same `CASE real` prefix lines as
+   the Node harness; `rt-libs/npm/test/c-real-equality.sh`
+   builds it, runs both over the corpus and diffs: r141
+   `c-real-equality: C cases=20 Node cases=20`,
+   `C_REAL_EQUALITY_OK cases=20` (empty diff). JSON.parse is
+   not the oracle for this check.
+3. **koffi.load catch branch tested.** Load-level case 4 feeds
+   an existing non-ELF file via `SKOTT_JSON_SO`; the output must
+   name the wrapped failure and path. Mutation on the r141 copy
+   (wrap message removed from `dist`) → `LOAD_LEVEL_TEST_FAIL`;
+   restored → `LOAD_LEVEL_TEST_OK` (now 5 cases).
+4. **ELF x86-64 pack assert (both scripts).**
+   `rt-libs/npm/build-package.sh` and
+   `rt-libs/nuget/build-package.sh` now assert the input `.so`
+   is ELF64 x86-64 (magic `7f454c46`, class `02`,
+   `e_machine=3e00`) via header bytes before copying.
+   `test/build-package.test.sh` in both packages gained
+   non-ELF and wrong-arch (AArch64 header) cases: both fail
+   closed with no `*_VERIFIED` print. Mutation (assert disabled
+   on the r141 copy) → wrong-arch packs as `TARBALL_VERIFIED`,
+   `BUILD_PACKAGE_TEST_FAIL failures=6`; restored →
+   `BUILD_PACKAGE_TEST_OK` in both packages.
+5. **Empty `SKOTT_JSON_SO` fails closed (both wrappers).**
+   `resolveLibraryPath` (npm) and `Native.ResolveLibrary`
+   (.NET) throw naming "SKOTT_JSON_SO is set but empty" instead
+   of falling through to the bundled asset. Tests: load-level
+   case 5/4 subprocesses on r141 (`LOAD_LEVEL_TEST_OK` both
+   packages) plus an always-runnable unit test in
+   `node-wrapper.test.mjs`. Mutation (guard disabled in `dist`)
+   → load-level red; restored green.
+6. **Measured `double_dispose_ok`.** Both harnesses (Node and
+   .NET `Program.cs` — same literal found by census) now
+   compute it from the live-handle count before/after a double
+   dispose. r141: `CASE dispose_semantics double_dispose_ok=1
+   use_after_dispose_throws=1` (measured) in both.
+
+No-regression on r141 (fresh `~/e07s04-run2`): `node --test`
+10 pass / 0 fail / 0 skipped (9 round-1 tests + new
+empty-override unit test); harness `NODE_TESTS_OK`,
+`REAL_OK`, `PROBE_OK`; stress `growth_pct=0.21
+live_handles=0 freed_handles=1200000`; `npm audit
+--audit-level=high` → `found 0 vulnerabilities`;
+`TARBALL_VERIFIED ... size_bytes=81272`; .NET harness
+`DOTNET_TESTS_OK`, `LOAD_LEVEL_TEST_OK`,
+`BUILD_PACKAGE_TEST_OK`. Mac: 6 pass / 4 skipped-with-reason
+(native groups), root gate green via selfcheck.
 
 ## Notes
 

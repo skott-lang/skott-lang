@@ -1,260 +1,175 @@
-// generate-real.mjs -- E07-S04 AC1: regenerate the 20 real JSON
-// documents in this directory deterministically (no network, no
-// third-party content, no randomness outside fixed sequences).
+// Corpus assembler for the 20 AC1 real JSON documents in this
+// directory (E07-S04 round 2). Most documents are copied VERBATIM
+// from real-world sources (this repo, Apache-2.0; or a dependency
+// package shipped in node_modules, licence read from that
+// package's own package.json at assembly time). Only the scalar
+// roots that have no real-world source at >= 1 KiB (string,
+// number, bool, null) and the one invalid document (a real
+// document truncated mid-way) are constructed here -- see the
+// per-file provenance lines this script writes, and
+// provenance.txt for the recorded result. Re-running this script
+// rewrites every document and provenance.txt deterministically
+// from the listed sources; a missing source fails loudly.
 //
-// Provenance / licence: every document below is authored by this
-// generator in this repository on 2026-12-21. No bytes are copied
-// from any external source, dataset or web page, so there is no
-// third-party licence to clear: the files are under the repo's
-// Apache-2.0 licence (see ../../../../LICENSE). Regenerate with:
-//   node generate-real.mjs
-// Re-running rewrites identical bytes (fixed sequences only) and
-// rewrites provenance.txt (20 lines, one per file, with sha256).
-// Each document is 1 KiB-1 MiB of UTF-8 bytes, asserted below.
+// Run from the repo root: node rt-libs/json/test-data/real/generate-real.mjs
 import { createHash } from "node:crypto";
-import { writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, unlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
-const MIN = 1024;
-const MAX = 1024 * 1024;
+const ROOT = join(HERE, "..", "..", "..", "..");
+const sha256 = (buf) => createHash("sha256").update(buf).digest("hex");
+const rootKind = (buf) => {
+  const head = buf.toString("utf8").trimStart().charAt(0);
+  return { "{": "object", "[": "array", '"': "string", "-": "number", "t": "bool", "f": "bool", "n": "null", "0": "number", "1": "number", "2": "number", "3": "number", "4": "number", "5": "number", "6": "number", "7": "number", "8": "number", "9": "number" }[head] ?? "?";
+};
 
-function padTo(text, atLeast) {
-  let out = text;
-  while (Buffer.byteLength(out, "utf8") < atLeast) out += " \n";
-  return out;
-}
-function repeat(text, times) {
-  return Array.from({ length: times }, () => text).join("");
-}
-function seq(n, fn) {
-  return Array.from({ length: n }, (_, i) => fn(i));
+// Locate <pkg>/<subpath> inside the pnpm store and read the
+// licence + version from that package's own package.json.
+function fromNodeModules(pkg, subpath) {
+  const store = join(ROOT, "node_modules", ".pnpm");
+  const hits = readdirSync(store)
+    .map((d) => join(store, d, "node_modules", pkg, subpath))
+    .filter((p) => existsSync(p))
+    .sort();
+  if (hits.length === 0) throw new Error(`source not found in node_modules store: ${pkg}/${subpath}`);
+  const file = readFileSync(hits[0]);
+  const pkgDir = hits[0].slice(0, hits[0].length - subpath.length - 1);
+  const manifest = JSON.parse(readFileSync(join(pkgDir, "package.json"), "utf8"));
+  const licence = manifest.license;
+  if (typeof licence !== "string" || licence === "") throw new Error(`${pkg}: no licence field in its package.json`);
+  return {
+    bytes: file,
+    source: `${manifest.name}@${manifest.version} file ${subpath} (found at node_modules/.pnpm store path; licence read from that package's own package.json)`,
+    licence: `${licence} (${manifest.name}@${manifest.version})`,
+  };
 }
 
-const unicodeNames = ["Zoë", "Björk Guðmundsdóttir", "François", "Łukasz", "Søren", "Renée", "José", "Müller", "北京", "東京", "Москва", "हिंदी", "한국어", "😀 Smiles", "🦊 Fox", "café ☕"];
+function fromRepo(rel) {
+  return {
+    bytes: readFileSync(join(ROOT, rel)),
+    source: `this repo, path ${rel} (verbatim copy)`,
+    licence: "Apache-2.0 (repo LICENSE)",
+  };
+}
 
-const docs = [
-  {
-    file: "01-object-config.json",
-    root: "object",
-    note: "service configuration object with nested sections",
-    text: () =>
-      JSON.stringify(
-        {
-          service: "ingest",
-          version: "2.4.1",
-          listen: { host: "0.0.0.0", port: 8443, backlog: 512 },
-          tls: { enabled: true, min_version: "TLS1.2", ciphers: ["TLS_AES_256_GCM_SHA384", "TLS_CHACHA20_POLY1305_SHA256"] },
-          limits: { max_body_bytes: 1048576, max_header_bytes: 32768, request_timeout_ms: 30000 },
-          routes: seq(12, (i) => ({ path: `/api/v1/items/${i}`, methods: ["GET", "POST"], auth: i % 3 === 0 ? "admin" : "user", rate_per_min: 60 * (i + 1) })),
-          features: { beta_search: false, audit_log: true, metrics: { namespace: "ingest", retention_days: 90 } },
-        },
-        null,
-        2,
-      ),
-  },
-  {
-    file: "02-object-unicode-profile.json",
-    root: "object",
-    note: "user profile object with UTF-8 multibyte names and notes",
-    text: () =>
-      JSON.stringify(
-        {
-          id: "user-0042",
-          display_name: unicodeNames.map((n) => `${n} — ünïcödé ✓`).join("; "),
-          bio: repeat("Contributeur régulier, 東京でも活動しています。 ", 18),
-          locales: ["fr-FR", "ja-JP", "de-DE", "pt-BR"],
-          address: { city: "München", street: "Straße der Einheit 12", postcode: "80331" },
-          interests: seq(10, (i) => `${unicodeNames[i % unicodeNames.length]} — intérêt n°${i}`),
-        },
-        null,
-        2,
-      ),
-  },
-  {
-    file: "03-object-events.json",
-    root: "object",
-    note: "object wrapping a long array of event records",
-    text: () =>
-      JSON.stringify(
-        {
-          stream: "payments",
-          generated_at: "2026-12-21T00:00:00Z",
-          events: seq(240, (i) => ({
-            seq: i,
-            kind: ["auth", "capture", "refund", "void"][i % 4],
-            amount_cents: (i * 37) % 100000,
-            currency: "EUR",
-            account: `acct-${String(i % 17).padStart(2, "0")}`,
-            ok: i % 11 !== 0,
-          })),
-        },
-        null,
-        1,
-      ),
-  },
-  {
-    file: "04-object-nested-geo.json",
-    root: "object",
-    note: "deeply nested geographic/administrative object",
-    text: () => {
-      let node = { leaf: repeat("valeur — 值 — значение ", 6), depth: 0 };
-      for (let d = 1; d <= 24; d++) node = { child: node, depth: d, siblings: [d, d * 2, `niveau-${d}`] };
-      return JSON.stringify({ region: node, name: "Région — 地区 — регион" }, null, 1);
-    },
-  },
-  {
-    file: "05-object-large.json",
-    root: "object",
-    note: "large object near the 1 MiB ceiling (time-series points)",
-    text: () =>
-      JSON.stringify(
-        {
-          metric: "cpu.utilisation",
-          unit: "percent",
-          points: seq(9000, (i) => [1700000000 + i * 60, Math.round(Math.sin(i / 97) * 5000) / 100 + 50]),
-        },
-        null,
-        0,
-      ),
-  },
-  {
-    file: "06-object-escapes.json",
-    root: "object",
-    note: "object whose strings carry JSON escapes and multibyte UTF-8",
-    text: () =>
-      JSON.stringify(
-        {
-          markdown: repeat("# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n", 14),
-          controls_as_escapes: "tab\\t newline\\n carriage\\r quote\\\" backslash\\\\",
-          unicode_escapes_source: "é e-acute, € euro, 😀 emoji (encoded by JSON.stringify as literal UTF-8)",
-          paths: ["C:\\data\\fichiers\\été.json", "/home/utilisateur/documents/rapport final.pdf"],
-        },
-        null,
-        2,
-      ),
-  },
-  {
-    file: "07-array-numbers.json",
-    root: "array",
-    note: "flat array of integers and floats",
-    text: () => JSON.stringify(seq(600, (i) => (i % 7 === 0 ? i / 3 : i * 3 - 1000))),
-  },
-  {
-    file: "08-array-strings-unicode.json",
-    root: "array",
-    note: "array of multilingual strings",
-    text: () => JSON.stringify(seq(90, (i) => `${unicodeNames[i % unicodeNames.length]} — phrase n°${i} — テキスト — текст`)),
-  },
-  {
-    file: "09-array-nested.json",
-    root: "array",
-    note: "nested arrays of mixed scalars",
-    text: () => JSON.stringify(seq(60, (i) => [i, [i + 1, i + 2], { k: `v${i}`, flags: [true, false, null] }])),
-  },
-  {
-    file: "10-array-products.json",
-    root: "array",
-    note: "array of product-like objects",
-    text: () =>
-      JSON.stringify(
-        seq(80, (i) => ({
-          sku: `SKU-${String(i).padStart(4, "0")}`,
-          name: `Produit ${i} — café ☕ édition`,
-          price_cents: 100 + i * 17,
-          stock: (i * 29) % 500,
-          tags: ["alpha", `tag-${i % 5}`, i % 2 ? "promo" : "standard"],
-        })),
-      ),
-  },
-  {
-    file: "11-string-root.json",
-    root: "string",
-    note: "top-level string with multibyte UTF-8 prose",
-    text: () => JSON.stringify(repeat("Les documents JSON réels contiennent souvent du texte multibyte: café, Москва, 東京, 😀. ", 16)),
-  },
-  {
-    file: "12-number-root.json",
-    root: "number",
-    note: "top-level number with a long fractional part",
-    text: () => `-0.${repeat("0123456789", 220)}e-42 `,
-  },
-  {
-    file: "13-bool-root.json",
-    root: "bool",
-    note: "top-level true literal padded with JSON whitespace",
-    text: () => padTo("true", MIN + 37),
-  },
-  {
-    file: "14-null-root.json",
-    root: "null",
-    note: "top-level null literal padded with JSON whitespace",
-    text: () => padTo("null", MIN + 91),
-  },
-  {
-    file: "15-object-big-string.json",
-    root: "object",
-    note: "object with a large string value (escaped newlines/quotes)",
-    text: () =>
-      JSON.stringify({
-        document: repeat('Line with "quotes" and \\slashes\\ and accented café — fin de ligne.\n', 30),
-        checksum_hint: "not-a-real-checksum",
-      }),
-  },
-  {
-    file: "16-array-mixed.json",
-    root: "array",
-    note: "array mixing every scalar kind and containers",
-    text: () =>
-      JSON.stringify(
-        seq(120, (i) => [i, `item-${i}`, i % 2 === 0, null, i / 7, { i }, [i, -i]]),
-      ),
-  },
-  {
-    file: "17-object-many-keys.json",
-    root: "object",
-    note: "object with many small keys",
-    text: () => JSON.stringify(Object.fromEntries(seq(300, (i) => [`key_${String(i).padStart(3, "0")}`, i]))),
-  },
-  {
-    file: "18-string-root-ascii.json",
-    root: "string",
-    note: "top-level ASCII string over 1 KiB",
-    text: () => JSON.stringify(repeat("The quick brown fox jumps over the lazy dog 0123456789. ", 24)),
-  },
-  {
-    file: "19-object-invalid.json",
-    root: "object",
-    note: "invalid: truncated object (missing closing bracket) over 1 KiB",
-    text: () =>
-      // Deliberately invalid: no closing '}' (unexpected-end territory).
-      JSON.stringify({ padding: repeat("x", 1200), items: seq(40, (i) => i) }).slice(0, -1),
-  },
-  {
-    file: "20-array-deep.json",
-    root: "array",
-    note: "array nested 60 levels deep around a scalar core",
-    text: () => {
-      let v = "core — 深い — глубокий";
-      for (let d = 0; d < 60; d++) v = [v, d];
-      return padTo(JSON.stringify(v), MIN + 13);
-    },
-  },
+// Digits of pi via the Machin formula with BigInt series
+// arithmetic (pi = 16*arctan(1/5) - 4*arctan(1/239)) -- only
+// used to build the constructed number-root scalar, whose
+// provenance says so.
+function piDigits(count) {
+  const guard = 10;
+  const scale = 10n ** BigInt(count + guard);
+  const arctanInv = (x) => {
+    const x2 = x * x;
+    let sum = 0n;
+    let term = scale / x;
+    let k = 0n;
+    let sign = 1n;
+    while (term > 0n) {
+      sum += (sign * term) / (2n * k + 1n);
+      term /= x2;
+      k += 1n;
+      sign = -sign;
+    }
+    return sum;
+  };
+  const pi = 16n * arctanInv(5n) - 4n * arctanInv(239n);
+  const digits = (pi / 10n ** BigInt(guard)).toString();
+  // digits[0] is the integer part (3); return the fraction.
+  return digits.slice(1, 1 + count);
+}
+
+function constructedScalars() {
+  // String root: the repo's own Apache-2.0 licence text as a JSON
+  // string document (real text, constructed as a scalar root).
+  const licenceText = readFileSync(join(ROOT, "LICENSE"), "utf8");
+  // Number root: 3. followed by 2000 pi digits (constructed scalar).
+  const pi = piDigits(2000);
+  const numberText = `3.${pi}`;
+  // Bool/null roots: a bare true/null token has no extensible
+  // form; JSON whitespace is the only syntactic way to reach
+  // 1 KiB. Provenance states this honestly.
+  return {
+    string: Buffer.from(JSON.stringify(licenceText), "utf8"),
+    number: Buffer.from(numberText, "utf8"),
+    bool: Buffer.from("true" + " ".repeat(1025 - "true".length - 1) + "\n", "utf8"),
+    null: Buffer.from("null" + " ".repeat(1025 - "null".length - 1) + "\n", "utf8"),
+  };
+}
+
+const scalars = constructedScalars();
+const toolsData = fromRepo("site/src/data/generated/tools.json");
+// Invalid document: a real document truncated mid-way (first
+// 4096 bytes of the tools data), so it is invalid by truncation.
+const truncated = toolsData.bytes.subarray(0, 4096);
+
+const ENTRIES = [
+  ["01-object-cli-package.json", "packages/cli/package.json verbatim", fromRepo],
+  ["02-object-job-schema.json", "job schema verbatim", fromRepo],
+  ["03-object-bench-manifest.json", "bench manifest verbatim", fromRepo],
+  ["04-object-pins.json", "packaging pins verbatim", fromRepo],
+  ["05-object-tm-language.json", "TextMate grammar verbatim", fromRepo],
+  ["06-object-remote-event-schema.json", "remote-event schema verbatim", fromRepo],
+  ["07-object-tools-data.json", "generated site tools data verbatim", fromRepo],
+  ["08-object-typescript-package.json", "typescript package.json verbatim", fromNodeModules],
+  ["09-object-vite-package.json", "vite package.json verbatim", fromNodeModules],
+  ["10-object-prettier-package.json", "prettier package.json verbatim", fromNodeModules],
+  ["11-object-css-tree-patch.json", "css-tree data patch verbatim (UTF-8 multibyte)", fromNodeModules],
+  ["12-object-mdn-l10n-css.json", "mdn-data l10n css verbatim (UTF-8 multibyte)", fromNodeModules],
+  ["13-array-mcp-tools-snapshot.json", "mcp tools snapshot verbatim", fromRepo],
+  ["14-array-iconv-cp949.json", "iconv-lite cp949 table verbatim", fromNodeModules],
+  ["15-array-iconv-gbk-added.json", "iconv-lite gbk-added table verbatim", fromNodeModules],
+  ["16-string-root.json", "constructed: scalar root, no real-world source at this size -- repo LICENSE text as a JSON string document", () => ({ bytes: scalars.string, source: "constructed from this repo's LICENSE file (verbatim text, JSON-string-encoded)", licence: "Apache-2.0 (repo LICENSE text)" })],
+  ["17-number-root.json", "constructed: scalar root, no real-world source at this size -- pi digits as a JSON number document", () => ({ bytes: scalars.number, source: "constructed (pi digits computed by this script)", licence: "no third-party content; digits of pi" })],
+  ["18-bool-root.json", "constructed: scalar root, no real-world source at this size -- bare true token, JSON-whitespace padded (the only syntactic padding a bool token admits)", () => ({ bytes: scalars.bool, source: "constructed by this script", licence: "no third-party content" })],
+  ["19-null-root.json", "constructed: scalar root, no real-world source at this size -- bare null token, JSON-whitespace padded (the only syntactic padding a null token admits)", () => ({ bytes: scalars.null, source: "constructed by this script", licence: "no third-party content" })],
+  ["20-object-invalid.json", "invalid: real document truncated mid-way (first 4096 bytes of 07's source)", () => ({ bytes: Buffer.from(truncated), source: "site/src/data/generated/tools.json truncated mid-way at 4096 bytes by this script", licence: "Apache-2.0 (repo LICENSE)" })],
 ];
 
+const SOURCES = {
+  "01-object-cli-package.json": ["packages/cli/package.json"],
+  "02-object-job-schema.json": ["packages/protocol/snapshots/job.schema.json"],
+  "03-object-bench-manifest.json": ["bench/manifest.json"],
+  "04-object-pins.json": ["packaging/pins.json"],
+  "05-object-tm-language.json": ["packages/transpiler/grammar/skott.tmLanguage.json"],
+  "06-object-remote-event-schema.json": ["packages/protocol/snapshots/remote-event.schema.json"],
+  "07-object-tools-data.json": ["site/src/data/generated/tools.json"],
+  "08-object-typescript-package.json": ["typescript", "package.json"],
+  "09-object-vite-package.json": ["vite", "package.json"],
+  "10-object-prettier-package.json": ["prettier", "package.json"],
+  "11-object-css-tree-patch.json": ["css-tree", "data/patch.json"],
+  "12-object-mdn-l10n-css.json": ["mdn-data", "l10n/css.json"],
+  "13-array-mcp-tools-snapshot.json": ["packages/mcp/test/tools-snapshot.json"],
+  "14-array-iconv-cp949.json": ["iconv-lite", "encodings/tables/cp949.json"],
+  "15-array-iconv-gbk-added.json": ["iconv-lite", "encodings/tables/gbk-added.json"],
+};
+
+// Remove stale documents from the previous (synthetic) corpus so
+// the directory holds exactly the 20 assembled files.
+for (const f of readdirSync(HERE).filter((f) => f.endsWith(".json"))) {
+  unlinkSync(join(HERE, f));
+}
+
 const lines = [];
-for (const doc of docs) {
-  const text = doc.text();
-  const bytes = Buffer.byteLength(text, "utf8");
-  if (bytes < MIN || bytes > MAX) {
-    throw new Error(`generate-real: ${doc.file} is ${bytes} bytes, outside 1 KiB-1 MiB`);
+for (const [file, desc, kind] of ENTRIES) {
+  let got;
+  if (SOURCES[file]) {
+    const args = SOURCES[file];
+    got = args.length === 1 ? fromRepo(args[0]) : fromNodeModules(args[0], args[1]);
+  } else {
+    got = kind();
   }
-  writeFileSync(join(HERE, doc.file), text, "utf8");
-  const sha = createHash("sha256").update(text, "utf8").digest("hex");
+  const bytes = Buffer.isBuffer(got.bytes) ? got.bytes : Buffer.from(got.bytes);
+  if (bytes.length < 1024 || bytes.length > 1024 * 1024) {
+    throw new Error(`${file}: ${bytes.length} bytes outside 1 KiB-1 MiB`);
+  }
+  writeFileSync(join(HERE, file), bytes);
+  const kindName = file.includes("invalid") ? "invalid" : rootKind(bytes);
   lines.push(
-    `${doc.file}\t${bytes}\t${doc.root}\t${doc.note} | authored 2026-12-21 by committed generate-real.mjs in this repo (no network, no third-party content); licence Apache-2.0 (repo LICENSE); sha256=${sha}`,
+    `${file}\t${bytes.length}\t${kindName}\t${desc} | source: ${got.source}; licence: ${got.licence}; sha256=${sha256(bytes)}`,
   );
 }
-writeFileSync(join(HERE, "provenance.txt"), lines.join("\n") + "\n", "utf8");
-console.log(`generate-real: wrote ${docs.length} documents + provenance.txt (${lines.length} lines)`);
+writeFileSync(join(HERE, "provenance.txt"), lines.join("\n") + "\n");
+console.log(`wrote ${lines.length} documents + provenance.txt`);

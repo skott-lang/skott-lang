@@ -106,16 +106,23 @@ export function assertSupportedPlatform(platform: string, arch: string): void {
 }
 
 /**
- * Resolve the .so to load. SKOTT_JSON_SO set-but-missing fails
- * closed naming the path (never falls through to another copy);
- * unset resolves the bundled linux-x64 asset next to this package,
- * which likewise must exist.
+ * Resolve the .so to load. SKOTT_JSON_SO set-but-missing —
+ * including set-but-empty — fails closed naming the variable
+ * (never falls through to another copy); unset resolves the
+ * bundled linux-x64 asset next to this package, which likewise
+ * must exist.
  */
 export function resolveLibraryPath(
   override: string | undefined = process.env["SKOTT_JSON_SO"],
   packageRoot: string = dirname(dirname(fileURLToPath(import.meta.url))),
 ): string {
-  if (override !== undefined && override !== "") {
+  if (override === "") {
+    throw new Error(
+      `SKOTT_JSON_SO is set but empty; refusing to fall back to another ` +
+        `libskott_json.so. Unset SKOTT_JSON_SO or set it to an explicit path.`,
+    );
+  }
+  if (override !== undefined) {
     if (!existsSync(override)) {
       throw new Error(
         `SKOTT_JSON_SO is set to '${override}' but no such file exists; ` +
@@ -321,6 +328,8 @@ export function freedHandleCount(): number {
 /**
  * A parsed JSON document. Owns a copy of the input bytes (spans
  * returned by accessors index into it) and the native handle.
+ * `bytes` is that owned copy: callers must not mutate it —
+ * mutation would desync bytesOf(span) from the native spans.
  * dispose() frees the handle exactly once through the library's
  * own `skott_json_free_handle`; any use after dispose throws
  * instead of calling into a freed handle.

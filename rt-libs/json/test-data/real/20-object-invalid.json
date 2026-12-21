@@ -1,0 +1,135 @@
+{
+  "schemaVersion": 1,
+  "generatedBy": "scripts/gen-tools.ts",
+  "sourceHash": "2b598a2c03e2826da1a7869087626a9b4cc9558753e422e720cf4d10e4d6db6d",
+  "tools": [
+    {
+      "name": "skott_check",
+      "purpose": "Type-check .skott sources with the pinned compiler (sandboxed); mode unproved|proved, wait=false returns a jobId.",
+      "tier": "Sandboxed run",
+      "protocolTier": "code-execution",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "paths": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1
+            }
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "unproved",
+              "proved",
+              "both"
+            ]
+          },
+          "wait": {
+            "type": "boolean"
+          }
+        },
+        "additionalProperties": false
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "diagnostics": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "schemaVersion": {
+                  "type": "number",
+                  "const": 1
+                },
+                "id": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "error",
+                    "warning",
+                    "note"
+                  ]
+                },
+                "phase": {
+                  "type": "string",
+                  "enum": [
+                    "transpile",
+                    "parse",
+                    "type",
+                    "proof",
+                    "build",
+                    "policy",
+                    "env"
+                  ]
+                },
+                "code": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "message": {
+                  "type": "string"
+                },
+                "file": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "span": {
+                  "type": "object",
+                  "properties": {
+                    "startLine": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "startCol": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "endLine": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    },
+                    "endCol": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 9007199254740991
+                    }
+                  },
+                  "required": [
+                    "startLine",
+                    "startCol",
+                    "endLine",
+                    "endCol"
+                  ],
+                  "additionalProperties": false
+                },
+                "origin": {
+                  "type": "string",
+                  "enum": [
+                    "skott",
+                    "rt"
+                  ]
+                },
+                "rt": {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "span": {
+                      "type": "object",
+                      "properties": {
+                        "startLine": {
+                          "type": "integer",
+                          "minimum": 1,

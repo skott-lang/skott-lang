@@ -227,9 +227,11 @@ function runCases() {
 
   // Lifecycle: double dispose is a no-op; use after dispose throws
   // instead of calling into a freed native handle.
+  const liveBefore = liveHandleCount();
   const disposed = parse(utf8("1"));
   disposed.dispose();
   disposed.dispose();
+  const doubleDisposeOk = disposed.disposed === true && liveHandleCount() === liveBefore;
   let threwAfterDispose = false;
   try {
     void disposed.valueKind;
@@ -237,8 +239,9 @@ function runCases() {
     threwAfterDispose = true;
   }
   console.log(
-    `CASE dispose_semantics double_dispose_ok=1 use_after_dispose_throws=${threwAfterDispose ? 1 : 0}`,
+    `CASE dispose_semantics double_dispose_ok=${doubleDisposeOk ? 1 : 0} use_after_dispose_throws=${threwAfterDispose ? 1 : 0}`,
   );
+  expect(doubleDisposeOk, "double dispose frees exactly once");
   expect(threwAfterDispose, "use after dispose throws");
 
   expect(liveHandleCount() === 0, "live handles return to 0");
