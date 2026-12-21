@@ -34,6 +34,10 @@ export interface HttpLlmProviderConfig {
   modelSnapshotId: string;
   /** Sampling temperature; defaults to 0. */
   temperature?: number;
+  /** Sampling top_p in (0, 1]; sent as `top_p` when a request does not override it. */
+  topP?: number;
+  /** Reasoning token budget sent as OpenAI-compatible `reasoning.max_tokens` when set. */
+  reasoningBudgetTokens?: number | null;
   /** Per-request timeout in ms; defaults to 30000. */
   timeoutMs?: number;
   /** NAME of the env var holding the API key; read at call time. */
@@ -193,6 +197,21 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
       "escalation temperature must be a finite number in [0, 2]",
     );
   }
+  if (
+    config.topP !== undefined &&
+    (!Number.isFinite(config.topP) || config.topP <= 0 || config.topP > 1)
+  ) {
+    throw new LlmProviderUnavailableError("escalation topP must be a finite number in (0, 1]");
+  }
+  if (
+    config.reasoningBudgetTokens !== undefined &&
+    config.reasoningBudgetTokens !== null &&
+    (!Number.isInteger(config.reasoningBudgetTokens) || config.reasoningBudgetTokens <= 0)
+  ) {
+    throw new LlmProviderUnavailableError(
+      "escalation reasoningBudgetTokens must be a positive integer or null",
+    );
+  }
   const timeoutMs = config.timeoutMs ?? 30000;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
     throw new LlmProviderUnavailableError("escalation timeoutMs must be a positive finite number");
@@ -215,6 +234,23 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
       ) {
         throw new LlmProviderUnavailableError(
           "escalation temperature must be a finite number in [0, 2]",
+        );
+      }
+      const requestTopP = request.topP ?? config.topP;
+      if (
+        requestTopP !== undefined &&
+        (!Number.isFinite(requestTopP) || requestTopP <= 0 || requestTopP > 1)
+      ) {
+        throw new LlmProviderUnavailableError("escalation topP must be a finite number in (0, 1]");
+      }
+      const requestReasoning = request.reasoningBudgetTokens ?? config.reasoningBudgetTokens;
+      if (
+        requestReasoning !== undefined &&
+        requestReasoning !== null &&
+        (!Number.isInteger(requestReasoning) || requestReasoning <= 0)
+      ) {
+        throw new LlmProviderUnavailableError(
+          "escalation reasoningBudgetTokens must be a positive integer or null",
         );
       }
       if (!Array.isArray(request.messages) || request.messages.length === 0) {
@@ -262,6 +298,10 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
           body: JSON.stringify({
             model: snapshotId,
             temperature: requestTemperature,
+            ...(requestTopP !== undefined ? { top_p: requestTopP } : {}),
+            ...(requestReasoning !== undefined && requestReasoning !== null
+              ? { reasoning: { max_tokens: requestReasoning } }
+              : {}),
             messages: request.messages.map((m) => ({
               role: m.role,
               content: m.content,
@@ -326,6 +366,8 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
         usage,
         modelSnapshotId: reportedSnapshot,
         temperature: requestTemperature,
+        ...(requestTopP !== undefined ? { topP: requestTopP } : {}),
+        ...(requestReasoning !== undefined ? { reasoningBudgetTokens: requestReasoning } : {}),
       };
     },
   };

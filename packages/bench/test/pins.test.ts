@@ -42,6 +42,17 @@ async function fixtureManifest(): Promise<{
     hostLoadThresholdLoad1m: 4,
     maxRounds: 10,
     maxTaskLines: 300,
+    models: [1, 2, 3].map((n) => ({
+      modelId: `fixture-model-${n}-20260101`,
+      provider: "fixture",
+      apiKeyEnv: `FIXTURE_MODEL_${n}_KEY`,
+      temperature: 0,
+      topP: 1,
+      reasoningBudgetTokens: null,
+      placeholder: false,
+    })),
+    perRunCapUsd: 5,
+    seedMeaning: "independent-repetition-index" as const,
     guidePins: {
       skott: { bytes: 3, sha256: sha256("skg") },
       rt: { bytes: 2, sha256: sha256("rg") },

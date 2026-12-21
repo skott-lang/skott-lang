@@ -3,6 +3,7 @@ import { readFile } from "node:fs/promises";
 import { posix } from "node:path";
 import { z } from "zod";
 import { ToolchainPinsSchema, type BenchArm, type ToolchainPins } from "@skott-lang/protocol";
+import { BenchModelsSchema, SEED_MEANING } from "./models.ts";
 
 /** Benchmark harness (E05). Run/entry points land in later E05 stories. */
 export const PACKAGE_NAME = "@skott-lang/bench" as const;
@@ -125,6 +126,18 @@ export const BenchManifestSchema = z.strictObject({
   guidePins: GuidePinsSchema,
   /** E05-S02 AC1a frozen contract hashes per task and arm. */
   contractHashes: ContractHashesSchema,
+  /**
+   * E05-S04 AC5/AC7: exactly 3 user-chosen dated model snapshots
+   * with temperature, top_p, reasoning budget and key env-var
+   * names. The committed rows are marked `placeholder: true`;
+   * {@link assertHarnessRunnable} refuses them (exit 3) until the
+   * user chooses real snapshots and sets each key env var.
+   */
+  models: BenchModelsSchema,
+  /** Hard per-run USD cap (E05-S04 AC3); a run reaching it aborts `capped`. */
+  perRunCapUsd: z.number().finite().positive(),
+  /** "seed" is an independent repetition index, not a provider sampling seed (AC5). */
+  seedMeaning: z.literal(SEED_MEANING),
   pins: ToolchainPinsSchema,
   paths: ToolchainPathsSchema,
 });
@@ -342,3 +355,95 @@ export {
 
 /** `bench/results.json` reader (E06-S07): fail-closed parse via the protocol BenchReport schema. */
 export { BenchResultsSchema, parseBenchResults, type BenchResults } from "./results.ts";
+
+export {
+  BenchModelConfigSchema,
+  BenchModelsSchema,
+  DatedSnapshotIdSchema,
+  HarnessRefusal,
+  SEED_MEANING,
+  assertHarnessRunnable,
+  findModel,
+  isDatedSnapshotId,
+  recordFirstCallParameters,
+  type BenchModelConfig,
+  type BenchModels,
+  type DatedSnapshotId,
+  type FirstCallRecord,
+  type HarnessGuardInput,
+} from "./models.ts";
+export {
+  PriceRowSchema,
+  PriceTableSchema,
+  loadPriceTable,
+  lookupPriceRow,
+  parsePriceTable,
+  priceUsageUsd,
+  type PriceRow,
+  type PriceTable,
+} from "./prices.ts";
+export {
+  LEDGER_BUCKETS,
+  MONTHLY_USD_CAP,
+  MonthlyCapRefusal,
+  MonthlyLedger,
+  MonthlyLedgerEntrySchema,
+  MonthlyLedgerFileSchema,
+  TokenLedger,
+  countLocalTokens,
+  monthOf,
+  type LedgerBucket,
+  type LedgerCallKind,
+  type LedgerJson,
+  type MonthlyLedgerEntry,
+  type MonthlyLedgerFile,
+  type MonthlyLedgerOptions,
+  type ProviderTotals,
+  type RecordCallInput,
+} from "./ledger.ts";
+export {
+  ARM_VERIFIER_TOOLS,
+  BENCH_ARMS,
+  COMPILE_RAW_TOOL,
+  CompileRawInputSchema,
+  MAX_READ_FILE_BYTES,
+  MAX_WRITE_FILE_BYTES,
+  READ_FILE_TOOL,
+  SHARED_ARM_TOOLS,
+  VERUS_CHECK_TOOL,
+  WRITE_FILE_TOOL,
+  WriteFileInputSchema,
+  ReadFileInputSchema,
+  VerusCheckInputSchema,
+  armToolDefinitions,
+  buildArmSandboxSpec,
+  confineProjectPath,
+  dryRunArm,
+  formatDryRun,
+  readProjectFile,
+  writeProjectFile,
+  type ArmDryRun,
+  type ArmSandboxOptions,
+  type CompileRawInput,
+  type DryRunOptions,
+  type ReadFileInput,
+  type VerusCheckInput,
+  type WriteFileInput,
+} from "./arm-tools.ts";
+export {
+  BENCH_SYSTEM_PROMPT,
+  MAX_TOOL_RESULT_CHARS,
+  ToolNotWiredError,
+  createDefaultToolExecutor,
+  extractGuideText,
+  runAgentHarness,
+  type BenchCompilerConfig,
+  type BenchToolExecutor,
+  type DefaultExecutorOptions,
+  type HarnessRunStatus,
+  type RunAgentHarnessOptions,
+  type RunOutcome,
+  type SandboxRunner,
+  type ToolExecuteInput,
+  type TranscriptEvent,
+} from "./harness.ts";
