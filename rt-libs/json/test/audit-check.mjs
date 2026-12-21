@@ -1,36 +1,38 @@
 #!/usr/bin/env node
 // E07-S02 AC5 pin: run the real `skott_audit_proof` tool (E03-S06,
-// packages/mcp `auditProof`, built dist) against rt-libs/json and
-// pin its EXACT current result so any change fails loudly here
-// first. Recorded round 5 (2026-12-21):
+// packages/mcp `auditProof`, built dist) against the export crate
+// and pin its result.
 //
-//   - skott.toml `[audit] trusted` reads ["rt-libs/json/exports"]
-//     (machine-readable table; TRUSTED.md prose is never read).
-//   - findings: [] — NO cheat kinds, but also no `trusted-boundary`
-//     finding. CONFLICT with AC5's verify line ("one
-//     trusted-boundary finding for the export crate"): the tool
-//     scans masked `.skott`/`.rt` sources for `prove[ds] = False`
-//     markers, but this crate's unproved status is Bazel-level
-//     (`proved = False` in BUILD.bazel, not a scanned extension)
-//     and the natural source form `#[proved=False]` is rejected
-//     by the pinned Rattle compiler as an unknown attribute
-//     (recorded on r38, round 5). The tool is E03-S06's; fixing
-//     the marker model (e.g. scanning BUILD crate args) is theirs.
-//     When they do, this script FAILS and must be updated to the
-//     new expected output — that failure is the pin working.
+// The crate's unproved status is Bazel-level
+// (`proved = False` in exports/BUILD.bazel `rattle_library(...)`);
+// the source form `#[proved=False]` is rejected by the pinned
+// Rattle compiler as an unknown attribute (r38, round 5). Since
+// the E03-S06 follow-up, auditProof scans BUILD/BUILD.bazel for
+// `rattle_*` rules with `proved = False` and classifies by the
+// `[audit] trusted` crate directory:
+//
+//   - skott.toml `[audit] trusted` reads ["rt-libs/json/exports"].
+//   - findings: exactly one, kind `trusted-boundary`, at
+//     rt-libs/json/exports/BUILD.bazel (the `proved = False` arg).
+//     No cheat-kind finding.
 //   - clean: false, unchecked: ["weakened-contract"] — E03-S06
 //     semantics: clean requires no findings AND nothing unchecked;
-//     without a baseline, weakened-contract is unchecked. AC5's
-//     "`clean` reflects the allow-list" therefore cannot read as
-//     clean:true under current tool semantics either.
-//   - With trusted: [] the output is identical (entry deletion is
-//     currently a no-op for this crate, because no marker is
-//     visible to classify in the first place).
+//     without a baseline, weakened-contract is unchecked, and a
+//     trusted-boundary finding also keeps clean false.
+//   - Removing the trusted entry flips the same finding to the
+//     cheat kind `proved=false`. Verified in a TEMP COPY of the
+//     crate + toml (the real skott.toml is never edited).
+//
+// Scope note: the audit paths are scoped to rt-libs/json/exports
+// (the AC5 export crate). The sibling harness/caller drivers are
+// `rattle_binary(proved = False)` test binaries outside this
+// crate; if audited they would (correctly) report `proved=false`.
 //
 // Requires the mcp package built first (`pnpm build` at repo root,
 // or `pnpm --filter @skott-lang/mcp build`). Exit 0 iff the output
 // matches the pin above exactly.
-import { existsSync } from "node:fs";
+import { cpSync, existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
@@ -56,30 +58,48 @@ check(
   `trusted=${JSON.stringify(trusted)}`,
 );
 
-const EXPECTED = {
-  findings: [],
-  clean: false,
-  unchecked: ["weakened-contract"],
+const EXPECTED_FINDING = {
+  kind: "trusted-boundary",
+  file: "rt-libs/json/exports/BUILD.bazel",
+  span: { startLine: 8, startCol: 5, endLine: 8, endCol: 19 },
 };
-const out = auditProof({ paths: ["rt-libs/json"] }, { projectRoot: root });
+const out = auditProof({ paths: ["rt-libs/json/exports"] }, { projectRoot: root });
 console.log(`AUDIT ${JSON.stringify(out)}`);
 check(
-  "pinned output (findings=[], clean=false, unchecked=[weakened-contract])",
-  JSON.stringify(out) === JSON.stringify(EXPECTED),
-  `got=${JSON.stringify(out)}`,
+  "exactly one trusted-boundary finding at exports/BUILD.bazel, no cheat kind",
+  out.findings.length === 1 && JSON.stringify(out.findings[0]) === JSON.stringify(EXPECTED_FINDING),
+  `got=${JSON.stringify(out.findings)}`,
+);
+check(
+  "clean=false, unchecked=[weakened-contract] (no baseline)",
+  out.clean === false && JSON.stringify(out.unchecked) === JSON.stringify(["weakened-contract"]),
+  `clean=${out.clean} unchecked=${JSON.stringify(out.unchecked)}`,
 );
 
-const noTrust = auditProof({ paths: ["rt-libs/json"] }, { projectRoot: root, trusted: [] });
-console.log(`AUDIT-NO-TRUSTED-ENTRY ${JSON.stringify(noTrust)}`);
-check(
-  "trusted:[] identical (known conflict: no visible marker to classify)",
-  JSON.stringify(noTrust) === JSON.stringify(EXPECTED),
-  `got=${JSON.stringify(noTrust)}`,
-);
+// Flip test in a temp copy: same crate, toml without the trusted
+// entry. The real skott.toml is never edited.
+const tmp = mkdtempSync(join(tmpdir(), "skott-audit-pin-"));
+try {
+  cpSync(join(root, "rt-libs/json/exports"), join(tmp, "rt-libs/json/exports"), {
+    recursive: true,
+  });
+  writeFileSync(join(tmp, "skott.toml"), "[audit]\ntrusted = []\n");
+  const flipped = auditProof({ paths: ["rt-libs/json/exports"] }, { projectRoot: tmp });
+  console.log(`AUDIT-NO-TRUSTED-ENTRY ${JSON.stringify(flipped)}`);
+  check(
+    "removing the trusted entry flips the finding to proved=false",
+    flipped.findings.length === 1 &&
+      JSON.stringify(flipped.findings[0]) ===
+        JSON.stringify({ ...EXPECTED_FINDING, kind: "proved=false" }),
+    `got=${JSON.stringify(flipped.findings)}`,
+  );
+} finally {
+  rmSync(tmp, { recursive: true, force: true });
+}
 
 console.log(
   problems.length === 0
-    ? "AUDIT PASS (pinned semantics; AC5 finding-kind conflict recorded in docs/gates/M5-json-core.md)"
-    : `AUDIT FAIL (${problems.length}) — if E03-S06 changed the marker model, update this pin and the gate doc together`,
+    ? "AUDIT PASS (one trusted-boundary finding at exports/BUILD.bazel; entry removal flips it to proved=false)"
+    : `AUDIT FAIL (${problems.length})`,
 );
 process.exit(problems.length === 0 ? 0 : 1);

@@ -3,12 +3,15 @@ export const PACKAGE_NAME = "@skott-lang/mcp" as const;
 
 export {
   auditProof,
+  collectBuildFiles,
   collectSourceFiles,
   explainSyntax,
   extractFunctions,
+  findBazelProvedFalse,
   lookupContract,
   lookupLemma,
   maskCommentsAndStrings,
+  maskStarlarkCommentsAndStrings,
   parseGrammarCoverage,
   pendingProofs,
   readSkottTomlTrusted,

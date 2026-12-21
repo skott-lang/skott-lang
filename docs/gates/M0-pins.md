@@ -2,7 +2,7 @@
 
 Canonical record: `packaging/pins.json`. This file mirrors it for gate readers.
 
-- packageManager: `pnpm@11.5.3`; Node `>=22.18` (`.nvmrc` 22.23.3)
+- packageManager: `pnpm@11.5.3`; Node `>=22.18` (`.nvmrc` 22.23.4)
 - Root devDependencies (exact): `@types/node` 22.18.6, `esbuild` 0.28.2,
   `postject` 1.0.0-alpha.6, `typescript` 5.9.3
 - pnpm overrides: `zod` 4.6.7, `@modelcontextprotocol/sdk` 1.32.3;

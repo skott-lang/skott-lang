@@ -65,6 +65,9 @@ import {
 import { coreBuild, coreCheck, coreGetJob, coreSetup, coreStartJob } from "./core.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { EXIT_CODES, EXIT_CODE_MEANINGS, mapProgrammeExit } from "./exit-codes.ts";
+import { SKOTT_VERSION } from "./version.ts";
+
+export { SKOTT_VERSION };
 import {
   readCompilerPin,
   readEdition,
@@ -93,7 +96,6 @@ import {
 } from "./remote.ts";
 
 export const PACKAGE_NAME = "@skott-lang/cli" as const;
-export const SKOTT_VERSION = "0.1.0" as const;
 
 export interface MainSeams {
   gate?: GateSeams;
@@ -134,6 +136,8 @@ export interface MainSeams {
   sandboxRunner?: SandboxRunner;
   /** MCP stdio runner override (E03-S07; tests inject a fake so `skott mcp` never blocks on stdin). */
   mcpStdio?: (deps: SkottMcpDeps) => Promise<number>;
+  /** `skott run` source-build override (tests inject a failing build); default is coreBuild. */
+  runBuild?: typeof coreBuild;
   /** Progress heartbeat interval override (tests use a fake timer, never a real 30 s wait). */
   progressIntervalMs?: number;
   progressTimer?: ProgressTimerSeams;
@@ -342,8 +346,14 @@ function formatDiagnosticLine(d: Diagnostic): string {
  * every human/log line goes to stderr. The final object shape is
  * `{schemaVersion, command, exit, ok, meaning}` (+ extras per command).
  */
-function finalJsonLine(command: string, exit: number, extra: Record<string, unknown> = {}): string {
-  const meaning = EXIT_CODE_MEANINGS[exit as keyof typeof EXIT_CODE_MEANINGS] ?? "unknown";
+function finalJsonLine(
+  command: string,
+  exit: number,
+  extra: Record<string, unknown> = {},
+  meaningOverride?: string,
+): string {
+  const meaning =
+    meaningOverride ?? EXIT_CODE_MEANINGS[exit as keyof typeof EXIT_CODE_MEANINGS] ?? "unknown";
   return JSON.stringify({
     schemaVersion: SCHEMA_VERSION,
     command,
@@ -383,7 +393,11 @@ async function runConfig(parsed: ParsedArgs, seams: MainSeams): Promise<number> 
  * sandbox) or exits 3 when no run host is configured. `--local` below
  * the floor refuses routing and exits 3. Never an MCP tool.
  */
-async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
+async function runRun(
+  parsed: ParsedArgs,
+  seams: MainSeams,
+  outcome?: { meaning?: string },
+): Promise<number> {
   const writeOut = seams.writeOut ?? ((t: string) => console.log(t));
   const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
   const root = seams.cwd ?? process.cwd();
@@ -510,7 +524,7 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
       const sources = readSources([target], root);
       const first = sources[0];
       if (first === undefined) return EXIT_CODES.usage;
-      const built = await coreBuild({
+      const built = await (seams.runBuild ?? coreBuild)({
         actor: parsed.actor,
         source: first,
         compiler: {
@@ -525,6 +539,12 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
       if (!built.ok) {
         for (const d of built.diagnostics)
           writeErr(`${d.file}:${d.span.startLine}:${d.span.startCol} ${d.code} ${d.message}`);
+        // Cap E02-S10 (class sibling of the check/build LOW): a
+        // build failure carrying SKOTT-T* transpile diagnostics is a
+        // transpile failure, not a proof failure — same exit 1, its
+        // own final --json meaning.
+        if (outcome !== undefined && built.diagnostics.some((d) => d.code.startsWith("SKOTT-T")))
+          outcome.meaning = "transpile failed";
         return EXIT_CODES.proofFailed;
       }
       const crate = basename(built.target).split(":").pop() ?? built.target;
@@ -568,7 +588,11 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   }
 }
 
-async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
+async function runCheckOrBuild(
+  parsed: ParsedArgs,
+  seams: MainSeams,
+  outcome?: { meaning?: string },
+): Promise<number> {
   const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
   const root = seams.cwd ?? process.cwd();
   // `--mode` is validated at the boundary (E02-S08 AC2): anything but
@@ -857,7 +881,13 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
     }
   };
   for (const d of prepared.diagnostics) printDiagnostic(d);
-  if (prepared.failed) return EXIT_CODES.proofFailed;
+  if (prepared.failed) {
+    // E02-S10 LOW (from E02-S08): a transpile/parse failure is NOT a
+    // proof failure — the final --json object names its own meaning
+    // (exit stays 1, the compiler still never runs).
+    if (outcome !== undefined) outcome.meaning = "transpile failed";
+    return EXIT_CODES.proofFailed;
+  }
   if (parsed.dryRun) {
     // AC2: --dry-run prints the exact sandbox argv, spawns nothing.
     const first = prepared.compilerSources[0];
@@ -1609,8 +1639,9 @@ export async function main(
   // --json wrapper (AC2): every dispatched command except `version`
   // (whose single object IS the final object — the version handshake
   // parses it) ends with exactly one final object on stdout.
-  const finish = (code: number): number => {
-    if (parsed.json && parsed.command !== "version") writeOut(finalJsonLine(parsed.command, code));
+  const finish = (code: number, meaning?: string): number => {
+    if (parsed.json && parsed.command !== "version")
+      writeOut(finalJsonLine(parsed.command, code, {}, meaning));
     return code;
   };
   switch (parsed.command) {
@@ -1654,8 +1685,11 @@ export async function main(
     }
     case "config":
       return finish(await runConfig(parsed, seams));
-    case "run":
-      return finish(await runRun(parsed, seams));
+    case "run": {
+      const outcome: { meaning?: string } = {};
+      const code = await runRun(parsed, seams, outcome);
+      return finish(code, outcome.meaning);
+    }
     case "mcp": {
       // E03-S07: stdio MCP server (packages/mcp). No finish() wrapper:
       // the server owns stdout for its lifetime (protocol frames
@@ -1713,8 +1747,11 @@ export async function main(
       );
     }
     case "check":
-    case "build":
-      return finish(await runCheckOrBuild(parsed, seams));
+    case "build": {
+      const outcome: { meaning?: string } = {};
+      const code = await runCheckOrBuild(parsed, seams, outcome);
+      return finish(code, outcome.meaning);
+    }
     case "setup":
       return finish(await runSetup(parsed, seams));
     case "ask": {

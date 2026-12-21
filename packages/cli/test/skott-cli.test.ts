@@ -345,6 +345,98 @@ test("AC4: a transpile error prints SKOTT-T* and the compiler is never invoked (
   );
 });
 
+// E02-S10 LOW (from E02-S08): a transpile/parse failure's final
+// --json object carries its OWN meaning ("transpile failed"), never
+// "proof failed" — same exit 1, compiler still never invoked. Both
+// failure shapes are covered: a classified SKOTT-T* diagnostic
+// (transpile rejection) and a thrown unclassified ParseError
+// (parse failure -> SKOTT-T999 from prepareSources).
+for (const [label, content, codePattern] of [
+  [
+    "transpile rejection (SKOTT-T001 break-value)",
+    "fn main(): i64 {\n  loop { break 42; }\n}",
+    /SKOTT-T001/,
+  ],
+  ["parse failure (thrown ParseError)", "fn main() { let x = ; }", /SKOTT-T999/],
+] as const) {
+  test(`E02-S10 LOW: ${label} --json final meaning is "transpile failed" (exit 1, zero spawns)`, async () => {
+    resetUnsafeConfirmationForTests();
+    const root = project({ "bad.skott": content });
+    const tree = fakeTree();
+    const { runner, calls } = countingRunner(() => ({ exitCode: 0, stdout: "", stderr: "" }));
+    const c = capture();
+    const code = await main(["check", "--json", "bad.skott"], {
+      platform: "linux",
+      cwd: root,
+      env: { SKOTT_COMPILER_TREE: tree, PATH: "/usr/bin:/bin" },
+      gate: skillsGate(),
+      sandboxRunner: runner,
+      ...c,
+    });
+    assert.equal(code, 1, "transpile/parse failure exits 1");
+    assert.equal(calls.length, 0, "compiler never invoked");
+    assert.match(c.out.join("\n"), codePattern, "SKOTT-T* diagnostic event on stdout");
+    const lines = c.out.map((l) => JSON.parse(l) as Record<string, unknown>);
+    const final = CliResultSchema.parse(lines[lines.length - 1]);
+    assert.equal(final.exit, 1);
+    assert.equal(final.ok, false);
+    assert.equal(final.meaning, "transpile failed", 'meaning must not say "proof failed"');
+  });
+}
+
+// Cap E02-S10 round 2 (class sibling of the check/build LOW):
+// `skott run` building a source whose build failure carries
+// SKOTT-T* transpile diagnostics gets final meaning
+// "transpile failed" (exit 1); a compiler (RATTLE-*) build failure
+// keeps "proof failed". Driven through main() with the runBuild
+// seam (the run source-build producer).
+for (const [label, code, meaning] of [
+  ["SKOTT-T001", "SKOTT-T001", "transpile failed"],
+  ["RATTLE-UNCLASSIFIED", "RATTLE-UNCLASSIFIED", "proof failed"],
+] as const) {
+  test(`E02-S10 cap: run build failure (${label}) --json final meaning is "${meaning}" (exit 1)`, async () => {
+    resetUnsafeConfirmationForTests();
+    const root = project({ "main.rt": "fn main() {}\n" });
+    const diag = {
+      schemaVersion: 1 as const,
+      id: "diag-1",
+      severity: "error" as const,
+      phase: "build" as const,
+      code,
+      message: "boom",
+      file: "main.rt",
+      span: { startLine: 1, startCol: 1, endLine: 1, endCol: 2 },
+      origin: "rt" as const,
+      raw: "boom",
+      compiler: { repo: "https://github.com/anthropics/rattle", rev: REV },
+    };
+    const c = capture();
+    const exit = await main(["run", "--json", "main.rt"], {
+      platform: "linux",
+      kernelRelease: "7.0.0-29-generic",
+      cwd: root,
+      env: { SKOTT_COMPILER_TREE: fakeTree(), PATH: "/usr/bin:/bin" },
+      gate: skillsGate(),
+      runBuild: async () => ({
+        ok: false,
+        exitCode: 1,
+        target: "//tests/skott_e02s07/main:main",
+        diagnostics: [diag],
+      }),
+      localRun: async () => {
+        throw new Error("localRun must not run after a failed build");
+      },
+      ...c,
+    });
+    assert.equal(exit, 1, "build failure exits 1");
+    const lines = c.out.map((l) => JSON.parse(l) as Record<string, unknown>);
+    const final = CliResultSchema.parse(lines[lines.length - 1]);
+    assert.equal(final.command, "run");
+    assert.equal(final.exit, 1);
+    assert.equal(final.meaning, meaning);
+  });
+}
+
 test("AC2 boundary: an invalid --mode is a usage error (exit 2) before any spawn", async () => {
   resetUnsafeConfirmationForTests();
   const root = project({ "main.skott": GOOD_SKOTT });
@@ -443,6 +535,7 @@ test("AC3: --json prints NDJSON events then one final object on stdout (logs on 
   assert.equal(final.command, "check");
   assert.equal(final.exit, 1);
   assert.equal(final.ok, false);
+  assert.equal(final.meaning, "proof failed", "compiler proof failure keeps its own meaning");
   assert.ok(!c.out.join("\n").includes("main.skott:"), "no human lines on stdout");
 });
 

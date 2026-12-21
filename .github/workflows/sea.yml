@@ -1,0 +1,55 @@
+# Node SEA proof (E02-S10 AC2): build the single-executable `skott`
+# for linux-x64 and darwin-arm64 with the one pinned Node (.nvmrc),
+# smoke `skott version --json` on each, and (macOS) verify the
+# ad-hoc codesignature. Manual/tag-triggered only — the artefacts
+# are CI-smoke only and are NOT uploaded to a GitHub Release.
+# Linux is built on ubuntu-22.04 so the binary runs on Ubuntu 22.04
+# (r38) and newer. Actions are pinned by full commit SHA.
+name: SEA
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: sea-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  sea:
+    name: sea (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-22.04
+            target: linux-x64
+          - os: macos-latest
+            target: darwin-arm64
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.5.3
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+      - run: pnpm install --frozen-lockfile
+      - name: Bundle the CLI (ESM npm artefact + CJS SEA input)
+        run: pnpm --filter @skott-lang/cli bundle
+      - name: Build SEA (${{ matrix.target }}) and smoke version --json
+        run: >-
+          node packages/cli/scripts/build-sea.mjs
+          --target ${{ matrix.target }}
+      - name: Re-run the SEA binary directly
+        run: |
+          packages/cli/dist/sea/${{ matrix.target }}/skott version --json
+          packages/cli/dist/sea/${{ matrix.target }}/skott version
+      - name: Verify ad-hoc codesignature (macOS)
+        if: matrix.target == 'darwin-arm64'
+        run: codesign -v packages/cli/dist/sea/${{ matrix.target }}/skott

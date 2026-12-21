@@ -32,23 +32,17 @@ build-so copies map it to the crate-root `proofs/` Bazel reads.
 AC4 coverage: the entry transpiles with 0 diagnostics and
 coverage `{rtBlock: 1}`; `parseRtBlock` is `passthrough` in
 docs/grammar-coverage.md, so 0 `rejected` hits. The audit-tool
-run for AC5 was recorded in round 5: E03-S06 merged (8d3c668)
-and the real `skott_audit_proof` (`auditProof` in
-`packages/mcp`, `read-tools.ts`) was run against
-`rt-libs/json` (exact output below). It reports NO findings
-for the export crate — neither cheat kinds nor the expected
-`trusted-boundary` — because the tool scans only masked
-`.skott`/`.rt` sources for `proved = False` markers, this
-crate's unproved status is Bazel-level (`BUILD.bazel` is not
-a scanned extension), comments are masked, and the natural
-source form `#[proved=False]` is rejected by the pinned
-Rattle compiler as an unknown attribute (recorded on r38).
-So AC5's verify line (one `trusted-boundary` finding;
-deleting the entry makes it a failure; `clean` reflects the
-allow-list) conflicts with the tool's current semantics on
-all three points; the exact outputs are pinned by
-`rt-libs/json/test/audit-check.mjs` and the fix belongs to
-E03-S06 (the tool was not changed here). The
+run for AC5 now PASSes against the real `skott_audit_proof`
+(`auditProof` in `packages/mcp`, `read-tools.ts`): since the
+E03-S06 follow-up the tool also scans BUILD/BUILD.bazel for
+`rattle_*` rules with `proved = False` (the source form
+`#[proved=False]` is rejected by the pinned Rattle compiler
+as an unknown attribute, recorded on r38). It reports exactly
+one `trusted-boundary` finding at
+`rt-libs/json/exports/BUILD.bazel`, and removing the
+`[audit] trusted` entry (verified in a temp copy) flips it
+to the cheat kind `proved=false`; exact outputs are pinned
+by `rt-libs/json/test/audit-check.mjs`. The
 `[audit] trusted` entry itself is in the E03-S06 format and
 is read correctly (`readSkottTomlTrusted` returns
 `["rt-libs/json/exports"]`).
@@ -64,15 +58,15 @@ theorem covers the joined `.so` or the `exports/` boundary crate.
 
 ## Per-AC status
 
-| AC | Status | Evidence |
-|---|---|---|
-| AC1 `validate(&[u8]) -> Result<(), JsonError{code, offset}>`, core proved (no OOB, termination, depth cap) | PASS (literal) | `skott check --mode proved rt-libs/json/core/src/skott_json_core.skott` → `proved=ok verdict=accepted`, exit 0 (below); also `RESULT json-core-proved pass`; `core/src/skott_json_core.rt`, `core/src/proofs/{Lib,Invariants}.antt` |
-| AC2 vendored JSONTestSuite at pinned commit + sha256, 58 hand cases (every error code, depth beyond cap, 1 MiB string), impl-defined listed | PASS | `SUITE y_pass=95/95 n_pass=188/188`, `HAND pass=58/58`; pin `1ef36fa01286573e846ac449e8683f8833c5b26a`, manifest sha256 `ca992df8…` (over `*.json` + LICENSE, verified in a temp dir before swap) checked by `test/vendor-suite.sh --verify` in the gate; 35 impl-defined cases listed by `test/harness.py` (20 accept / 15 reject). Licence MIT test-only in `rt-libs/json/NOTICE`. Packages do not exist yet (E07-S03/S04); `test-data/` is outside both package trees |
-| AC3 parse accepts exactly what validate accepts; typed accessors; 1000-doc property test, fixed seed 20261221 | PASS | `PROPERTY agree=1000/1000 mismatches=0 accessor_checked=544`, sha256 `254c08a7…` (same seed ⇒ same documents, checked in-process); accessor values (type, string/number spans, array len/item0, object_get) asserted against a Python byte-level reference over the 1000 docs in `test/property.py`; `number_f64` in `exports/` exercised by `test/dlopen_test.c` |
-| AC4 `skott check` + coverage 0 rejected | PASS | proved exit 0 and unproved exit 0 on the entry (below); transpile diagnostics=[] coverage={rtBlock:1}, `parseRtBlock` = passthrough (docs/grammar-coverage.md) → 0 `rejected` hits |
-| AC5 trusted-boundary layout + `[audit] trusted` | AUDIT RUN RECORDED — semantics conflict (see note) | `core/` proved, `exports/` proved=False depends on core; `[audit] trusted = ["rt-libs/json/exports"]` in `skott.toml` (read back correctly by `readSkottTomlTrusted`); audit run (round 5, exact output below): `findings: []`, `clean: false`, `unchecked: ["weakened-contract"]` — no cheat kinds, but also NOT the one `trusted-boundary` finding AC5's verify line requires, and `trusted: []` changes nothing. Conflict: the tool scans only masked `.skott`/`.rt` sources; the crate's `proved = False` is Bazel-level, and `#[proved=False]` in source is rejected by pinned Rattle ("unknown attribute", r38 round 5). Pinned by `rt-libs/json/test/audit-check.mjs` → `AUDIT PASS` (pins current semantics; fails when E03-S06 fixes the marker model). Fix owner: E03-S06. `RESULT json-so-build pass` (sandboxed via `scripts/build-so.sh`, round 4); `RESULT json-so-dlopen-r38 pass (informational)` and gating dlopen on r141 printed `JSON_DLOPEN_OK` (7.0 kernel) |
-| AC6 wording strings | PASS (backed, honestly labelled) | `DOCS PASS` from `test/check-docs.py`: README contains "core proved, boundary tested (1M calls, fuzz)", states the joined `.so` is not covered by a theorem, and contains no "fully verified"; the 1M/fuzz claim is backed by recorded `json-boundary` evidence above (BOUNDARY calls=1000001; FUZZ method=libfuzzer-structure-aware-uninstrumented execs=174408797 cov=73 ft=353 corpus=211 — the `.so` cannot be SanitizerCoverage-instrumented at this pin since Rattle emits x86-64 itself, so cov/ft measure the harness's synthetic feedback only, recorded and labelled as such) which check-docs.py now requires |
-| AC7 frozen API + stable error-code table + caller crate | PASS | `RESULT json-caller pass` (caller crate compiles/runs against `validate(&[u8]) -> Result<(), JsonError>` + `parse`); `check-docs.py` extraction diff: 8 codes, source `pub const …: u32` == README table |
+| AC                                                                                                                                          | Status                           | Evidence                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
+| ------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| AC1 `validate(&[u8]) -> Result<(), JsonError{code, offset}>`, core proved (no OOB, termination, depth cap)                                  | PASS (literal)                   | `skott check --mode proved rt-libs/json/core/src/skott_json_core.skott` → `proved=ok verdict=accepted`, exit 0 (below); also `RESULT json-core-proved pass`; `core/src/skott_json_core.rt`, `core/src/proofs/{Lib,Invariants}.antt`                                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
+| AC2 vendored JSONTestSuite at pinned commit + sha256, 58 hand cases (every error code, depth beyond cap, 1 MiB string), impl-defined listed | PASS                             | `SUITE y_pass=95/95 n_pass=188/188`, `HAND pass=58/58`; pin `1ef36fa01286573e846ac449e8683f8833c5b26a`, manifest sha256 `ca992df8…` (over `*.json` + LICENSE, verified in a temp dir before swap) checked by `test/vendor-suite.sh --verify` in the gate; 35 impl-defined cases listed by `test/harness.py` (20 accept / 15 reject). Licence MIT test-only in `rt-libs/json/NOTICE`. Packages do not exist yet (E07-S03/S04); `test-data/` is outside both package trees                                                                                                                                                                                                                                       |
+| AC3 parse accepts exactly what validate accepts; typed accessors; 1000-doc property test, fixed seed 20261221                               | PASS                             | `PROPERTY agree=1000/1000 mismatches=0 accessor_checked=544`, sha256 `254c08a7…` (same seed ⇒ same documents, checked in-process); accessor values (type, string/number spans, array len/item0, object_get) asserted against a Python byte-level reference over the 1000 docs in `test/property.py`; `number_f64` in `exports/` exercised by `test/dlopen_test.c`                                                                                                                                                                                                                                                                                                                                              |
+| AC4 `skott check` + coverage 0 rejected                                                                                                     | PASS                             | proved exit 0 and unproved exit 0 on the entry (below); transpile diagnostics=[] coverage={rtBlock:1}, `parseRtBlock` = passthrough (docs/grammar-coverage.md) → 0 `rejected` hits                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                             |
+| AC5 trusted-boundary layout + `[audit] trusted`                                                                                             | PASS                             | `core/` proved, `exports/` proved=False depends on core; `[audit] trusted = ["rt-libs/json/exports"]` in `skott.toml` (read back correctly by `readSkottTomlTrusted`); audit run via `rt-libs/json/test/audit-check.mjs` → `AUDIT PASS`: exactly one `trusted-boundary` finding at `rt-libs/json/exports/BUILD.bazel:8`, no cheat-kind finding, `clean: false` with `unchecked: ["weakened-contract"]` (no baseline); removing the trusted entry in a temp copy flips it to `proved=false` (exact outputs below). `RESULT json-so-build pass` (sandboxed via `scripts/build-so.sh`, round 4); `RESULT json-so-dlopen-r38 pass (informational)` and gating dlopen on r141 printed `JSON_DLOPEN_OK` (7.0 kernel) |
+| AC6 wording strings                                                                                                                         | PASS (backed, honestly labelled) | `DOCS PASS` from `test/check-docs.py`: README contains "core proved, boundary tested (1M calls, fuzz)", states the joined `.so` is not covered by a theorem, and contains no "fully verified"; the 1M/fuzz claim is backed by recorded `json-boundary` evidence above (BOUNDARY calls=1000001; FUZZ method=libfuzzer-structure-aware-uninstrumented execs=174408797 cov=73 ft=353 corpus=211 — the `.so` cannot be SanitizerCoverage-instrumented at this pin since Rattle emits x86-64 itself, so cov/ft measure the harness's synthetic feedback only, recorded and labelled as such) which check-docs.py now requires                                                                                       |
+| AC7 frozen API + stable error-code table + caller crate                                                                                     | PASS                             | `RESULT json-caller pass` (caller crate compiles/runs against `validate(&[u8]) -> Result<(), JsonError>` + `parse`); `check-docs.py` extraction diff: 8 codes, source `pub const …: u32` == README table                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 
 ## Gate run (recorded)
 
@@ -119,54 +113,39 @@ compiled there printed `JSON_DLOPEN_OK`, exit 0 (abi version,
 validate ok + `{code 1, offset 3}` record, parse/value_type/
 string_span/number_span/number_f64, free_handle).
 
-## AC5 audit run (recorded, round 5)
+## AC5 audit run (recorded, E03-S06 follow-up)
 
 Real exported tool function (`auditProof`,
-`packages/mcp/src/read-tools.ts`, E03-S06 at 8d3c668) against
-`rt-libs/json`, via the pin script
+`packages/mcp/src/read-tools.ts`) against
+`rt-libs/json/exports`, via the pin script
 `node rt-libs/json/test/audit-check.mjs` (requires the built
-mcp dist):
+mcp dist). The tool now scans BUILD/BUILD.bazel for
+`rattle_*` rules carrying `proved = False` (masked
+comments/strings, multi-line calls), classified by the
+`[audit] trusted` crate directory:
 
 ```
-AUDIT {"findings":[],"clean":false,"unchecked":["weakened-contract"]}
-AUDIT-NO-TRUSTED-ENTRY {"findings":[],"clean":false,"unchecked":["weakened-contract"]}
-AUDIT PASS (pinned semantics; AC5 finding-kind conflict recorded in docs/gates/M5-json-core.md)
+AUDIT {"findings":[{"kind":"trusted-boundary","file":"rt-libs/json/exports/BUILD.bazel","span":{"startLine":8,"startCol":5,"endLine":8,"endCol":19}}],"clean":false,"unchecked":["weakened-contract"]}
+AUDIT-NO-TRUSTED-ENTRY {"findings":[{"kind":"proved=false","file":"rt-libs/json/exports/BUILD.bazel","span":{"startLine":8,"startCol":5,"endLine":8,"endCol":19}}],"clean":false,"unchecked":["weakened-contract"]}
+AUDIT PASS (one trusted-boundary finding at exports/BUILD.bazel; entry removal flips it to proved=false)
 ```
 
-(An interim run with a source-level `#[proved=False]`
-marker in `exports/src/lib.rt` did produce exactly one
-`trusted-boundary` finding at line 44 — and removing the
-trusted entry flipped it to `proved=false` — but pinned
-Rattle rejects that attribute (`error: unknown attribute`,
-r38 control build, round 5), so the marker was reverted
-and the outputs above are the ones on the committed
-source.)
+(The entry-removal run executes in a temp copy of the crate
+plus toml; the real `skott.toml` is never edited. Scope:
+the pin audits `rt-libs/json/exports` — the sibling
+harness/caller `rattle_binary(proved = False)` drivers are
+outside the AC5 crate and would report `proved=false` if
+audited. History: round 5 recorded `findings: []` when the
+tool scanned only `.skott`/`.rt` sources and the
+`#[proved=False]` source form was rejected by pinned
+Rattle as an unknown attribute on r38; the Bazel scan above
+is the fix.) `clean` stays false in both runs: a finding
+exists, and without a baseline `weakened-contract` is
+unchecked (E03-S06 semantics).
 
-Conflict with AC5's verify line, recorded exactly:
-
-- Expected: one `trusted-boundary` finding for the export
-  crate. Actual: `findings: []`. The tool
-  (`PROVED_FALSE_RE` over masked `.skott`/`.rt` sources in
-  `read-tools.ts`) cannot see the Bazel-level
-  `proved = False`, comments are masked, and adding
-  `#[proved=False]` to `exports/src/lib.rt` fails the
-  pinned Rattle build with `error: unknown attribute`
-  (measured on r38, round 5; reverted). There is currently
-  no compilable source form for the marker in a `.rt`
-  crate.
-- Expected: deleting the table entry makes the finding a
-  failure. Actual: `trusted: []` output is identical
-  (nothing to classify).
-- Expected: `clean` reflects the allow-list. Actual:
-  `clean: false` because `unchecked` contains
-  `weakened-contract` (no baseline supplied) — E03-S06
-  semantics, under which `clean` also stays false when a
-  trusted-boundary finding exists.
-
-The pin script asserts this exact output, so an E03-S06 fix
-to the marker model (e.g. scanning Bazel crate args) fails
-the pin and forces a joint update of script + this doc. The
-tool was not changed in this round (E03-S06 owns it).
+The pin script asserts this exact output, so any future
+change to the marker model fails the pin and forces a joint
+update of script + this doc.
 
 ## Boundary evidence (round 2 — backs the AC6 "1M calls, fuzz" wording)
 

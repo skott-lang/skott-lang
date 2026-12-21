@@ -23,6 +23,7 @@ import {
 import {
   auditProof,
   explainSyntax,
+  findBazelProvedFalse,
   extractFunctions,
   lookupContract,
   lookupLemma,
@@ -232,6 +233,51 @@ test("AC3 pendingProofs: latest proved job diagnostics + static markers; empty s
     } finally {
       cleanup(root2);
     }
+  } finally {
+    cleanup(root);
+  }
+});
+
+test("AC4 auditProof: Bazel proved=False — trusted -> trusted-boundary, unlisted -> proved=false, comment/string ignored, multi-line rule", () => {
+  const root = tempProject();
+  try {
+    write(root, "skott.toml", '[audit]\ntrusted = ["crates/exports"]\n');
+    const build =
+      'load("//bazel:rules.bzl", "rattle_library")\n' +
+      "# proved = False in a comment must not count\n" +
+      "rattle_library(\n" +
+      '    name = "exp",\n' +
+      "    proved = False,\n" +
+      '    deps = ["//library/std"],\n' +
+      ")\n" +
+      'cc_library(name = "not_rattle", proved = False)\n' +
+      'rattle_library(name = "cmt", deps = ["# proved = False in a string"])\n';
+    write(root, "crates/exports/BUILD.bazel", build);
+    // Helper level: exactly one hit, on the multi-line rule's proved line.
+    const spans = findBazelProvedFalse(build);
+    assert.equal(spans.length, 1, JSON.stringify(spans));
+    assert.equal(spans[0]?.startLine, 5);
+    // Trusted-listed crate dir -> trusted-boundary (the E07-S02 AC5 shape).
+    const trustedOut = auditProof({ paths: ["crates/exports"] }, { projectRoot: root });
+    assert.deepEqual(
+      trustedOut.findings.map((f) => [f.kind, f.file]),
+      [["trusted-boundary", "crates/exports/BUILD.bazel"]],
+    );
+    assert.equal(trustedOut.findings[0]?.span.startLine, 5);
+    assert.equal(trustedOut.clean, false);
+    // Same fixture unlisted (trusted override []) -> cheat kind.
+    const cheatOut = auditProof({ paths: ["crates/exports"] }, { projectRoot: root, trusted: [] });
+    assert.deepEqual(
+      cheatOut.findings.map((f) => [f.kind, f.file]),
+      [["proved=false", "crates/exports/BUILD.bazel"]],
+    );
+    // BUILD (no .bazel suffix) is scanned too.
+    write(root, "crates/plain/BUILD", 'rattle_binary(name = "p", proved = False)\n');
+    const plain = auditProof({ paths: ["crates/plain"] }, { projectRoot: root });
+    assert.deepEqual(
+      plain.findings.map((f) => [f.kind, f.file]),
+      [["proved=false", "crates/plain/BUILD"]],
+    );
   } finally {
     cleanup(root);
   }

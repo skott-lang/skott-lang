@@ -258,7 +258,13 @@ function assertInside(rootAbs: string, targetAbs: string, tag: string): void {
   }
 }
 
-function collectFromDir(rootAbs: string, dirAbs: string, out: CollectedFile[], tag: string): void {
+function collectFromDir(
+  rootAbs: string,
+  dirAbs: string,
+  out: CollectedFile[],
+  tag: string,
+  include: (entry: string) => boolean = (e) => SOURCE_EXTS.has(extname(e)),
+): void {
   let entries: string[];
   try {
     entries = readdirSync(dirAbs);
@@ -280,8 +286,8 @@ function collectFromDir(rootAbs: string, dirAbs: string, out: CollectedFile[], t
     }
     if (st.isSymbolicLink()) continue;
     if (st.isDirectory()) {
-      collectFromDir(rootAbs, full, out, tag);
-    } else if (st.isFile() && SOURCE_EXTS.has(extname(entry))) {
+      collectFromDir(rootAbs, full, out, tag, include);
+    } else if (st.isFile() && include(entry)) {
       assertInside(rootAbs, realpathSync(full), tag);
       let text: string;
       try {
@@ -299,6 +305,43 @@ function collectFromDir(rootAbs: string, dirAbs: string, out: CollectedFile[], t
  * project-relative paths). Paths escaping the root (including via
  * symlink, checked with realpath) are refused — fail closed.
  */
+/** Bazel build files scanned by auditProof for `proved = False` crate args. */
+function isBuildFileName(entry: string): boolean {
+  return entry === "BUILD" || entry === "BUILD.bazel";
+}
+
+/** Collect BUILD/BUILD.bazel files under the given paths (audit only; same containment rules as collectSourceFiles). */
+export function collectBuildFiles(
+  projectRoot: string,
+  paths: readonly string[] | undefined,
+  tag: string,
+): CollectedFile[] {
+  const rootAbs = realRootOf(projectRoot);
+  const out: CollectedFile[] = [];
+  if (paths === undefined || paths.length === 0) {
+    collectFromDir(rootAbs, rootAbs, out, tag, isBuildFileName);
+    return out;
+  }
+  for (const p of paths) {
+    const abs = resolve(rootAbs, p);
+    assertInside(rootAbs, abs, tag);
+    if (!existsSync(abs)) fail(tag, new RangeError(`path does not exist: ${p}`));
+    assertInside(rootAbs, realpathSync(abs), tag);
+    const st = statSync(abs);
+    if (st.isDirectory()) {
+      collectFromDir(rootAbs, abs, out, tag, isBuildFileName);
+    } else if (st.isFile() && isBuildFileName(abs.split(sep).join("/").split("/").pop() ?? "")) {
+      out.push({
+        relFile: toPosix(relative(rootAbs, abs)),
+        absPath: abs,
+        text: readFileSync(abs, "utf8"),
+      });
+    }
+  }
+  out.sort((a, b) => (a.relFile < b.relFile ? -1 : a.relFile > b.relFile ? 1 : 0));
+  return out;
+}
+
 /** Realpath-resolved project root (macOS temp dirs symlink /var → /private/var). */
 function realRootOf(projectRoot: string): string {
   const abs = resolve(projectRoot);
@@ -486,6 +529,75 @@ export function readSkottTomlTrusted(projectRoot: string): string[] {
 }
 
 const PROVED_FALSE_RE = /\bproved\s*=\s*(?:False|false)\b/g;
+
+/** Mask Starlark `#` comments and quoted strings (same length, newlines kept) so BUILD scans ignore comment/string mentions. */
+export function maskStarlarkCommentsAndStrings(text: string): string {
+  const out = text.split("");
+  let i = 0;
+  while (i < text.length) {
+    const c = text[i]!;
+    if (c === "#") {
+      while (i < text.length && text[i] !== "\n") {
+        out[i] = " ";
+        i++;
+      }
+      continue;
+    }
+    if (c === '"' || c === "'") {
+      const q = c;
+      out[i] = " ";
+      i++;
+      while (i < text.length) {
+        if (text[i] === "\\") {
+          out[i] = " ";
+          if (i + 1 < text.length && text[i + 1] !== "\n") out[i + 1] = " ";
+          i += 2;
+          continue;
+        }
+        if (text[i] === q) {
+          out[i] = " ";
+          i++;
+          break;
+        }
+        if (text[i] === "\n") break;
+        out[i] = " ";
+        i++;
+      }
+      continue;
+    }
+    i++;
+  }
+  return out.join("");
+}
+
+const RATTLE_RULE_RE = /\b(rattle_[A-Za-z0-9_]*)\s*\(/g;
+const BAZEL_PROVED_FALSE_RE = /\bproved\s*=\s*False\b/g;
+
+/**
+ * Spans of `proved = False` inside `rattle_*` rule calls in a BUILD
+ * file (tolerant Starlark-ish parse: masked comments/strings,
+ * balanced parens, multi-line calls handled). The real unproved
+ * marker is Bazel-level — `#[proved=False]` in source is rejected
+ * by the pinned compiler as an unknown attribute.
+ */
+export function findBazelProvedFalse(text: string): Span[] {
+  const masked = maskStarlarkCommentsAndStrings(text);
+  const spans: Span[] = [];
+  RATTLE_RULE_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = RATTLE_RULE_RE.exec(masked)) !== null) {
+    const open = masked.indexOf("(", m.index);
+    if (open === -1) break;
+    const close = balancedEnd(masked, open, "(", ")");
+    const inner = masked.slice(open, close + 1);
+    BAZEL_PROVED_FALSE_RE.lastIndex = 0;
+    let mm: RegExpExecArray | null;
+    while ((mm = BAZEL_PROVED_FALSE_RE.exec(inner)) !== null) {
+      spans.push(posToSpan(text, open + mm.index, open + mm.index + mm[0].length));
+    }
+  }
+  return spans;
+}
 const ASSUME_RE = /\bassume\b/g;
 const AXIOM_RE = /\baxiom\s+([A-Za-z_][A-Za-z0-9_]*)/g;
 
@@ -705,6 +817,25 @@ export function auditProof(input: unknown, ctx: ReadToolsContext): AuditProofOut
         f.relFile,
         posToSpan(f.text, mm.index, mm.index + mm[0].length),
       );
+    }
+  }
+  // Bazel-level unproved crates: `proved = False` inside a
+  // `rattle_*` rule in BUILD/BUILD.bazel. The pinned compiler
+  // rejects the source-level `#[proved=False]` attribute, so this
+  // is the only compilable marker. Trusted iff the crate directory
+  // (relative to the project root) — or the BUILD file itself — is
+  // listed in [audit] trusted.
+  const buildFiles = collectBuildFiles(ctx.projectRoot, parsed.paths, "[skott_audit_proof]").filter(
+    (f) =>
+      baselineRel === undefined ||
+      (f.relFile !== baselineRel && !f.relFile.startsWith(`${baselineRel}/`)),
+  );
+  for (const bf of buildFiles) {
+    const dirRel = toPosix(relative(realRootOf(ctx.projectRoot), dirname(bf.absPath)));
+    const crateTrusted =
+      isTrusted(bf.relFile, trusted) || (dirRel !== "" && isTrusted(dirRel, trusted));
+    for (const span of findBazelProvedFalse(bf.text)) {
+      push(crateTrusted ? "trusted-boundary" : "proved=false", bf.relFile, span);
     }
   }
   const unchecked: AuditFinding["kind"][] = [];
