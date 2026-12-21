@@ -42,10 +42,43 @@ function assertArgv(argv: readonly string[], what: string): void {
   }
 }
 
+/**
+ * ssh JOINS argv into one remote-shell command line before any remote
+ * handler runs, so every token placed in an ssh argv must be a safe
+ * shell token at BUILD time (cap BE-FAILPATH-SWEEP, ssh-token class).
+ * The one exception is SKOTT_REMOTE_BIN ("$HOME/bin/skott"), whose `$`
+ * is expanded by the remote shell itself and is a fixed constant.
+ */
+const SAFE_SSH_TOKEN_RE = /^[A-Za-z0-9._\/:@%+=\-]+$/;
+
+export function assertSafeRemotePath(path: string, what: string): void {
+  const segments = path.split("/");
+  if (!path.startsWith("/") || !/^[A-Za-z0-9._\/-]+$/.test(path) || segments.includes("..")) {
+    throw new TypeError(`remote wrapper: ${what} ${JSON.stringify(path)} must be a safe absolute path (no shell metachars, no ..)`);
+  }
+}
+
+export function assertSafeJobToken(jobId: string, what = "jobId"): void {
+  try {
+    assertSafeJobId(jobId);
+  } catch (error) {
+    console.error(`[cli.remote] unsafe ${what} refused before ssh`, error);
+    throw new TypeError(`remote wrapper: unsafe ${what} ${JSON.stringify(jobId)}`);
+  }
+}
+
+function assertSshToken(token: string): void {
+  if (token === SKOTT_REMOTE_BIN) return;
+  if (!SAFE_SSH_TOKEN_RE.test(token)) {
+    throw new TypeError(`remote wrapper: unsafe ssh argv token ${JSON.stringify(token)} (ssh joins argv into a remote shell line; metacharacters would execute remotely)`);
+  }
+}
+
 /** Fixed-option ssh argv: BatchMode, timeouts, quiet, no TTY allocation. */
 export function buildSshArgs(host: string, remoteArgv: readonly string[]): string[] {
   assertHost(host);
   assertArgv(remoteArgv, "ssh");
+  for (const token of remoteArgv) assertSshToken(token);
   return [
     "-o", "BatchMode=yes",
     "-o", "ConnectTimeout=10",
@@ -62,7 +95,7 @@ export function buildSshArgs(host: string, remoteArgv: readonly string[]): strin
 export function buildRsyncArgs(localPaths: readonly string[], host: string, remoteDir: string): string[] {
   assertHost(host);
   assertArgv(localPaths, "rsync source");
-  if (!remoteDir.startsWith("/")) throw new TypeError("remote wrapper: remoteDir must be an absolute path");
+  assertSafeRemotePath(remoteDir, "remoteDir");
   return ["-a", "--delete", "--exclude", ".skott/jobs", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR", ...localPaths, `${host}:${remoteDir}/`];
 }
 
@@ -300,17 +333,24 @@ export function buildVersionSshArgs(host: string): string[] {
 }
 
 export function buildRemoteRunSshArgs(host: string, jobSpec: JobSpec, sessionDir: string, cpuset?: string | null): string[] {
+  assertSafeRemotePath(sessionDir, "sessionDir");
+  assertSafeJobToken(jobSpec.jobId, "jobId");
+  assertSafeJobToken(jobSpec.sessionId, "sessionId");
   return buildSshArgsWithLimits(host, [SKOTT_REMOTE_BIN, "remote-run", encodeJobSpec(jobSpec), sessionDir], jobLimits(cpuset));
 }
 
 export function buildRemoteTailSshArgs(host: string, sessionDir: string, jobId: string, since: number): string[] {
+  assertSafeRemotePath(sessionDir, "sessionDir");
+  assertSafeJobToken(jobId, "jobId");
+  if (!Number.isInteger(since) || since < 0) throw new TypeError(`remote wrapper: unsafe --since ${String(since)}`);
   return buildSshArgs(host, [SKOTT_REMOTE_BIN, "remote-tail", "--since", String(since), "--session-dir", sessionDir, "--job", jobId]);
 }
 
 /** Reverse rsync (result fetch): remote file -> local dir, same fixed ssh options. */
 export function buildRsyncPullArgs(host: string, remoteFile: string, localDir: string): string[] {
   assertHost(host);
-  if (!remoteFile.startsWith("/")) throw new TypeError("remote wrapper: remoteFile must be an absolute path");
+  assertSafeRemotePath(remoteFile, "remoteFile");
+  if (localDir.length === 0) throw new TypeError("remote wrapper: localDir must be non-empty");
   return ["-a", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR", `${host}:${remoteFile}`, `${localDir}/`];
 }
 
@@ -449,8 +489,18 @@ export async function handleRemoteRun(opts: RemoteRunHandleOptions): Promise<num
   }
 }
 
-/** Convert a JobView delta to RemoteEvents; terminal result/lost appended once (AC4). */
-export function jobViewToRemoteEvents(view: JobView, sessionId?: string, now: string = new Date().toISOString()): RemoteEvent[] {
+/**
+ * Convert a JobView delta to RemoteEvents; terminal result/lost appended once (AC4).
+ * Terminal events get a DISTINCT seq beyond every progress entry AND
+ * beyond `view.progress.seq` (never reusing a progress seq — a
+ * seq-deduping consumer would drop a reused-seq terminal event), and
+ * result diagnostics are emitted as their own `diagnostic` events
+ * before the `result`. Allocation is a pure function of the stored
+ * view, so re-emission for any `--since` below the terminal seq is
+ * idempotent (same seqs); at/after the terminal seq nothing is
+ * re-emitted.
+ */
+export function jobViewToRemoteEvents(view: JobView, sessionId?: string, now: string = new Date().toISOString(), since: number = 0): RemoteEvent[] {
   const events: RemoteEvent[] = view.entries.map((e) =>
     RemoteEventSchema.parse({
       seq: e.seq,
@@ -465,14 +515,28 @@ export function jobViewToRemoteEvents(view: JobView, sessionId?: string, now: st
     }),
   );
   const lastSeq = events.length > 0 ? (events[events.length - 1]?.seq ?? view.progress.seq) : view.progress.seq;
+  let nextSeq = Math.max(lastSeq, view.progress.seq) + 1;
+  if (since >= nextSeq) return events;
+  const base = { ts: now, jobId: view.id, ...(sessionId !== undefined ? { sessionId } : {}) };
   if ((view.state === "succeeded" || view.state === "failed" || view.state === "cancelled") && view.result !== undefined) {
+    for (const d of view.result.diagnostics) {
+      events.push(
+        RemoteEventSchema.parse({
+          ...base,
+          seq: nextSeq++,
+          kind: "diagnostic",
+          phase: d.phase,
+          severity: d.severity,
+          lastLine: d.message,
+          diagnostic: d,
+        }),
+      );
+    }
     events.push(
       RemoteEventSchema.parse({
-        seq: Math.max(lastSeq, view.progress.seq),
-        ts: now,
+        ...base,
+        seq: nextSeq,
         kind: "result",
-        jobId: view.id,
-        ...(sessionId !== undefined ? { sessionId } : {}),
         phase: view.state,
         lastLine: `exit ${view.result.exit}`,
         result: view.result,
@@ -482,11 +546,9 @@ export function jobViewToRemoteEvents(view: JobView, sessionId?: string, now: st
     // AC4: lost ONLY when remote pid and result are both absent (getJob derives this).
     events.push(
       RemoteEventSchema.parse({
-        seq: Math.max(lastSeq, view.progress.seq),
-        ts: now,
+        ...base,
+        seq: nextSeq,
         kind: "error",
-        jobId: view.id,
-        ...(sessionId !== undefined ? { sessionId } : {}),
         phase: "lost",
         lastLine: "job lost: remote pid and result are both absent",
         error: { code: "JOB_LOST", message: "job lost: remote pid and result are both absent", retryable: false },
@@ -495,11 +557,9 @@ export function jobViewToRemoteEvents(view: JobView, sessionId?: string, now: st
   } else if (view.state === "failed" && view.error !== undefined) {
     events.push(
       RemoteEventSchema.parse({
-        seq: Math.max(lastSeq, view.progress.seq),
-        ts: now,
+        ...base,
+        seq: nextSeq,
         kind: "error",
-        jobId: view.id,
-        ...(sessionId !== undefined ? { sessionId } : {}),
         phase: "failed",
         lastLine: view.error.message,
         error: view.error,
@@ -541,22 +601,30 @@ export function handleRemoteTail(opts: RemoteTailHandleOptions): number {
   try {
     assertSafeJobId(jobId);
     const view = getJob(jobId, { jobsRoot, sinceSeq: since, limit: 1000, ...(opts.pidSeams ?? {}) });
-    for (const event of jobViewToRemoteEvents(view, opts.sessionId)) writeOut(JSON.stringify(event));
+    for (const event of jobViewToRemoteEvents(view, opts.sessionId, new Date().toISOString(), since)) writeOut(JSON.stringify(event));
     return 0;
   } catch (error) {
     console.error(`[cli.remote-tail ${jobId}]`, error);
+    // Distinguish missing from corrupt: getJob throws RangeError for
+    // both, so key on the on-disk state — no job.json means the job
+    // was never (fully) started here; a present-but-unreadable/
+    // unparsable/schema-mismatching job.json (or corrupt result/log)
+    // is JOB_CORRUPT, never mislabelled not-found.
+    const missing = !existsSync(join(jobsRoot, jobId, "job.json"));
     const event = RemoteEventSchema.parse({
       seq: since,
       ts: new Date().toISOString(),
       kind: "error",
       jobId,
       ...(opts.sessionId !== undefined ? { sessionId: opts.sessionId } : {}),
-      phase: "not-found",
-      lastLine: "job not found on the remote host",
-      error: { code: "JOB_NOT_FOUND", message: "job not found on the remote host", retryable: false },
+      phase: missing ? "not-found" : "corrupt",
+      lastLine: missing ? "job not found on the remote host" : "job state on the remote host is corrupt",
+      error: missing
+        ? { code: "JOB_NOT_FOUND", message: "job not found on the remote host", retryable: false }
+        : { code: "JOB_CORRUPT", message: "job state on the remote host is corrupt", retryable: false },
     });
     writeOut(JSON.stringify(event));
-    writeErr("remote-tail: job not found; see stderr log");
+    writeErr(missing ? "remote-tail: job not found; see stderr log" : "remote-tail: job state corrupt; see stderr log");
     return 3;
   }
 }
@@ -585,19 +653,34 @@ function sleep(ms: number): Promise<void> {
   return new Promise((r) => setTimeout(r, ms));
 }
 
-function parseRemoteEvents(text: string): RemoteEvent[] {
+/** Parse NDJSON RemoteEvents; unparsable/malformed lines are COUNTED, never silently dropped (a stream of garbage must count toward the poll give-up bound, not read as health). */
+function parseRemoteEventsDetailed(text: string): { events: RemoteEvent[]; malformed: number } {
   const out: RemoteEvent[] = [];
+  let malformed = 0;
   for (const line of text.split("\n")) {
     if (line.trim().length === 0) continue;
     try {
       const parsed = RemoteEventSchema.safeParse(JSON.parse(line) as unknown);
       if (parsed.success) out.push(parsed.data);
-      else console.error("[cli.remote] malformed RemoteEvent line skipped", parsed.error);
+      else {
+        malformed++;
+        console.error("[cli.remote] malformed RemoteEvent line skipped", parsed.error);
+      }
     } catch (error) {
+      malformed++;
       console.error("[cli.remote] unparsable tail line skipped", error);
     }
   }
-  return out;
+  return { events: out, malformed };
+}
+
+function parseRemoteEvents(text: string): RemoteEvent[] {
+  return parseRemoteEventsDetailed(text).events;
+}
+
+/** Terminal, non-retryable tail errors: absent/corrupt job — polling again cannot heal either. */
+function isTerminalTailError(event: RemoteEvent): boolean {
+  return event.error?.code === "JOB_NOT_FOUND" || event.error?.code === "JOB_CORRUPT";
 }
 
 /**
@@ -618,6 +701,18 @@ export async function runRemoteSession(opts: RemoteSessionOptions): Promise<numb
   const sessionId = opts.sessionId ?? newSessionId();
   const jobId = opts.jobId ?? newSessionId();
   const remoteSessionDir = `${opts.remoteDirBase.replace(/\/+$/, "")}/${sessionId}`;
+  // Validate every token that will reach the remote shell BEFORE any
+  // transport (the injectable seam bypasses the argv builders, so the
+  // check must live here too — metachars here execute remotely).
+  try {
+    assertSafeRemotePath(opts.remoteDirBase.replace(/\/+$/, "") || "/", "remoteDir");
+    assertSafeJobToken(sessionId, "sessionId");
+    assertSafeJobToken(jobId, "jobId");
+  } catch (error) {
+    console.error("[cli.remote session] unsafe remote token refused", error);
+    writeErr("remote session refused: unsafe remote dir/session/job id (see stderr log)");
+    return 2;
+  }
   const mode = opts.mode === "unproved" || opts.mode === "proved" || opts.mode === "both" ? opts.mode : "both";
   const jobSpec: JobSpec = { command: opts.command as JobSpec["command"], args: [...opts.args], jobId, sessionId, mode };
   const limits = jobLimits(opts.cpuset);
@@ -707,24 +802,37 @@ export async function runRemoteSession(opts: RemoteSessionOptions): Promise<numb
       await sleep(pollMs);
       continue;
     }
-    const events = parseRemoteEvents(tailRes.stdout);
-    if (tailRes.exitCode !== 0 && events.length === 0) {
-      failures++;
-      if (failures > 30) {
-        writeErr("remote-tail: ssh keeps failing; giving up (job continues remotely)");
-        return 3;
-      }
-      await sleep(pollMs);
-      continue;
-    }
-    failures = 0;
+    const { events, malformed } = parseRemoteEventsDetailed(tailRes.stdout);
+    // A poll is HEALTHY only when ssh succeeded, every line parsed,
+    // and no terminal tail error arrived. ANY other outcome — ssh
+    // exit != 0 (even with a parseable JOB_NOT_FOUND/JOB_CORRUPT or
+    // progress line), malformed NDJSON, or a terminal error event —
+    // counts toward the consecutive-failure bound. An error event is
+    // not progress: resetting `failures` on any parsed line wedged
+    // this loop forever on a permanently absent/corrupt job.
+    const healthy = tailRes.exitCode === 0 && malformed === 0 && !events.some(isTerminalTailError);
     for (const event of events) {
       writeOut(JSON.stringify(event));
       if (event.seq > seq) seq = event.seq;
       if (event.kind === "result" && event.result !== undefined) resultExit = event.result.exit;
       if (event.kind === "error" && event.error?.code === "JOB_LOST") lost = true;
     }
-    if (resultExit === null && !lost) await sleep(pollMs);
+    if (resultExit !== null || lost) break;
+    if (healthy) {
+      failures = 0;
+    } else {
+      failures++;
+      if (failures > 30) {
+        const terminal = events.find(isTerminalTailError);
+        writeErr(
+          terminal !== undefined
+            ? `remote-tail: ${terminal.error?.code ?? "tail error"} persists; giving up after ${failures} failed polls (job state on the remote host is absent or corrupt)`
+            : "remote-tail: ssh keeps failing; giving up (job continues remotely)",
+        );
+        return 3;
+      }
+    }
+    await sleep(pollMs);
   }
   if (lost) {
     writeErr("remote job lost (remote pid and result both absent)");
@@ -761,6 +869,15 @@ export async function runRemoteTailProxy(opts: {
   const writeOut = opts.writeOut ?? ((t: string) => console.log(t));
   const writeErr = opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
   const since = opts.since ?? 0;
+  try {
+    assertSafeRemotePath(opts.sessionDir, "sessionDir");
+    assertSafeJobToken(opts.jobId, "jobId");
+    if (!Number.isInteger(since) || since < 0) throw new TypeError(`unsafe --since ${String(since)}`);
+  } catch (error) {
+    console.error("[cli.remote-tail proxy] unsafe token refused", error);
+    writeErr("remote-tail refused: unsafe session-dir/job id (see stderr log)");
+    return 2;
+  }
   if (opts.dryRun === true) {
     writeOut(JSON.stringify(buildRemoteTailSshArgs(opts.host, opts.sessionDir, opts.jobId, since)));
     return 0;
@@ -898,10 +1015,15 @@ export function handleDoctorCleanDelete(opts: { baseDir: string; ids: readonly s
 }
 
 export function buildDoctorCleanListSshArgs(host: string, baseDir: string): string[] {
+  assertSafeRemotePath(baseDir, "baseDir");
   return buildSshArgs(host, [SKOTT_REMOTE_BIN, "doctor", "--clean", "--list-only", "--session-dir", baseDir]);
 }
 
 export function buildDoctorCleanDeleteSshArgs(host: string, baseDir: string, ids: readonly string[]): string[] {
+  assertSafeRemotePath(baseDir, "baseDir");
+  for (const id of ids) {
+    if (!ULID_RE.test(id)) throw new TypeError(`remote wrapper: unsafe doctor-clean session id ${JSON.stringify(id)} (must be a ulid)`);
+  }
   return buildSshArgs(host, [SKOTT_REMOTE_BIN, "doctor", "--clean", "--delete-only", "--session-dir", baseDir, ...ids]);
 }
 
@@ -922,6 +1044,13 @@ export async function runDoctorCleanRemote(opts: {
   const writeOut = opts.writeOut ?? ((t: string) => console.log(t));
   const writeErr = opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
   const sshRun = opts.seams?.sshRun ?? runSsh;
+  try {
+    assertSafeRemotePath(opts.baseDir, "baseDir");
+  } catch (error) {
+    console.error("[cli.doctor-clean] unsafe baseDir refused", error);
+    writeErr("doctor --clean refused: unsafe remote base dir (see stderr log)");
+    return 2;
+  }
   if (opts.dryRun === true) {
     writeOut(JSON.stringify(buildDoctorCleanListSshArgs(opts.host, opts.baseDir)));
     return 0;
@@ -944,7 +1073,9 @@ export async function runDoctorCleanRemote(opts: {
     writeOut(line);
     try {
       const parsed = JSON.parse(line) as { sessionId?: unknown; ageDays?: unknown };
-      if (typeof parsed.sessionId === "string") ids.push(parsed.sessionId);
+      // Ids come from remote output (untrusted): only ulids ever reach the delete ssh argv.
+      if (typeof parsed.sessionId === "string" && ULID_RE.test(parsed.sessionId)) ids.push(parsed.sessionId);
+      else if (typeof parsed.sessionId === "string") console.error(`[cli.doctor-clean] non-ulid session id from remote list skipped: ${parsed.sessionId}`);
       else console.error(`[cli.doctor-clean] malformed list line skipped: ${line}`);
     } catch (error) {
       console.error("[cli.doctor-clean] malformed list line skipped", error);

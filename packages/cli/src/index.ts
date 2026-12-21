@@ -19,6 +19,7 @@ import { coreCheck, coreSetup } from "./core.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { readCompilerPin, readRemoteConfig, readRemoteCpuset } from "./pin.ts";
 import {
+  assertSafeRemotePath,
   buildRemoteRunSshArgs,
   encodeJobSpec,
   handleDoctorCleanDelete,
@@ -90,16 +91,27 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
   // or spawn.
   const platform = seams.platform ?? process.platform;
   let remoteCfg: ReturnType<typeof readRemoteConfig> | null = null;
+  let remoteCfgError: unknown = null;
   try {
     remoteCfg = readRemoteConfig(root);
   } catch (error) {
-    console.error("[cli] [remote] config read failed", error);
-    writeErr(error instanceof Error ? error.message : "invalid [remote] config");
+    remoteCfgError = error;
+  }
+  const remoteHost = parsed.remote ?? remoteCfg?.host ?? null;
+  const wantsRemote = parsed.remote !== null || remoteHost !== null || platform === "darwin";
+  // An invalid [remote] config is an error only when remote mode is
+  // actually selected; a purely local Linux check warns and continues.
+  if (remoteCfgError !== null && wantsRemote) {
+    console.error("[cli] [remote] config read failed", remoteCfgError);
+    writeErr(remoteCfgError instanceof Error ? remoteCfgError.message : "invalid [remote] config");
     return 2;
   }
-  const remoteHost = parsed.remote ?? remoteCfg.host;
-  const wantsRemote = parsed.remote !== null || remoteHost !== null || platform === "darwin";
+  if (remoteCfgError !== null) {
+    console.error("[cli] [remote] config read failed (ignored for local run)", remoteCfgError);
+    writeErr(`warning: invalid [remote] config ignored for this local run: ${remoteCfgError instanceof Error ? remoteCfgError.message : "see stderr log"}`);
+  }
   if (wantsRemote) {
+    if (remoteCfg === null) remoteCfg = readRemoteConfig(root);
     if (parsed.unsafeNoSandbox) {
       try {
         authorize(
@@ -405,14 +417,33 @@ async function runRemoteRunCommand(parsed: ParsedArgs, seams: MainSeams): Promis
       writeErr("remote-run --dry-run requires a parseable JobSpec JSON object");
       return 2;
     }
-    let wireSpec = jobSpecText;
+    let wireSpec: string;
     try {
       const parsedSpec = JSON.parse(jobSpecText) as unknown;
-      if (parsedSpec !== null && typeof parsedSpec === "object" && !Array.isArray(parsedSpec)) {
-        wireSpec = encodeJobSpec(parsedSpec as never);
+      if (parsedSpec === null || typeof parsedSpec !== "object" || Array.isArray(parsedSpec)) {
+        writeErr("remote-run accepts only a typed JobSpec JSON object (never a shell string)");
+        return 4;
       }
+      // ONLY the base64url form crosses ssh: raw JSON contains shell
+      // metachars/spaces and ssh would re-parse it remotely. An
+      // already-encoded token (charset-checked by the ssh builder)
+      // that is not JSON passes through unchanged.
+      wireSpec = encodeJobSpec(parsedSpec as never);
     } catch (error) {
-      console.error("[cli.remote-run proxy] JobSpec re-encode failed; forwarding as-is", error);
+      if (/^[A-Za-z0-9_-]+$/.test(jobSpecText.trim())) {
+        wireSpec = jobSpecText.trim();
+      } else {
+        console.error("[cli.remote-run proxy] JobSpec re-encode failed; refusing to forward raw text over ssh", error);
+        writeErr("remote-run over ssh requires a typed JobSpec JSON object (or its base64url form)");
+        return 2;
+      }
+    }
+    try {
+      assertSafeRemotePath(sessionDir, "sessionDir");
+    } catch (error) {
+      console.error("[cli.remote-run proxy] unsafe sessionDir refused", error);
+      writeErr("remote-run refused: unsafe session dir (see stderr log)");
+      return 2;
     }
     try {
       const res = await runSsh(parsed.remote, [SKOTT_REMOTE_BIN, "remote-run", wireSpec, sessionDir]);
