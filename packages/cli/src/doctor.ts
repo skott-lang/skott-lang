@@ -11,12 +11,25 @@ export function renderDoctor(result: DoctorResult): string {
   return lines.join("\n");
 }
 
-/** `skott doctor`: read-only preflight; exit 3 on any fail. */
+/**
+ * `skott doctor`: read-only preflight; exit 3 on any fail.
+ * Under `--json` (E03-S11 AC2) stdout carries one NDJSON event per
+ * check and the human render goes to stderr (the final object is
+ * emitted by the caller in index.ts).
+ */
 export async function runDoctorCommand(
   seams: DoctorSeams = defaultDoctorSeams(),
   writeOut: (text: string) => void = (t) => console.log(t),
+  opts: { json?: boolean; writeErr?: (text: string) => void } = {},
 ): Promise<number> {
   const result = await runDoctor(seams);
-  writeOut(renderDoctor(result));
+  if (opts.json === true) {
+    for (const c of result.checks) {
+      writeOut(JSON.stringify({ event: "doctor-check", id: c.id, label: c.label, ok: c.ok, detail: c.detail, ...(c.hint !== undefined ? { hint: c.hint } : {}) }));
+    }
+    (opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`)))(renderDoctor(result));
+  } else {
+    writeOut(renderDoctor(result));
+  }
   return result.exitCode;
 }

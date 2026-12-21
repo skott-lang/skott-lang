@@ -193,6 +193,9 @@ test("check: real gate path (no runner seam) consumes the minted token — one a
 
 const HEALTHY_PROBE = {
   ok: true,
+  okBuild: true,
+  okRun: true,
+  runSmoke: true,
   userns: true,
   apparmor: "0",
   bwrapVersion: "bubblewrap 0.9.0",
@@ -210,6 +213,8 @@ function doctorSeams(over: Partial<DoctorSeams> = {}): DoctorSeams {
     freeDiskBytes: () => 100 * 1024 ** 3,
     which: (name) => `/usr/bin/${name}`,
     diskPath: "/tmp",
+    cacheDir: "/tmp/skott-cache-test",
+    cacheSizeBytes: () => 42 * 1024 ** 2,
     sandboxProbe: () => HEALTHY_PROBE,
     ...over,
   };
@@ -221,9 +226,13 @@ test("doctor: all probes ok -> exit 0 (AC2)", async () => {
   assert.equal(result.exitCode, 0);
   assert.deepEqual(
     result.checks.map((c) => c.id),
-    ["ram", "avx2", "disk", "bash-coreutils", "bazelisk", "rustup", "systemd-run", "tool-rsync", "tool-flock", "tool-setsid", "prlimit", "sandbox-userns", "sandbox-apparmor", "sandbox-bwrap", "sandbox-kernel", "sandbox-bazel-smoke"],
+    ["ram", "avx2", "disk", "bash-coreutils", "bazelisk", "rustup", "systemd-run", "tool-rsync", "tool-flock", "tool-setsid", "prlimit", "sandbox-userns", "sandbox-apparmor", "sandbox-bwrap", "sandbox-kernel", "sandbox-bazel-smoke", "sandbox-run-tier", "run-floor", "compiler-cache"],
   );
   assert.equal(result.unsandboxedAvailable, false, "sandbox healthy: no unsandboxed fallback (AC5)");
+  const floor = result.checks.find((c) => c.id === "run-floor");
+  assert.equal(floor?.ok, true, "7.0 kernel meets the 6.18 run floor (E03-S11 AC5)");
+  assert.match(floor?.detail ?? "", /6\.18/);
+  assert.match(result.checks.find((c) => c.id === "compiler-cache")?.detail ?? "", /MiB|GiB/);
 });
 
 test("doctor: simulated unshare denial fails the sandbox probes -> exit 3, unsandboxed fallback available (AC4/AC5)", async () => {

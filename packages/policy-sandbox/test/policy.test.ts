@@ -75,7 +75,7 @@ test("AC1/AC3: every closed-enum command is allowed under its tier conditions", 
     translate: "code-execution", bake: "code-execution", bench: "code-execution",
     lookup: "read", "lookup-contract": "read", "lookup-lemma": "read", pending: "read",
     audit: "read", explain: "read", doctor: "read", "config-get": "read", version: "read",
-    "remote-tail": "read", mcp: "read",
+    "remote-tail": "read", "remote-env": "read", mcp: "read",
     setup: "ask-first", "config-set": "ask-first", init: "ask-first", "remote-run": "ask-first",
   };
   for (const command of COMMAND_NAMES) {

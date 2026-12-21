@@ -34,9 +34,45 @@ export function readCompilerPin(projectRoot: string): CompilerPin {
   return CompilerPinSchema.parse({ repo: get("repo"), rev: get("rev"), sha256: get("sha256") });
 }
 
+/** The one supported grammar edition in v1 (E03-S11 AC1: edition mismatch = usage exit 2). */
+export const SUPPORTED_EDITION = "0.1" as const;
+
+/**
+ * `[language].edition` from skott.toml, or null when absent. An edition
+ * other than {@link SUPPORTED_EDITION} is a usage error (exit 2 + hint
+ * at the call site), independent of the compiler pin.
+ */
+export function readEdition(projectRoot: string): string | null {
+  const section = readRemoteSectionLike(projectRoot, "language");
+  return section?.get("edition") ?? null;
+}
+
+function readRemoteSectionLike(projectRoot: string, sectionName: string): Map<string, string> | null {
+  let text: string;
+  try {
+    text = readFileSync(join(projectRoot, "skott.toml"), "utf8");
+  } catch (error) {
+    console.error(`[cli.pin] no readable skott.toml in ${projectRoot}; [${sectionName}] section unavailable`, error);
+    return null;
+  }
+  const out = new Map<string, string>();
+  let inSection = false;
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("[")) inSection = trimmed === `[${sectionName}]`;
+    else if (inSection) {
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]*)"/.exec(trimmed);
+      if (m !== null && m[1] !== undefined && m[2] !== undefined) out.set(m[1], m[2]);
+    }
+  }
+  return out;
+}
+
 export interface RemoteConfig {
   /** `[remote].host`: `user@host` (e.g. `skott@192.168.1.40`) or a bare ssh alias. */
   host: string | null;
+  /** `[remote].runHost`: executing host for `skott run` (e.g. `skott@192.168.1.141`); null = no routed run host configured. */
+  runHost: string | null;
   /** `[remote].dir`: absolute remote base dir holding one `<sessionId>/` per session. */
   dir: string;
   /** `[remote].cpuset` (E03-S05: nice/taskset limits on r38). */
@@ -81,6 +117,10 @@ export function readRemoteConfig(projectRoot: string): RemoteConfig {
   if (host !== null && !REMOTE_HOST_RE.test(host)) {
     throw new Error(`skott.toml [remote].host ${JSON.stringify(host)} is not a safe user@host or alias`);
   }
+  const runHost = section?.get("runHost") ?? null;
+  if (runHost !== null && !REMOTE_HOST_RE.test(runHost)) {
+    throw new Error(`skott.toml [remote].runHost ${JSON.stringify(runHost)} is not a safe user@host or alias`);
+  }
   const dir = section?.get("dir") ?? DEFAULT_REMOTE_DIR;
   if (!dir.startsWith("/") || dir.includes("..") || /[\s;|&$`]/.test(dir)) {
     throw new Error(`skott.toml [remote].dir ${JSON.stringify(dir)} must be a safe absolute path`);
@@ -93,7 +133,7 @@ export function readRemoteConfig(projectRoot: string): RemoteConfig {
     }
     cpuset = rawCpuset;
   }
-  return { host, dir: dir.replace(/\/+$/, "") || "/", cpuset };
+  return { host, runHost, dir: dir.replace(/\/+$/, "") || "/", cpuset };
 }
 
 /**

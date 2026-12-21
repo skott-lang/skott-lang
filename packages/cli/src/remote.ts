@@ -14,12 +14,15 @@ import {
 import {
   assertSafeJobId,
   getJob,
+  kernelAtLeastRunFloor,
+  RUN_KERNEL_FLOOR,
   startJob,
   validate,
   type GateSeams,
   type JobPidSeams,
   type RunSpec,
 } from "@skott-lang/policy-sandbox";
+import { sanitizedCrateName } from "@skott-lang/compiler-adapter";
 
 
 /**
@@ -386,9 +389,12 @@ export function buildInnerRunSpec(jobSpec: JobSpec, sessionDir: string): RunSpec
     // wrapper is invisible: install-remote also installs a tree copy
     // at <remote.dir>/skott-cli (outside $HOME); prefer its entry.
     const innerEntry = join(dirname(sessionDir), "skott-cli", "packages", "cli", "dist", "index.js");
+    // `--local`: the session's skott.toml carries [remote].host for
+    // the OUTER dispatch; the inner invocation must execute here,
+    // not re-dispatch over ssh from inside the sandbox (E03-S11).
     argv = existsSync(innerEntry)
-      ? [process.execPath, innerEntry, jobSpec.command, ...args, "--mode", jobSpec.mode]
-      : ["skott", jobSpec.command, ...args, "--mode", jobSpec.mode];
+      ? [process.execPath, innerEntry, jobSpec.command, ...args, "--mode", jobSpec.mode, "--local"]
+      : ["skott", jobSpec.command, ...args, "--mode", jobSpec.mode, "--local"];
   } else argv = args.length > 0 ? [...args] : ["skott", jobSpec.command];
   // Env pass-through for the nested remote check (E03-S05): the remote
   // wrapper exports SKOTT_COMPILER_TREE/SKOTT_OUTPUT_USER_ROOT on the
@@ -405,7 +411,23 @@ export function buildInnerRunSpec(jobSpec: JobSpec, sessionDir: string): RunSpec
     const v = env[key];
     if (typeof v === "string" && v.startsWith("/")) rwBinds.push(v);
   }
-  return { command: jobSpec.command, argv, projectRoot: sessionDir, cwd: sessionDir, actor: "cli", env, readWriteBinds: rwBinds };
+  // E03-S11: a `run` job executes a prebuilt artefact under the RUN
+  // host role (userns+bwrap only — r141 has no Bazel by design); the
+  // artefact path is jobSpec.args[0], already pushed into the session
+  // dir by the local client (see runRoutedRun). Bounded wall-clock so
+  // a hung programme cannot wedge the per-host queue forever.
+  const hostRole = jobSpec.command === "run" ? ("run" as const) : undefined;
+  return {
+    command: jobSpec.command,
+    argv,
+    projectRoot: sessionDir,
+    cwd: sessionDir,
+    actor: "cli",
+    env,
+    readWriteBinds: rwBinds,
+    ...(hostRole !== undefined ? { hostRole } : {}),
+    ...(jobSpec.command === "run" ? { timeoutMs: 600_000 } : {}),
+  };
 }
 
 export interface RemoteRunHandleOptions {
@@ -1118,4 +1140,229 @@ export async function runDoctorCleanRemote(opts: {
   }
   for (const line of delRes.stdout.split("\n")) if (line.trim().length > 0) writeOut(line);
   return delRes.exitCode === 0 ? 0 : 3;
+}
+
+// ---------------------------------------------------------------------------
+// E03-S11 AC3: cross-host `skott run`. The LOCAL client pulls the built
+// artefact from the build host and pushes it to the run host's session
+// dir (rsync via this wrapper; the two hosts never talk to each other),
+// verifies the run host meets the kernel floor, then launches it there
+// through the same typed remote-run protocol and sandbox (run role:
+// userns+bwrap, no Bazel). `run` is a CLI-only surface — never an MCP
+// tool (the mcp package exposes no run tool; tools/list has no `run`).
+// ---------------------------------------------------------------------------
+
+export interface RoutedRunOptions {
+  /** Build host (`user@host|alias`) for source mode; null in artefact mode. */
+  buildHost: string | null;
+  /** Executing run host (`user@host|alias`, kernel >= 6.18 expected). */
+  runHost: string;
+  /** Remote session base dir on BOTH hosts (existing [remote].dir convention). */
+  remoteDirBase: string;
+  /** Source path (project-relative .rt/.rs) in source mode. */
+  sourcePath?: string;
+  /** Local artefact file in artefact mode (skips build+pull). */
+  localArtefactPath?: string;
+  /** Programme arguments forwarded after the artefact on the run host. */
+  runtimeArgs?: readonly string[];
+  projectRoot: string;
+  mode?: string | null;
+  localVersion: VersionInfo;
+  json?: boolean;
+  writeOut?: (text: string) => void;
+  writeErr?: (text: string) => void;
+  seams?: RemoteTransportSeams;
+  pollMs?: number;
+  maxPolls?: number;
+  sessionId?: string;
+  jobId?: string;
+  buildSessionId?: string;
+  buildJobId?: string;
+}
+
+export async function runRoutedRun(opts: RoutedRunOptions): Promise<number> {
+  const writeOut = opts.writeOut ?? ((t: string) => console.log(t));
+  const writeErr = opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  const sshRun = opts.seams?.sshRun ?? runSsh;
+  const rsyncRun = opts.seams?.rsyncRun ?? runRsync;
+  const sessionId = opts.sessionId ?? newSessionId();
+  const jobId = opts.jobId ?? newSessionId();
+  const baseDir = opts.remoteDirBase.replace(/\/+$/, "") || "/";
+  const runSessionDir = `${baseDir}/${sessionId}`;
+  const transfer = (message: string, extra: Record<string, unknown> = {}): void => {
+    if (opts.json === true) writeOut(JSON.stringify({ event: "run-transfer", message, ...extra }));
+    else writeErr(message);
+  };
+  try {
+    assertSafeRemotePath(baseDir, "remoteDir");
+    assertSafeJobToken(sessionId, "sessionId");
+    assertSafeJobToken(jobId, "jobId");
+  } catch (error) {
+    console.error("[cli.run routed] unsafe remote token refused", error);
+    writeErr("skott run refused: unsafe remote dir/session/job id (see stderr log)");
+    return 2;
+  }
+  let localArtefact: string;
+  if (opts.localArtefactPath !== undefined) {
+    localArtefact = opts.localArtefactPath;
+    transfer(`skott run: routing local artefact ${localArtefact} to run host ${opts.runHost}`, { phase: "route", runHost: opts.runHost });
+  } else {
+    const sourcePath = opts.sourcePath;
+    if (opts.buildHost === null || sourcePath === undefined) {
+      writeErr(`skott run: no build host configured for a source run — set [remote].host (build host) and [remote].runHost, or pass --remote/--run-host`);
+      return 3;
+    }
+    transfer(`skott run: routing to run host ${opts.runHost} (building on ${opts.buildHost} first)`, { phase: "route", buildHost: opts.buildHost, runHost: opts.runHost });
+    const buildCode = await runRemoteSession({
+      host: opts.buildHost,
+      remoteDirBase: baseDir,
+      projectRoot: opts.projectRoot,
+      command: "build",
+      args: [sourcePath],
+      ...(opts.mode !== undefined ? { mode: opts.mode } : {}),
+      localVersion: opts.localVersion,
+      writeOut,
+      writeErr,
+      ...(opts.seams !== undefined ? { seams: opts.seams } : {}),
+      ...(opts.pollMs !== undefined ? { pollMs: opts.pollMs } : {}),
+      ...(opts.buildSessionId !== undefined ? { sessionId: opts.buildSessionId } : {}),
+      ...(opts.buildJobId !== undefined ? { jobId: opts.buildJobId } : {}),
+    });
+    if (buildCode !== 0) {
+      writeErr(`skott run: build on ${opts.buildHost} failed (exit ${buildCode}); nothing was routed`);
+      return buildCode;
+    }
+    // Artefact path on the build host: <compilerTree>/bazel-bin/tests/skott_e02s07/<crate>/<crate>.
+    // The tree location comes from the install wrapper itself
+    // (`$HOME/bin/skott remote-env`): only the wrapper has the env.
+    let tree = "";
+    try {
+      const res = await sshRun(opts.buildHost, [SKOTT_REMOTE_BIN, "remote-env"], TRANSPORT_LIMITS);
+      const firstLine = (res.stdout.split("\n").find((l) => l.trim().startsWith("{")) ?? "").trim();
+      const parsedEnv = JSON.parse(firstLine) as { SKOTT_COMPILER_TREE?: unknown };
+      tree = typeof parsedEnv.SKOTT_COMPILER_TREE === "string" ? parsedEnv.SKOTT_COMPILER_TREE : "";
+      if (res.exitCode !== 0 || !tree.startsWith("/")) throw new Error(`remote-env exit ${res.exitCode}`);
+    } catch (error) {
+      console.error("[cli.run routed] SKOTT_COMPILER_TREE lookup failed", error);
+      writeErr("skott run: cannot locate the built artefact on the build host (SKOTT_COMPILER_TREE); see stderr log");
+      return 3;
+    }
+    const crate = sanitizedCrateName(sourcePath, new Set());
+    let artefactRemote: string;
+    try {
+      artefactRemote = `${tree.replace(/\/+$/, "")}/bazel-bin/tests/skott_e02s07/${crate}/${crate}`;
+      assertSafeRemotePath(artefactRemote, "artefact");
+    } catch (error) {
+      console.error("[cli.run routed] unsafe artefact path", error);
+      writeErr("skott run: unsafe artefact path on the build host (see stderr log)");
+      return 3;
+    }
+    const localDir = join(opts.projectRoot, ".skott", "run", sessionId);
+    transfer(`pull: rsync ${opts.buildHost}:${artefactRemote} -> ${localDir}/`, { phase: "pull", from: opts.buildHost, remotePath: artefactRemote, to: localDir });
+    try {
+      mkdirSync(localDir, { recursive: true });
+      const pulled = await pullFile(opts.buildHost, artefactRemote, localDir, opts.seams ?? {});
+      if (pulled.exitCode !== 0) throw new Error(`rsync pull exit ${pulled.exitCode}: ${pulled.stderr.slice(0, 300)}`);
+    } catch (error) {
+      console.error("[cli.run routed] artefact pull failed", error);
+      writeErr("skott run: pulling the built artefact from the build host failed; see stderr log");
+      return 3;
+    }
+    localArtefact = join(localDir, crate);
+    if (!existsSync(localArtefact)) {
+      console.error(`[cli.run routed] pulled artefact missing at ${localArtefact}`);
+      writeErr("skott run: pulled artefact is missing locally; refusing to run");
+      return 3;
+    }
+  }
+  transfer(`push: rsync ${localArtefact} -> ${opts.runHost}:${runSessionDir}/`, { phase: "push", from: localArtefact, to: opts.runHost, remotePath: runSessionDir });
+  try {
+    const pushed = await rsyncRun([localArtefact], opts.runHost, runSessionDir);
+    if (pushed.exitCode !== 0) throw new Error(`rsync push exit ${pushed.exitCode}: ${pushed.stderr.slice(0, 300)}`);
+  } catch (error) {
+    console.error("[cli.run routed] artefact push failed", error);
+    writeErr("skott run: pushing the artefact to the run host failed; see stderr log");
+    return 3;
+  }
+  // Kernel floor on the EXECUTING host (R02): refuse below 6.18 here,
+  // before anything launches in the run-host sandbox.
+  try {
+    const kres = await sshRun(opts.runHost, ["uname", "-r"], TRANSPORT_LIMITS);
+    const release = (kres.stdout.split("\n")[0] ?? "").trim();
+    if (kres.exitCode !== 0 || !kernelAtLeastRunFloor(release)) {
+      writeErr(`skott run: run host ${opts.runHost} kernel ${release || "unknown"} is below the ${RUN_KERNEL_FLOOR} floor; refusing to execute there (exit 3)`);
+      return 3;
+    }
+    transfer(`run host ${opts.runHost}: kernel ${release} meets the ${RUN_KERNEL_FLOOR} floor`, { phase: "kernel-ok", kernel: release });
+  } catch (error) {
+    console.error("[cli.run routed] run-host kernel check failed", error);
+    writeErr("skott run: cannot verify the run host kernel floor; see stderr log");
+    return 3;
+  }
+  const artefactOnRunHost = `${runSessionDir}/${basename(localArtefact)}`;
+  const jobSpec: JobSpec = { command: "run", args: [artefactOnRunHost, ...(opts.runtimeArgs ?? [])], jobId, sessionId, mode: "both" };
+  let launchRes: RemoteRunResult;
+  try {
+    launchRes = await sshRun(opts.runHost, [SKOTT_REMOTE_BIN, "remote-run", encodeJobSpec(jobSpec), runSessionDir], {});
+  } catch (error) {
+    console.error("[cli.run routed] remote-run launch failed", error);
+    writeErr("skott run: launching on the run host failed; see stderr log");
+    return 3;
+  }
+  for (const event of parseRemoteEvents(launchRes.stdout)) writeOut(JSON.stringify(event));
+  if (launchRes.exitCode === 4) {
+    writeErr(launchRes.stderr.trim().slice(0, 500) || "skott run refused by policy on the run host (exit 4)");
+    return 4;
+  }
+  if (launchRes.exitCode !== 0) {
+    writeErr(`skott run: remote-run launch failed (exit ${launchRes.exitCode})${launchRes.stderr ? `: ${launchRes.stderr.trim().slice(0, 300)}` : ""}`);
+    return 3;
+  }
+  const pollMs = opts.pollMs ?? 1500;
+  const maxPolls = opts.maxPolls ?? Number.POSITIVE_INFINITY;
+  let seq = 0;
+  let failures = 0;
+  let polls = 0;
+  let resultExit: number | null = null;
+  let lost = false;
+  while (resultExit === null && !lost) {
+    if (polls >= maxPolls) {
+      writeErr("skott run: polling gave up (maxPolls); the programme continues on the run host — resume with skott remote-tail");
+      return 3;
+    }
+    polls++;
+    let tailRes: RemoteRunResult;
+    try {
+      tailRes = await sshRun(opts.runHost, [SKOTT_REMOTE_BIN, "remote-tail", "--since", String(seq), "--session-dir", runSessionDir, "--job", jobId], TRANSPORT_LIMITS);
+    } catch (error) {
+      console.error("[cli.run routed remote-tail]", error);
+      failures++;
+      if (failures > 30) {
+        writeErr("skott run: ssh to the run host keeps failing; giving up (programme continues there)");
+        return 3;
+      }
+      await sleep(pollMs);
+      continue;
+    }
+    const { events, malformed } = parseRemoteEventsDetailed(tailRes.stdout);
+    const healthy = tailRes.exitCode === 0 && malformed === 0 && !events.some(isTerminalTailError);
+    for (const event of events) {
+      writeOut(JSON.stringify(event));
+      if (event.seq > seq) seq = event.seq;
+      if (event.kind === "result" && event.result !== undefined) resultExit = event.result.exit;
+      if (event.kind === "error" && event.error?.code === "JOB_LOST") lost = true;
+    }
+    if (resultExit !== null || lost) break;
+    if (healthy) failures = 0;
+    else if (++failures > 30) {
+      writeErr("skott run: remote-tail keeps failing; giving up (programme state on the run host is absent or corrupt)");
+      return 3;
+    }
+    await sleep(pollMs);
+  }
+  if (lost) {
+    writeErr("skott run: job lost on the run host (remote pid and result both absent)");
+    return 3;
+  }
+  return resultExit ?? 3;
 }

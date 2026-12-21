@@ -1,7 +1,7 @@
-import { readFileSync, statfsSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, statSync, statfsSync } from "node:fs";
 import { homedir, totalmem } from "node:os";
 import { join } from "node:path";
-import { captureReadonly, probeSandbox, unsandboxedAvailable, whichInPath, type SandboxProbe } from "@skott-lang/policy-sandbox";
+import { captureReadonly, kernelAtLeastRunFloor, probeSandbox, RUN_KERNEL_FLOOR, unsandboxedAvailable, whichInPath, type SandboxProbe } from "@skott-lang/policy-sandbox";
 export type { SandboxProbe } from "@skott-lang/policy-sandbox";
 
 /**
@@ -34,6 +34,40 @@ export interface DoctorSeams {
   diskPath: string;
   /** E03-S03 AC4 sandbox probe; default runs the real host probe. */
   sandboxProbe?: () => SandboxProbe;
+  /** E03-S11 AC5: compiler cache dir size in bytes; default walks ~/.cache/skott/compilers. */
+  cacheSizeBytes?: (dir: string) => number;
+  /** E03-S11 AC5: compiler cache dir; default ~/.cache/skott/compilers. */
+  cacheDir?: string;
+}
+
+/** Best-effort recursive size (capped traversal); unreadable entries log and count 0. */
+export function dirSizeBytes(dir: string, maxEntries = 20_000): number {
+  if (!existsSync(dir)) return 0;
+  let total = 0;
+  let seen = 0;
+  const stack = [dir];
+  while (stack.length > 0 && seen < maxEntries) {
+    const cur = stack.pop() ?? "";
+    let names: string[];
+    try {
+      names = readdirSync(cur);
+    } catch (error) {
+      console.error(`[compiler-adapter.doctor] cache scan ${cur} failed`, error);
+      continue;
+    }
+    for (const name of names) {
+      if (seen++ >= maxEntries) break;
+      const p = join(cur, name);
+      try {
+        const st = statSync(p);
+        if (st.isDirectory()) stack.push(p);
+        else total += st.size;
+      } catch (error) {
+        console.error(`[compiler-adapter.doctor] cache stat ${p} failed`, error);
+      }
+    }
+  }
+  return total;
 }
 
 const GIB = 1024 ** 3;
@@ -211,8 +245,42 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     id: "sandbox-bazel-smoke",
     label: "sandbox Bazel-in-bwrap",
     ok: probe.bazelInBwrap,
-    detail: probe.bazelInBwrap ? "bazel runs inside bwrap --unshare-net" : "bazel-in-bwrap smoke failed or bazel missing",
-    hint: "install bazel and verify `bwrap --unshare-net … bazel --version` exits 0",
+    detail: probe.bazelInBwrap ? "bazel runs inside bwrap --unshare-net" : "bazel-in-bwrap smoke failed or bazel missing (run hosts need no Bazel; see run-tier row)",
+    hint: "install bazel and verify `bwrap --unshare-net … bazel --version` exits 0 — build hosts only; a pure run host (r141) legitimately fails this row",
+  });
+  // E03-S11 AC5: run-tier sandbox (userns+bwrap+run argv, no Bazel)
+  // and the 6.18 run floor, listed on every Linux host.
+  const runOk = probe.okRun ?? probe.ok;
+  push({
+    id: "sandbox-run-tier",
+    label: "sandbox run-tier (no Bazel needed)",
+    ok: runOk,
+    detail: runOk ? "userns+bwrap run-tier argv works (run host ready)" : "run-tier sandbox smoke failed (userns/bwrap)",
+    hint: "a run host needs working unprivileged userns and bwrap with the run-tier flags; Bazel is NOT required there",
+  });
+  const floorOk = probe.platform === "linux" && kernelAtLeastRunFloor(probe.kernel);
+  push({
+    id: "run-floor",
+    label: `run floor (kernel >= ${RUN_KERNEL_FLOOR})`,
+    ok: floorOk,
+    detail:
+      probe.platform !== "linux"
+        ? `run floor ${RUN_KERNEL_FLOOR}: n/a on ${probe.platform} (run routes to a Linux run host)`
+        : floorOk
+          ? `kernel ${probe.kernel} meets the ${RUN_KERNEL_FLOOR} run floor`
+          : `kernel ${probe.kernel} is below the ${RUN_KERNEL_FLOOR} run floor — skott run routes to the configured run host or exits 3`,
+    hint: `executed programs need kernel >= ${RUN_KERNEL_FLOOR} (R02); on r38 (5.15) set [remote].runHost to r141`,
+  });
+  // E03-S11 AC5: compiler cache size.
+  const cacheDir = seams.cacheDir ?? join(homedir(), ".cache", "skott", "compilers");
+  const cacheBytes = (seams.cacheSizeBytes ?? dirSizeBytes)(cacheDir);
+  const mib = cacheBytes / 1024 ** 2;
+  push({
+    id: "compiler-cache",
+    label: "compiler cache size",
+    ok: Number.isFinite(cacheBytes) && cacheBytes >= 0,
+    detail: `${mib >= 1024 ? `${(mib / 1024).toFixed(2)} GiB` : `${mib.toFixed(1)} MiB`} at ${cacheDir}`,
+    hint: "the per-rev compiler cache lives here; a cold cache means a 4-6 h first build (skott setup)",
   });
 
   const ok = checks.every((c) => c.ok);

@@ -52,8 +52,37 @@ export class SandboxRefusal extends Error {
   }
 }
 
+/**
+ * Host role for the sandbox probe (E03-S11): a BUILD host needs
+ * Bazel-in-bwrap; a RUN host needs only userns+bwrap+the run-tier
+ * argv (no compiler by design, e.g. r141). Default "build".
+ */
+export type HostRole = "build" | "run";
+
+/** Shared $HOME sentinel inside the sandbox (E03-S11): exported once so the bwrap argv producer, the sentinel matcher and the doctor/probe smoke can never drift apart. */
+export const HOME_SENTINEL = "/nonexistent-home" as const;
+
+/** Minimum kernel for `skott run` on the executing host (R02/E03-S11 AC3/AC5). */
+export const RUN_KERNEL_FLOOR = "6.18" as const;
+
+/** Parse `major.minor` from a kernel release string; null when unparsable (fail closed). */
+export function parseKernelMajorMinor(release: string): { major: number; minor: number } | null {
+  const m = /^(\d+)\.(\d+)/.exec(release);
+  if (m === null) return null;
+  return { major: Number(m[1]), minor: Number(m[2]) };
+}
+
+/** True iff `release` is at or above the 6.18 run floor; unparsable releases fail closed (false). */
+export function kernelAtLeastRunFloor(release: string): boolean {
+  const v = parseKernelMajorMinor(release);
+  if (v === null) return false;
+  return v.major > 6 || (v.major === 6 && v.minor >= 18);
+}
+
 export interface RunSpec {
   command: string;
+  /** Host role this spec executes under (default "build"); "run" specs skip the Bazel-in-bwrap probe requirement (E03-S11). */
+  hostRole?: HostRole;
   argv: readonly string[];
   cwd?: string;
   projectRoot: string;
@@ -106,8 +135,8 @@ export interface GateSeams {
   promptYes: () => string;
   getEuid: () => number;
   hostname: () => string;
-  /** Real bwrap probe by default (E03-S03); tests inject false/true. */
-  sandboxAvailable: () => boolean;
+  /** Real bwrap probe by default (E03-S03); role-aware since E03-S11 (run role needs no Bazel). Tests inject false/true. */
+  sandboxAvailable: (role?: HostRole) => boolean;
   /** Home dir hidden inside the sandbox; default real homedir. */
   homeDir?: string;
   /** Explicit bwrap binary path; default PATH lookup. */
@@ -142,7 +171,7 @@ export function defaultGateSeams(): GateSeams {
     },
     getEuid: () => (typeof process.geteuid === "function" ? process.geteuid() : -1),
     hostname: () => osHostname(),
-    sandboxAvailable: () => probeSandbox().ok,
+    sandboxAvailable: (role) => probeSandbox(role !== undefined ? { role } : {}).ok,
     now: () => new Date().toISOString(),
     writeStderr: (text) => process.stderr.write(text),
   };
@@ -288,7 +317,7 @@ export function authorize(spec: RunSpec, seams: GateSeams): AuditRecord {
   // E03-S03: a working sandbox is the normal path. The unsandboxed
   // branch below survives ONLY as the probe-fallback (doctor failed
   // the sandbox probe on this host), under every INTERIM-UNSAFE rule.
-  if (seams.sandboxAvailable()) {
+  if (seams.sandboxAvailable(spec.hostRole ?? "build")) {
     if (seams.getEuid() === 0) {
       refuse(spec, seams, 4, "refusing to run the compiler as root (euid 0); use an unprivileged account");
     }
@@ -394,6 +423,7 @@ function specKeyFor(spec: RunSpec): string {
         spec.remote === true,
         spec.writesOutsideProject === true,
         spec.network === true,
+        spec.hostRole ?? null,
         spec.readOnlyBinds ?? null,
         spec.readWriteBinds ?? null,
         spec.cacheDir ?? null,
@@ -657,13 +687,13 @@ export function buildSandboxArgv(spec: RunSpec, opts: SandboxArgvOptions = {}): 
   const features = opts.features ?? ALL_BWRAP_FEATURES;
   const bwrapPath = opts.bwrapPath ?? spec.bwrapPath ?? "bwrap";
   // Nested sandbox (a remote job's inner check runs inside the outer
-  // job sandbox, which sets HOME=/nonexistent-home): osHomedir() then
+  // job sandbox, which sets HOME=HOME_SENTINEL): osHomedir() then
   // returns that sentinel, which does not exist under the outer
   // read-only root — bwrap dies with "Can't mkdir /nonexistent-home".
   // The outer sandbox already hid the real home; mount the tmpfs on
   // the existing /tmp instead (already tmpfs-mounted above).
   const rawHomeDir = opts.homeDir ?? spec.homeDir ?? osHomedir();
-  const homeDir = rawHomeDir === "/nonexistent-home" ? "/tmp" : rawHomeDir;
+  const homeDir = rawHomeDir === HOME_SENTINEL ? "/tmp" : rawHomeDir;
   const argv: string[] = [bwrapPath];
   if (spec.network !== true && features.unshareNet) argv.push("--unshare-net");
   if (features.unsharePid) argv.push("--unshare-pid");
@@ -712,7 +742,7 @@ export function buildSandboxArgv(spec: RunSpec, opts: SandboxArgvOptions = {}): 
   }
   if (!pathSet) set("PATH", "/usr/local/bin:/usr/bin:/bin");
   if (!tmpdirSet) set("TMPDIR", "/tmp");
-  if (hideHome) set("HOME", "/nonexistent-home");
+  if (hideHome) set("HOME", HOME_SENTINEL);
   argv.push("--", ...spec.argv);
   let full = argv;
   const timeoutMs = spec.timeoutMs ?? 0;
@@ -741,7 +771,12 @@ export function buildSandboxArgv(spec: RunSpec, opts: SandboxArgvOptions = {}): 
 }
 
 export interface SandboxProbe {
+  /** Role-adjusted verdict: build-role ok unless probeSandbox({role:"run"}) was asked (E03-S11). */
   ok: boolean;
+  /** Build-role verdict (legacy `ok`): linux + bwrap + userns + required flags + Bazel-in-bwrap. */
+  okBuild: boolean;
+  /** Run-role verdict: linux + bwrap + userns + required flags + run-tier smoke; no Bazel required (r141 by design). */
+  okRun: boolean;
   userns: boolean;
   apparmor: string;
   bwrapVersion: string | null;
@@ -749,6 +784,8 @@ export interface SandboxProbe {
   features: BwrapFeatures;
   kernel: string;
   bazelInBwrap: boolean;
+  /** `/bin/true` executed through the run-tier argv shape (unshare/clearenv/cap-drop/tmpfs) exited 0. */
+  runSmoke: boolean;
   platform: string;
 }
 
@@ -791,9 +828,11 @@ function readApparmorSetting(): string {
  * share one verdict). `denyUserns` is the test simulation seam
  * (unshare denial): it can only make the probe FAIL closed.
  */
-export function probeSandbox(opts: { denyUserns?: boolean; force?: boolean } = {}): SandboxProbe {
+export function probeSandbox(opts: { denyUserns?: boolean; force?: boolean; role?: HostRole } = {}): SandboxProbe {
   const slot = probeSlot();
-  if (!opts.force && opts.denyUserns !== true && slot.value !== null) return slot.value;
+  const adjust = (p: SandboxProbe): SandboxProbe =>
+    opts.role === "run" ? { ...p, ok: p.okRun } : { ...p, ok: p.okBuild };
+  if (!opts.force && opts.denyUserns !== true && slot.value !== null) return adjust(slot.value);
   const platform = process.platform;
   const kernel = osRelease();
   const apparmor = readApparmorSetting();
@@ -819,7 +858,7 @@ export function probeSandbox(opts: { denyUserns?: boolean; force?: boolean } = {
   if (platform === "linux" && bwrapPath !== null && bazelPath !== null && userns) {
     const smokeArgv = (bin: string): string[] => [
       bwrapPath, "--unshare-net", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc", "--tmpfs", "/tmp",
-      "--clearenv", "--setenv", "PATH", process.env.PATH ?? "/usr/bin:/bin", "--setenv", "HOME", "/nonexistent-home",
+      "--clearenv", "--setenv", "PATH", process.env.PATH ?? "/usr/bin:/bin", "--setenv", "HOME", HOME_SENTINEL,
       "--", bin, "--version",
     ];
     bazelInBwrap = captureReadonly(smokeArgv(bazelPath), { timeoutMs: 60_000 }).exitCode === 0;
@@ -853,8 +892,25 @@ export function probeSandbox(opts: { denyUserns?: boolean; force?: boolean } = {
   const requiredOk =
     features.unshareNet && features.unsharePid && features.unshareIpc && features.dieWithParent &&
     features.newSession && features.clearenv && features.capDrop;
+  // E03-S11 run-tier smoke: execute a trivial command through the
+  // run-tier argv shape (the flags a `run` spec's bwrap uses). This is
+  // what lets a compiler-less run host (r141) prove its sandbox
+  // without Bazel — while still failing closed when bwrap/userns fail.
+  let runSmoke = false;
+  if (platform === "linux" && bwrapPath !== null && userns && requiredOk) {
+    const smoke = [
+      bwrapPath, "--unshare-net", "--unshare-pid", "--unshare-ipc", "--die-with-parent", "--new-session",
+      "--clearenv", "--cap-drop", "ALL", "--ro-bind", "/", "/", "--dev", "/dev", "--proc", "/proc",
+      "--tmpfs", "/tmp", "--tmpfs", "/dev/shm", "--setenv", "PATH", process.env.PATH ?? "/usr/bin:/bin",
+      "--setenv", "HOME", HOME_SENTINEL, "--", "/bin/true",
+    ];
+    runSmoke = captureReadonly(smoke, { timeoutMs: 30_000 }).exitCode === 0;
+  }
+  const baseOk = platform === "linux" && bwrapPath !== null && bwrapVersion !== null && userns && requiredOk;
   const probe: SandboxProbe = {
-    ok: platform === "linux" && bwrapPath !== null && bwrapVersion !== null && userns && requiredOk && bazelInBwrap,
+    ok: baseOk && bazelInBwrap,
+    okBuild: baseOk && bazelInBwrap,
+    okRun: baseOk && runSmoke,
     userns,
     apparmor,
     bwrapVersion,
@@ -862,10 +918,11 @@ export function probeSandbox(opts: { denyUserns?: boolean; force?: boolean } = {
     features,
     kernel,
     bazelInBwrap,
+    runSmoke,
     platform,
   };
   slot.value = probe;
-  return probe;
+  return adjust(probe);
 }
 
 /** True when the fallback branch is available, i.e. the sandbox probe failed (AC5 doctor line). */
@@ -878,7 +935,7 @@ function runBwrapSandboxed(spec: RunSpec, seams: GateSeams): Promise<{ exitCode:
     return Promise.reject(new SandboxRefusal(3, "sandboxed execution needs a Linux host (bwrap); this host has no working sandbox"));
   }
   const bwrapPath = spec.bwrapPath ?? seams.bwrapPath ?? whichInPath("bwrap", process.env.PATH ?? "") ?? "bwrap";
-  const probe = probeSandbox();
+  const probe = probeSandbox({ role: spec.hostRole ?? "build" });
   if (!probe.ok && probe.bwrapPath !== bwrapPath) {
     // A caller-pinned bwrap differing from the probed one still needs the probe verdict for THAT binary.
     const features = detectBwrapFeatures(bwrapPath);
@@ -995,6 +1052,7 @@ const READ_COMMANDS: ReadonlySet<string> = new Set([
   "config-get",
   "version",
   "remote-tail",
+  "remote-env",
   "mcp",
 ]);
 const CODE_EXECUTION_COMMANDS: ReadonlySet<string> = new Set(["check", "build", "run", "translate", "bake", "bench"]);

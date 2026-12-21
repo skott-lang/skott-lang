@@ -630,7 +630,7 @@ test("pin reader: missing skott.toml logs one plain line (no stack), config defa
   const lines: string[] = [];
   console.error = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); };
   try {
-    assert.deepEqual(readRemoteConfig(root), { host: null, dir: "/data/skott-run", cpuset: null });
+    assert.deepEqual(readRemoteConfig(root), { host: null, runHost: null, dir: "/data/skott-run", cpuset: null });
     assert.equal(readRemoteCpuset(root), null);
   } finally {
     console.error = origError;

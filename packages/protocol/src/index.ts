@@ -155,6 +155,7 @@ export const COMMAND_NAMES = [
   "setup",
   "remote-run",
   "remote-tail",
+  "remote-env",
   "bake",
   "bench",
   "mcp",

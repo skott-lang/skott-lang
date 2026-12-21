@@ -21,6 +21,7 @@ export const COMMANDS = [
   "bake",
   "remote-run",
   "remote-tail",
+  "remote-env",
 ] as const;
 export type Command = (typeof COMMANDS)[number];
 
@@ -45,6 +46,8 @@ export interface ParsedArgs {
   help: boolean;
   mode: string | null;
   remote: string | null;
+  /** `run --run-host <user@host|alias>`: executing host (overrides [remote].runHost). */
+  runHost: string | null;
   paths: string[];
   /** `remote-tail --since <seq>`: resume strictly after this seq (default 0). */
   since: number;
@@ -61,7 +64,7 @@ export interface ParsedArgs {
   deleteOnly: boolean;
 }
 
-const VALUE_FLAGS = new Set(["--mode", "--remote", "--since", "--session", "--session-dir", "--job"]);
+const VALUE_FLAGS = new Set(["--mode", "--remote", "--run-host", "--since", "--session", "--session-dir", "--job"]);
 
 export function parseArgv(argv: readonly string[]): ParsedArgs {
   const out: ParsedArgs = {
@@ -76,6 +79,7 @@ export function parseArgv(argv: readonly string[]): ParsedArgs {
     help: false,
     mode: null,
     remote: null,
+    runHost: null,
     paths: [],
     since: 0,
     session: null,
@@ -106,6 +110,7 @@ export function parseArgv(argv: readonly string[]): ParsedArgs {
       i++;
       if (arg === "--mode") out.mode = value;
       else if (arg === "--remote") out.remote = value;
+      else if (arg === "--run-host") out.runHost = value;
       else if (arg === "--since") {
         if (!/^\d+$/.test(value)) throw new UsageError(`--since must be a non-negative integer seq, got ${JSON.stringify(value)}`);
         out.since = Number(value);
@@ -148,7 +153,10 @@ export const USAGE = [
   "skott — AI layer over the pinned Rattle compiler",
   "usage: skott <command> [flags] [paths...]",
   `commands: ${COMMANDS.join(", ")}`,
-  "flags: --yes --json --quiet --local --dry-run --mode <unproved|proved> --remote <user@host|alias>",
+  "flags: --yes --json --quiet --local --dry-run --mode <unproved|proved> --remote <user@host|alias> --run-host <user@host|alias>",
+  "       run: skott run <source.rt|.rs|artefact> [args...] (kernel < 6.18 routes to [remote].runHost)",
+  "       config: skott config get [key] | skott config set <key> <value>  (~/.config/skott/config.toml)",
+  "       exit codes: 0 ok, 1 proof failed, 2 usage (incl. edition/pin mismatch), 3 environment missing, 4 policy refused",
   "       remote-tail: --since <seq> --session <id> --job <id> --session-dir <path>; doctor: --clean",
   "       --unsafe-no-sandbox  (INTERIM-UNSAFE: check/build only, human TTY confirmation)",
 ].join("\n");
