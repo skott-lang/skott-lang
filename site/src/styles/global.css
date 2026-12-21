@@ -1,11 +1,15 @@
-@import '@fontsource/syncopate/400.css';
-@import '@fontsource/syncopate/700.css';
-@import '@fontsource/geist-sans/400.css';
-@import '@fontsource/geist-sans/500.css';
-@import '@fontsource/geist-sans/600.css';
-@import '@fontsource/geist-mono/400.css';
-@import '@fontsource/geist-mono/500.css';
 @import "tailwindcss";
+
+/* Self-hosted fonts (E06-S01 AC4): @fontsource latin woff2 files only —
+   exactly 3 families / 7 weight faces, no woff, no other subsets.
+   The two faces used above the fold are preloaded in layouts/Base.astro. */
+@font-face { font-family: 'Syncopate'; font-style: normal; font-display: swap; font-weight: 400; src: url('@fontsource/syncopate/files/syncopate-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Syncopate'; font-style: normal; font-display: swap; font-weight: 700; src: url('@fontsource/syncopate/files/syncopate-latin-700-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Geist Sans'; font-style: normal; font-display: swap; font-weight: 400; src: url('@fontsource/geist-sans/files/geist-sans-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Geist Sans'; font-style: normal; font-display: swap; font-weight: 500; src: url('@fontsource/geist-sans/files/geist-sans-latin-500-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Geist Sans'; font-style: normal; font-display: swap; font-weight: 600; src: url('@fontsource/geist-sans/files/geist-sans-latin-600-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Geist Mono'; font-style: normal; font-display: swap; font-weight: 400; src: url('@fontsource/geist-mono/files/geist-mono-latin-400-normal.woff2') format('woff2'); }
+@font-face { font-family: 'Geist Mono'; font-style: normal; font-display: swap; font-weight: 500; src: url('@fontsource/geist-mono/files/geist-mono-latin-500-normal.woff2') format('woff2'); }
 
 /* =====================================================================
    E06 frozen design tokens (epics/E06/design-spec.md §3-§5). Dark only.

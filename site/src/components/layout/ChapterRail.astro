@@ -27,7 +27,7 @@ const norm = items.map((it) => typeof it === 'string'
   aria-label="Chapters"
   data-hidden={hiddenState || undefined}
   data-chapter-rail={isStatic ? undefined : ''}
-  class={`glass-chip flex-col items-center gap-0.5 rounded-[29px] p-1.5 transition-opacity duration-200 data-[hidden=true]:pointer-events-none data-[hidden=true]:opacity-0 ${isStatic ? 'inline-flex' : 'fixed right-2 top-1/2 z-sticky hidden -translate-y-1/2 lg:flex'}`}
+  class={`glass-chip flex-col items-center gap-0.5 rounded-[min(999px,29px)] p-1.5 transition-opacity duration-200 data-[hidden=true]:pointer-events-none data-[hidden=true]:opacity-0 ${isStatic ? 'inline-flex' : 'fixed right-2 top-1/2 z-sticky hidden -translate-y-1/2 lg:flex'}`}
 >
   {norm.map((item, i) => (
     <a

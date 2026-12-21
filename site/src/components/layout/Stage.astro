@@ -3,6 +3,7 @@ import BlackHoleStage from '../../islands/BlackHoleStage.svelte';
 /** Fixed page backdrop. variant live = WebGL stage (still fallback inside); calm = still-L02 + calm scrim; still = still-L04 full-bleed, no scrim (worst-case contrast proof). */
 interface Props { variant?: 'live' | 'calm' | 'still'; class?: string }
 const { variant = 'live', class: cls = '' } = Astro.props;
+const baseUrl = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
 ---
 {
   variant === 'live' ? (
@@ -11,12 +12,12 @@ const { variant = 'live', class: cls = '' } = Astro.props;
     </div>
   ) : variant === 'calm' ? (
     <div class={`pointer-events-none fixed inset-0 z-base bg-void-1 ${cls}`} aria-hidden="true">
-      <img src="/stills/still-L02.jpg" alt="" class="absolute inset-0 h-full w-full object-cover" />
+      <img src={`${baseUrl}stills/still-L02.jpg`} alt="" class="absolute inset-0 h-full w-full object-cover" />
       <div class="absolute inset-0 bg-[rgb(0_0_0/var(--stage-calm-dim))]"></div>
     </div>
   ) : (
     <div class={`pointer-events-none fixed inset-0 z-base bg-void-1 ${cls}`} aria-hidden="true">
-      <img src="/stills/still-L04.jpg" alt="" class="absolute inset-0 h-full w-full object-cover" />
+      <img src={`${baseUrl}stills/still-L04.jpg`} alt="" class="absolute inset-0 h-full w-full object-cover" />
     </div>
   )
 }

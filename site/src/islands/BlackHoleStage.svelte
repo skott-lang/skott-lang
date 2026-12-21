@@ -11,8 +11,9 @@
     const max = document.documentElement.scrollHeight - window.innerHeight;
     return max > 0 ? clamp01(window.scrollY / max) : 0;
   }
+  const baseUrl = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
   function stillFor(p: number) {
-    return '/stills/still-L' + String(Math.round(clamp01(p) * 8)).padStart(2, '0') + '.jpg';
+    return `${baseUrl}stills/still-L` + String(Math.round(clamp01(p) * 8)).padStart(2, '0') + '.jpg';
   }
 
   onMount(() => {
@@ -57,7 +58,7 @@
 </script>
 
 <div id="stageWrap" aria-hidden="true">
-  <img id="still" bind:this={stillImg} src="/stills/still-L00.jpg" alt="" />
+  <img id="still" bind:this={stillImg} src={stillFor(0)} alt="" />
   <canvas id="gl" bind:this={glCanvas}></canvas>
   <canvas id="halo" bind:this={haloCanvas} width="320" height="180"></canvas>
   <canvas id="fx" bind:this={fxCanvas}></canvas>

@@ -1,5 +1,5 @@
 {
-  "name": "skott-site",
+  "name": "site",
   "version": "0.1.0",
   "private": true,
   "type": "module",
@@ -10,10 +10,10 @@
     "preview": "astro preview --host 0.0.0.0 --port 4321"
   },
   "dependencies": {
-    "@astrojs/svelte": "7.2.5",
+    "@astrojs/svelte": "9.1.7",
     "@lucide/astro": "1.94.0",
     "@tailwindcss/vite": "4.3.5",
-    "astro": "5.18.2",
+    "astro": "7.5.2",
     "shiki": "4.6.1",
     "svelte": "5.62.0",
     "tailwindcss": "4.3.5"

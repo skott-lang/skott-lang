@@ -6,8 +6,10 @@
 //  - Data paths rebased to vendor/ relative to the page; Gaia LOD capped to
 //    levels 3-4 only (desktop L4+L3, mobile L4 via loadMoreStarLevels gate).
 //  - Camera is page-driven per frame by js/stage.js (setPageCamera).
-const DATA_BASE = '/vendor/black_hole_shader/demo/';
-const GAIA_BASE = '/vendor/gaia_sky_map';
+// E06-S01 AC1: asset paths derive from the Astro base (SITE_BASE), never a hardcoded root.
+const BASE_URL = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
+const DATA_BASE = `${BASE_URL}vendor/black_hole_shader/demo/`;
+const GAIA_BASE = `${BASE_URL}vendor/gaia_sky_map`;
 var BlackHoleShaderDemoApp = {};
 (function() {
 

@@ -1,6 +1,7 @@
 ---
 import { LoaderCircle } from '@lucide/astro';
 import Input from '../ui/Input.astro';
+import { withBase } from '../../data';
 /** Search field + dropdown. state: idle|results|loading|empty|error|nojs. static: gallery/static positioning (relative wrapper). query: current query text. */
 interface Props {
   state?: 'idle' | 'results' | 'loading' | 'empty' | 'error' | 'nojs';
@@ -11,9 +12,9 @@ interface Props {
 }
 const { state = 'idle', query = '', label = 'Search the docs', static: isStatic = false, class: cls = '' } = Astro.props;
 const results = [
-  { href: '/docs/#contracts', title: 'Contracts · requires and ensures', excerpt: 'requires amount > 0 must hold for every call.' },
-  { href: '/docs/#install', title: 'Getting started · install', excerpt: 'Install the CLI and run your first check.' },
-  { href: '/docs/#mcp', title: 'MCP · check tool', excerpt: 'The check tool proves contracts over MCP.' },
+  { href: withBase('/docs/#contracts'), title: 'Contracts · requires and ensures', excerpt: 'requires amount > 0 must hold for every call.' },
+  { href: withBase('/docs/#install'), title: 'Getting started · install', excerpt: 'Install the CLI and run your first check.' },
+  { href: withBase('/docs/#mcp'), title: 'MCP · check tool', excerpt: 'The check tool proves contracts over MCP.' },
 ] as const;
 ---
 <div class={`relative ${cls}`}>
@@ -59,7 +60,7 @@ const results = [
   {
     state === 'nojs' && (
       <div class="glass-popover mt-2 rounded-md p-2" role="status">
-        <p class="px-3 py-2.5 font-sans text-small text-ink-100">Search needs JavaScript. <a href="/docs/" class="text-ink-100 underline underline-offset-[3px] decoration-focus/45 hover:decoration-focus">Docs index</a></p>
+        <p class="px-3 py-2.5 font-sans text-small text-ink-100">Search needs JavaScript. <a href={withBase('/docs/')} class="text-ink-100 underline underline-offset-[3px] decoration-focus/45 hover:decoration-focus">Docs index</a></p>
       </div>
     )
   }

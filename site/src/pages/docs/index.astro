@@ -1,0 +1,13 @@
+---
+import Base from '../../layouts/Base.astro';
+import { withBase } from '../../data';
+/** /docs/ has no index page of its own: render the finished shell (CSP, fonts) and refresh to Getting started. */
+const target = withBase('/docs/getting-started/');
+---
+<Base title="Docs · Skott" description="Skott documentation. Start with Getting started.">
+  <meta http-equiv="refresh" slot="head" content={`0;url=${target}`} />
+  <div class="flex flex-col items-start gap-4 py-16">
+    <h1 class="font-display text-h1 font-bold uppercase tracking-[.06em] text-ink-100">Docs</h1>
+    <p class="text-body text-ink-200">Redirecting to <a class="text-ink-100 underline underline-offset-[3px] decoration-white/45 hover:decoration-white" href={target}>Getting started</a>…</p>
+  </div>
+</Base>
