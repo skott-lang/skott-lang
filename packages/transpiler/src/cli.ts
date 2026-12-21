@@ -2,43 +2,88 @@
 // Writes the .rt file and, beside it, `<name>.rt.map.json` (SourceMap v1).
 // A transpile failure (incl. SKOTT-T900) throws before any file is written.
 // The only file in this package allowed to import Node APIs.
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { transpile, SUPPORTED_EDITION, type TranspileResult } from "./index.ts";
-import { parseSource } from "./parser.ts";
-import type { Item } from "./ast.ts";
+import {
+  collectRtImportRefs,
+  resolveRtImports,
+  RtImportError,
+  transpile,
+  SUPPORTED_EDITION,
+  type RtImportRef,
+  type TranspileResult,
+} from "./index.ts";
+import { DIAGNOSTIC_CODES } from "./diagnostics.ts";
 
 /** `.rt` import paths declared by `using "<path>.rt";` in `src` (E02-S04 AC2). */
 export function collectRtImports(src: string): string[] {
-  const paths: string[] = [];
-  const walk = (items: readonly Item[]): void => {
-    for (const item of items) {
-      if (item.k === "rtImport" && !paths.includes(item.path)) paths.push(item.path);
-      if (item.k === "mod" && item.items !== null) walk(item.items);
-      if (item.k === "trait" || item.k === "impl") walk(item.items);
-    }
-  };
-  walk(parseSource(src).items);
-  return paths;
+  return collectRtImportRefs(src).map((r) => r.path);
 }
 
 /**
- * Copy each imported `.rt` file from `fromDir` to the same relative path
- * under `toDir` (the generated output dir), byte-for-byte, so the module
- * declaration emitted for the import resolves at build time. All sources
- * are read first: a missing import throws before anything is written.
+ * Stage rt imports: resolve each against `fromDir` (the importing
+ * file's directory is the root here — an import escaping it is
+ * refused), read every file first (a missing/unreadable import
+ * throws {@link RtImportError} at its `using` line before anything
+ * is written), then copy byte-for-byte flattened to `<stem>.rt`
+ * under `toDir` — beside the generated output, where the emitted
+ * plain `mod <stem>;` resolves it at build time.
+ * This is the one staging implementation shared with `skott check`
+ * preparation (which stages via the same resolver into aux).
  */
-export function copyRtImports(imports: readonly string[], fromDir: string, toDir: string): void {
-  const pending = imports.map((p) => ({
-    from: join(fromDir, p),
-    to: join(toDir, p),
-    bytes: readFileSync(join(fromDir, p)),
-  }));
+export function stageRtImports(
+  refs: readonly RtImportRef[],
+  fromDir: string,
+  toDir: string,
+  skipDestAbs?: string,
+): void {
+  const resolved = resolveRtImports(refs, "", {
+    rootAbs: resolve(fromDir),
+    realpathSync: (p) => realpathSync(p),
+  });
+  const pending = resolved.map((r) => {
+    let bytes: Buffer;
+    try {
+      bytes = readFileSync(join(fromDir, r.projectRelPath));
+    } catch (error) {
+      const why = error instanceof Error ? error.message : String(error);
+      throw new RtImportError(
+        "missing",
+        r.path,
+        r.line,
+        `imported .rt file not readable: ${r.path} (${why})`,
+      );
+    }
+    const stem = r.projectRelPath.split("/").pop()?.replace(/\.rt$/, "") ?? "";
+    const to = join(toDir, `${stem}.rt`);
+    // Same-stem import whose staged path is the generated output
+    // itself: never overwrite the generated file with the import.
+    return {
+      to: skipDestAbs !== undefined && resolve(to) === resolve(skipDestAbs) ? null : to,
+      bytes,
+    };
+  });
   for (const { to, bytes } of pending) {
+    if (to === null) continue;
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, bytes);
   }
+}
+
+/**
+ * Copy each imported `.rt` file from `fromDir` flattened to
+ * `<stem>.rt` under `toDir` (the generated output dir), byte-for-byte,
+ * so the plain `mod <stem>;` emitted for the import resolves at build
+ * time. All sources are read first: a missing import throws before
+ * anything is written.
+ */
+export function copyRtImports(imports: readonly string[], fromDir: string, toDir: string): void {
+  stageRtImports(
+    imports.map((p) => ({ path: p, line: 0 })),
+    fromDir,
+    toDir,
+  );
 }
 
 export function filesFromResult(result: TranspileResult): { code: string; mapJson: string } {
@@ -56,9 +101,10 @@ export function transpileToFiles(
   opts?: TranspileToFilesOptions,
 ): { code: string; mapJson: string; rtImports: string[] } {
   const result = transpile(src, { file: sourceName, edition: SUPPORTED_EDITION });
-  const rtImports = collectRtImports(src);
+  const refs = collectRtImportRefs(src);
+  const rtImports = refs.map((r) => r.path);
   if (opts?.rtImportsToDir !== undefined) {
-    copyRtImports(rtImports, dirname(resolve(sourceName)), opts.rtImportsToDir);
+    stageRtImports(refs, dirname(resolve(sourceName)), opts.rtImportsToDir);
   }
   return { ...filesFromResult(result), rtImports };
 }
@@ -98,11 +144,25 @@ function main(argv: string[]): number {
     if (failed) return 1;
     // Reuse the first transpile result (no second transpile for the map).
     const { code, mapJson } = filesFromResult(result);
-    // E02-S04 AC2: the emitted `#[path] mod <stem>;` declarations are only
+    // E02-S04 AC2: the emitted plain `mod <stem>;` declarations are only
     // usable if the imported .rt files sit beside the generated output.
-    // Reading them first (inside copyRtImports) fails before any write.
-    const rtImports = collectRtImports(src);
-    copyRtImports(rtImports, dirname(resolve(input)), dirname(resolve(output)));
+    // Reading them first (inside stageRtImports) fails before any write,
+    // with a SKOTT-T901 diagnostic at the `using` line.
+    try {
+      stageRtImports(
+        collectRtImportRefs(src),
+        dirname(resolve(input)),
+        dirname(resolve(output)),
+        resolve(output),
+      );
+    } catch (error) {
+      if (error instanceof RtImportError) {
+        const line = error.line >= 1 ? error.line : 1;
+        console.error(`${input}:${line}:1 ${DIAGNOSTIC_CODES.RT_IMPORT_FILE} ${error.message}`);
+        return 1;
+      }
+      throw error;
+    }
     writeFileSync(output, code);
     writeFileSync(mapPath ?? output + ".map.json", mapJson);
     return 0;

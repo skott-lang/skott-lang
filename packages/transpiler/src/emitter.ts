@@ -656,13 +656,15 @@ class Emitter {
         return [{ text: it.body, src: it.line, rtSpan: it.srcSpan }];
       case "rtImport": {
         // E02-S04 AC2: a usable module declaration, not a comment — the
-        // driver copies the .rt file next to the generated output at
-        // this relative path, and `#[path]` makes the build load it.
-        if (this.rtImportMods.has(it.path)) return [];
-        this.rtImportMods.add(it.path);
+        // driver stages the imported .rt beside the generated output as
+        // `<stem>.rt`, and a plain `mod <stem>;` loads it from there.
+        // (`#[path = "<path>"]` is NOT used: the pinned compiler's
+        // bodies step rejects the `path` attribute as unknown, verified
+        // live on r38 — plain-mod resolution is the working route.)
         const stem = it.path.split("/").pop()?.split("\\").pop()?.replace(/\.rt$/, "") ?? "";
-        const attrPath = it.path.replace(/\\/g, "\\\\").replace(/"/g, '\\"');
-        return [{ text: `${pad}#[path = "${attrPath}"] mod ${stem};`, src: it.line }];
+        if (this.rtImportMods.has(stem)) return [];
+        this.rtImportMods.add(stem);
+        return [{ text: `${pad}mod ${stem};`, src: it.line }];
       }
       case "mod": {
         if (it.items === null) {

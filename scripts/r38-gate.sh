@@ -570,8 +570,6 @@ if [ "$DIR" = json ]; then
     fi
     [ -d "$JSYNC/$sub/proofs" ] && cp -r "$JSYNC/$sub/proofs" "$SRC/rattle/$JBASE/$sub/proofs"
   done
-  echo "--- json: check-entry drift (skott check entry == core + trailer)"
-  bash "$JSYNC/core/make-check-entry.sh" --check || fail=1
   echo "--- json: prove core"
   if $BZ build "//$JBASE/core:skott_json_core" >"$WORK/out/json_core.prove.log" 2>&1 </dev/null; then
     echo "RESULT\tjson-core-proved\tpass"

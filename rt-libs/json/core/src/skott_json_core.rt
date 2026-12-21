@@ -8,9 +8,9 @@
 //! `depth` error, never a crash. Numbers are validated as grammar
 //! only and kept as text spans (see `README.md`).
 
-#![targets("x86_64-linux")]
-
 ghost { from Rattle.skott_json_core.types use JsonError };
+
+use crate::JsonError;
 
 /// Stable error code: no error.
 pub const OK: u32 = 0;
@@ -34,13 +34,6 @@ pub const BAD_LITERAL: u32 = 8;
 /// Maximum nesting depth of arrays/objects. Inputs nested deeper
 /// are rejected with the DEPTH error.
 pub const MAX_DEPTH: usize = 128;
-
-/// The first validation error: a stable code plus a byte offset.
-#[derive(Clone, Copy)]
-pub struct JsonError {
-    pub code: u32,
-    pub offset: u64,
-}
 
 /// The kind of a JSON value, as reported by the typed accessors.
 #[derive(Clone, Copy)]

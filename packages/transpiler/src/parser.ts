@@ -409,7 +409,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "passthrough",
     syntax: 'using "file.rt";',
     notes:
-      'Escape hatch (E02-S04 AC2): a quoted .rt path is accepted as an import, emitted as `#[path = "<path>"] mod <stem>;`, and the driver (transpileToFiles/CLI) copies the .rt file next to the generated output so the build sees it; never transpiled. A non-.rt quoted path is a parse error.',
+      "Escape hatch (E02-S04 AC2): a quoted .rt path is accepted as an import, emitted as a plain `mod <stem>;`, and the driver (transpileToFiles/CLI) stages the .rt file flattened to `<stem>.rt` next to the generated output so the build sees it; never transpiled. A non-.rt quoted path is a parse error.",
   },
   {
     name: "namespace:file-scoped",

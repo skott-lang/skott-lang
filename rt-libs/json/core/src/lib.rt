@@ -1,0 +1,31 @@
+//! Crate root for the proved JSON core (E07-S02).
+//!
+//! The core implementation lives in the `skott_json_core` submodule
+//! so its module path is `Rattle.skott_json_core.skott_json_core.*`
+//! in every layout: here (the Bazel `rattle_library` crate root is
+//! this file) and in the `skott check` adapter crate (whose root is
+//! the generated trailer file with `mod skott_json_core;`). The
+//! ghost/proof paths in the core encode that nested path, so both
+//! layouts prove the identical module. This root re-exports the
+//! public surface so crate-root consumers (`exports/`, `harness/`,
+//! `caller/`) keep importing it as `skott_json_core::{...}`.
+
+#![targets("x86_64-linux")]
+
+mod skott_json_core;
+
+/// The first validation error: a stable code plus a byte offset.
+/// Defined at the crate root (not in the submodule) so the core's
+/// ghost import `Rattle.skott_json_core.types` resolves: that
+/// namespace covers only root-defined types. The `skott check`
+/// entry trailer defines the identical type at its crate root.
+#[derive(Clone, Copy)]
+pub struct JsonError {
+    pub code: u32,
+    pub offset: u64,
+}
+
+pub use skott_json_core::{
+    BAD_ESCAPE, BAD_LITERAL, BAD_NUMBER, BAD_STRING, BAD_TOKEN, BAD_UTF8, DEPTH, Document,
+    MAX_DEPTH, OK, UNEXPECTED_END, ValueKind, parse, validate,
+};
