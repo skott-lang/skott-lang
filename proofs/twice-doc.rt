@@ -1,0 +1,11 @@
+#[total]
+pub fn twice(x: &u32) -> u32
+    requires { x.now < 128 }
+    ensures { result ≡ x.now + x.now } {
+    *x * 2
+}
+#[total]
+fn main() -> u8
+    ensures { result ≡ 6 } {
+    twice(&3) as u8
+}

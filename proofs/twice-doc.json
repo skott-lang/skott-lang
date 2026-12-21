@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "id": "twice-doc",
+  "source": "site/src/content/docs/getting-started.md#bake=twice-doc",
+  "sourceSha256": "775fe0f2d127380fff0c4d0bf7240b68deb38fe7b86c6cc881e30365465d4ea8",
+  "generatedSha256": "3cd628d7d1970751200dea500783ca6e0418efeddcd7720068b3d60f3380fb7c",
+  "generatedPath": "proofs/twice-doc.rt",
+  "check": {
+    "mode": "proved",
+    "exit": 0
+  },
+  "diagnostics": [],
+  "audit": {
+    "clean": true,
+    "findings": []
+  },
+  "ticks": [
+    {
+      "id": "contract-1",
+      "kind": "requires",
+      "line": 2,
+      "statement": "requires now(x) < 128;",
+      "status": "proved"
+    },
+    {
+      "id": "contract-2",
+      "kind": "ensures",
+      "line": 3,
+      "statement": "ensures result == now(x) + now(x);",
+      "status": "proved"
+    },
+    {
+      "id": "contract-3",
+      "kind": "ensures",
+      "line": 9,
+      "statement": "ensures result == 6;",
+      "status": "proved"
+    }
+  ],
+  "stamp": {
+    "compilerRev": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "compilerSha256": "1fb28353a08fe399666b416240cea931f5c5ded699238903ab9fae31c066abea",
+    "skottVersion": "0.1.0",
+    "edition": "0.1",
+    "date": "2026-12-21",
+    "hostKernel": "5.15.0-208-generic"
+  }
+}

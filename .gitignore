@@ -12,6 +12,7 @@ node_modules/
 .internal/blueprint/concepts/10-app/.astro/
 .internal/blueprint/concepts/10-app/public/vendor/gaia_sky_map
 .playwright-mcp/
+.skott/
 site/dist/
 # Upstream Rattle originals live only in the sha256-verified cache
 # ~/.cache/skott/originals/<rev>/ (scripts/fetch-originals.sh); a repo-local

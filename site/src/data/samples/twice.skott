@@ -1,0 +1,12 @@
+pub total fn Twice(x: in u32): u32
+  requires now(x) < 128;
+  ensures result == now(x) + now(x);
+{
+    *x * 2
+}
+
+total fn main(): u8
+  ensures result == 6;
+{
+    Twice(&3) as u8
+}

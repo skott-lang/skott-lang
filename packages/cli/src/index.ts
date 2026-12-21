@@ -63,6 +63,7 @@ import {
   type SkottMcpDeps,
 } from "@skott-lang/mcp";
 import { coreBuild, coreCheck, coreGetJob, coreSetup, coreStartJob } from "./core.ts";
+import { runBakeCli, type BakeCheckFn } from "./bake.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { EXIT_CODES, EXIT_CODE_MEANINGS, mapProgrammeExit } from "./exit-codes.ts";
 import { SKOTT_VERSION } from "./version.ts";
@@ -140,6 +141,18 @@ export interface MainSeams {
   mcpStdio?: (deps: SkottMcpDeps) => Promise<number>;
   /** `skott run` source-build override (tests inject a failing build); default is coreBuild. */
   runBuild?: typeof coreBuild;
+  /** Bake proved-check override (E06-S03 tests inject a fake proved column). */
+  bakeCheckFn?: BakeCheckFn;
+  /** Bake proofs-pull override (remote bake tests). */
+  bakePullProofs?: (
+    host: string,
+    remoteSessionDir: string,
+    localProofsDir: string,
+  ) => Promise<{ exitCode: number }>;
+  /** Bake stamp date override (tests pin the date). */
+  bakeNow?: () => Date;
+  /** Remote transport seams passthrough (bake proof pull). */
+  remoteTransport?: RemoteTransportSeams;
   /** Progress heartbeat interval override (tests use a fake timer, never a real 30 s wait). */
   progressIntervalMs?: number;
   progressTimer?: ProgressTimerSeams;
@@ -1753,6 +1766,41 @@ export async function main(
       const outcome: { meaning?: string } = {};
       const code = await runCheckOrBuild(parsed, seams, outcome);
       return finish(code, outcome.meaning);
+    }
+    case "bake": {
+      // E06-S03: `skott bake` (remote via --remote/[remote].host/macOS,
+      // else local with SKOTT_COMPILER_TREE). --unsafe-no-sandbox is
+      // refused audited inside runBakeCli (never covers bake).
+      return finish(
+        await runBakeCli(
+          {
+            paths: parsed.paths,
+            remote: parsed.remote,
+            local: parsed.local,
+            json: parsed.json,
+            dryRun: parsed.dryRun,
+            unsafeNoSandbox: parsed.unsafeNoSandbox,
+          },
+          {
+            cwd: seams.cwd ?? process.cwd(),
+            env: seams.env ?? process.env,
+            platform: seams.platform ?? process.platform,
+            writeOut,
+            writeErr,
+            gate: seams.gate ?? defaultGateSeams(),
+            kernelRelease: seams.kernelRelease ?? osRelease(),
+            ...(seams.bakeNow !== undefined ? { now: seams.bakeNow } : {}),
+            ...(seams.bakeCheckFn !== undefined ? { checkFn: seams.bakeCheckFn } : {}),
+            ...(seams.sandboxRunner !== undefined ? { sandboxRunner: seams.sandboxRunner } : {}),
+            ...(seams.remoteSession !== undefined ? { remoteSession: seams.remoteSession } : {}),
+            ...(seams.remoteTransport !== undefined
+              ? { transportSeams: seams.remoteTransport }
+              : {}),
+            ...(seams.bakePullProofs !== undefined ? { pullProofs: seams.bakePullProofs } : {}),
+            ...(seams.remotePollMs !== undefined ? { remotePollMs: seams.remotePollMs } : {}),
+          },
+        ),
+      );
     }
     case "setup":
       return finish(await runSetup(parsed, seams));

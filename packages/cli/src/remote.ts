@@ -435,6 +435,22 @@ export function buildRsyncPullArgs(host: string, remoteFile: string, localDir: s
   ];
 }
 
+/** E06-S03: pull a finished remote bake's `proofs/` tree into the local project root (`<localRoot>/proofs/`). */
+export function pullRemoteProofs(opts: {
+  host: string;
+  remoteSessionDir: string;
+  localProofsDir: string;
+  seams?: RemoteTransportSeams;
+}): Promise<RemoteRunResult> {
+  assertSafeRemotePath(opts.remoteSessionDir.replace(/\/+$/, ""), "remoteSessionDir");
+  return pullFile(
+    opts.host,
+    `${opts.remoteSessionDir.replace(/\/+$/, "")}/proofs`,
+    opts.localProofsDir,
+    opts.seams ?? {},
+  );
+}
+
 function pullFile(
   host: string,
   remoteFile: string,
@@ -467,7 +483,24 @@ export function buildInnerRunSpec(jobSpec: JobSpec, sessionDir: string): RunSpec
   const first = args[0] ?? "";
   let argv: string[];
   if (RAW_REMOTE_BINARIES.has(first)) argv = [...args];
-  else if (jobSpec.command === "check" || jobSpec.command === "build") {
+  else if (jobSpec.command === "bake") {
+    // E06-S03: a remote bake runs the inner `skott bake` (proved
+    // checks inside the nested sandbox) writing proofs/ into the
+    // session dir; `--local` stops the inner dispatch re-selecting
+    // the session's [remote].host. The local client pulls proofs/
+    // back after the job (pullRemoteProofs).
+    const innerEntry = join(
+      dirname(sessionDir),
+      "skott-cli",
+      "packages",
+      "cli",
+      "dist",
+      "index.js",
+    );
+    argv = existsSync(innerEntry)
+      ? [process.execPath, innerEntry, "bake", ...args, "--local"]
+      : ["skott", "bake", ...args, "--local"];
+  } else if (jobSpec.command === "check" || jobSpec.command === "build") {
     // Inside the outer bwrap $HOME is tmpfs-hidden, so a ~/bin/skott
     // wrapper is invisible: install-remote also installs a tree copy
     // at <remote.dir>/skott-cli (outside $HOME); prefer its entry.
@@ -496,7 +529,10 @@ export function buildInnerRunSpec(jobSpec: JobSpec, sessionDir: string): RunSpec
   // its audit log + generated crate + Bazel outputs, so those host
   // paths are RW-bound at the outer layer (the inner sandbox then
   // re-binds them per its own policy).
-  const rwBinds = [join(sessionDir, ".skott")];
+  const rwBinds = [
+    join(sessionDir, ".skott"),
+    ...(jobSpec.command === "bake" ? [join(sessionDir, "proofs")] : []),
+  ];
   for (const key of ["SKOTT_COMPILER_TREE", "SKOTT_OUTPUT_USER_ROOT", "BAZELISK_HOME"] as const) {
     const v = env[key];
     if (typeof v === "string" && v.startsWith("/")) rwBinds.push(v);

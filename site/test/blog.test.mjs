@@ -173,6 +173,12 @@ function copySiteTo(tmp) {
   });
   symlinkSync(join(siteRoot, 'node_modules'), join(tmpSite, 'node_modules'), 'dir');
   symlinkSync(join(repoRoot, 'packages'), join(tmp, 'packages'), 'dir');
+  // E06-S03: the baked-proof stamp gate reads skott.toml, the
+  // workspace version and proofs/ at the temp repo root — stage
+  // them so temp builds exercise the same gate as production.
+  cpSync(join(repoRoot, 'skott.toml'), join(tmp, 'skott.toml'));
+  cpSync(join(repoRoot, 'package.json'), join(tmp, 'package.json'));
+  cpSync(join(repoRoot, 'proofs'), join(tmp, 'proofs'), { recursive: true });
   return tmpSite;
 }
 

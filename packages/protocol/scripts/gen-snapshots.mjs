@@ -15,6 +15,7 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  BakedProofSchema,
   CliEventSchema,
   CliResultSchema,
   DiagnosticSchema,
@@ -39,6 +40,7 @@ export function canonicalJson(value) {
 }
 
 export const FROZEN_SCHEMAS = [
+  ["BakedProof", BakedProofSchema],
   ["Diagnostic", DiagnosticSchema],
   ["SourceMapV1", SourceMapV1Schema],
   ["SkottToml", SkottTomlSchema],
@@ -47,6 +49,34 @@ export const FROZEN_SCHEMAS = [
 ];
 
 export const EXAMPLES = {
+  BakedProof: {
+    schemaVersion: 1,
+    id: "twice",
+    source: "site/src/data/samples/twice.skott",
+    sourceSha256: "a".repeat(64),
+    generatedSha256: "b".repeat(64),
+    generatedPath: "proofs/twice.rt",
+    check: { mode: "proved", exit: 0 },
+    diagnostics: [],
+    audit: { clean: true, findings: [] },
+    ticks: [
+      {
+        id: "link-1",
+        kind: "requires",
+        line: 2,
+        statement: "requires now(x) < 128;",
+        status: "proved",
+      },
+    ],
+    stamp: {
+      compilerRev: "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+      compilerSha256: "1fb28353a08fe399666b416240cea931f5c5ded699238903ab9fae31c066abea",
+      skottVersion: "0.1.0",
+      edition: "0.1",
+      date: "2026-12-21",
+      hostKernel: "5.15.0-208-generic",
+    },
+  },
   Diagnostic: {
     schemaVersion: 1,
     id: "diag-example-1",

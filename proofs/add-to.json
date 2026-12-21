@@ -1,0 +1,55 @@
+{
+  "schemaVersion": 1,
+  "id": "add-to",
+  "source": "site/src/data/samples/add-to.skott",
+  "sourceSha256": "16d7c841d0493660bdca3bee452a473ae5d95210560d8319f3f6ce801df7821e",
+  "generatedSha256": "1a7deb63cec6554761c5a9d8ab80df5f404ff8e61d9ff1a4746ded5e707a8df0",
+  "generatedPath": "proofs/add-to.rt",
+  "check": {
+    "mode": "proved",
+    "exit": 0
+  },
+  "diagnostics": [],
+  "audit": {
+    "clean": true,
+    "findings": []
+  },
+  "ticks": [
+    {
+      "id": "contract-1",
+      "kind": "requires",
+      "line": 2,
+      "statement": "requires old(x) + d < 256;",
+      "status": "proved"
+    },
+    {
+      "id": "contract-2",
+      "kind": "ensures",
+      "line": 3,
+      "statement": "ensures result == old(x) + d;",
+      "status": "proved"
+    },
+    {
+      "id": "contract-3",
+      "kind": "ensures",
+      "line": 4,
+      "statement": "ensures new(x) == result;",
+      "status": "proved"
+    },
+    {
+      "id": "contract-4",
+      "kind": "ensures",
+      "line": 11,
+      "statement": "ensures result == 15;",
+      "status": "proved"
+    }
+  ],
+  "stamp": {
+    "compilerRev": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "compilerSha256": "1fb28353a08fe399666b416240cea931f5c5ded699238903ab9fae31c066abea",
+    "skottVersion": "0.1.0",
+    "edition": "0.1",
+    "date": "2026-12-21",
+    "hostKernel": "5.15.0-208-generic"
+  }
+}

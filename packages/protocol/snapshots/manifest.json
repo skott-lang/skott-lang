@@ -1,6 +1,11 @@
 {
   "schemaVersion": 1,
   "schemas": {
+    "BakedProof": {
+      "example": "baked-proof.example.json",
+      "schema": "baked-proof.schema.json",
+      "sha256": "efc0559deae0148300975e21259686dfb9b3216dfc37627fe975262c5991e1ff"
+    },
     "CliEvent": {
       "example": "cli-event.example.json",
       "schema": "cli-event.schema.json",

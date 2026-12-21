@@ -21,6 +21,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
+  BakedProofSchema,
   CliEventSchema,
   CliResultSchema,
   DiagnosticSchema,
@@ -41,6 +42,7 @@ const repoRoot = join(here, "..", "..", "..");
 const EXPECTED_SCHEMA_VERSION = 1;
 
 const FROZEN: ReadonlyArray<readonly [string, z.ZodType]> = [
+  ["BakedProof", BakedProofSchema],
   ["Diagnostic", DiagnosticSchema],
   ["SourceMapV1", SourceMapV1Schema],
   ["SkottToml", SkottTomlSchema],
@@ -78,7 +80,7 @@ function loadManifest(): Manifest {
   return JSON.parse(readFileSync(join(snapshotsDir, "manifest.json"), "utf8")) as Manifest;
 }
 
-test("AC1: snapshots/ holds exactly the five v1 schema+example pairs and a manifest (no Job/PolicyDecision/AuditRecord/ErrorObject)", () => {
+test("AC1: snapshots/ holds exactly the six v1 schema+example pairs and a manifest (no Job/PolicyDecision/AuditRecord/ErrorObject)", () => {
   const expectedFiles = [
     "manifest.json",
     ...FROZEN.flatMap(([name]) => {
@@ -92,6 +94,7 @@ test("AC1: snapshots/ holds exactly the five v1 schema+example pairs and a manif
   assert.deepEqual(readdirSync(snapshotsDir).sort(), expectedFiles);
   const manifest = loadManifest();
   assert.deepEqual(Object.keys(manifest.schemas).sort(), [
+    "BakedProof",
     "CliEvent",
     "CliResult",
     "Diagnostic",

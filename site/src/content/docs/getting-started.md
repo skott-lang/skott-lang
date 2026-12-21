@@ -33,12 +33,22 @@ checking hello/main.skott … 2 contracts: 2 proved  (checked by Rattle on the g
 
 Hover, focus or tap the check tick on an `ensures` line to see why it holds. A contract such as `requires amount > 0` must hold for every call, and `ensures` states what the call guarantees afterwards:
 
-```skott title="Deposit with a proved contract"
-mut fn Deposit(id: u32, amount: u64): Result<(), BankError>
-  ensures Cents: this.Total() == old(this.Total()) + amount;
+```skott bake=twice-doc title="Twice with proved contracts"
+pub total fn Twice(x: in u32): u32
+  requires now(x) < 128;
+  ensures result == now(x) + now(x);
+{
+    *x * 2
+}
+
+total fn main(): u8
+  ensures result == 6;
+{
+    Twice(&3) as u8
+}
 ```
 
-When the checker proves the contract it reports: `ensures Cents: this.Total() == old(this.Total()) + amount` holds for every call (checked by Rattle on the generated .rt).
+When the checker proves the contract it reports: `ensures result == now(x) + now(x)` holds for every call (checked by Rattle on the generated .rt).
 
 **Measure yours:** Illustrative numbers never replace your own workload. Run `skott check` on your project and keep the output.
 
