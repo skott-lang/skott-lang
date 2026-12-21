@@ -1,0 +1,6 @@
+skott: vowels=1 consonants=4
+translator: vowels=3 consonants=7
+rust: vowels=1 consonants=3
+corpus: vowels=2 consonants=4
+fizzbuzz: vowels=2 consonants=6
+total vowels: 9

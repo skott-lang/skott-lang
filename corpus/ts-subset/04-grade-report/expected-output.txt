@@ -1,0 +1,8 @@
+Ada: 82 (B)
+Ben: 47 (F)
+Cleo: 91 (A)
+Dev: 63 (D)
+Erin: 74 (C)
+Finn: 58 (F)
+class average: 69.2
+passing: 1 A grades, best is Cleo

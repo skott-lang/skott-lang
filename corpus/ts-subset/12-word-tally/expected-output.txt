@@ -1,0 +1,6 @@
+rust: 3
+skott: 3
+corpus: 2
+check: 1
+distinct: 4
+most frequent: rust

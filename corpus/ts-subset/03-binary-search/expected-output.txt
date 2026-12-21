@@ -1,0 +1,7 @@
+value 3 at index 0
+value 24 at index 4
+value 63 at index 9
+value 91 at index 12
+value 50 not found
+value 0 not found
+hits: 4

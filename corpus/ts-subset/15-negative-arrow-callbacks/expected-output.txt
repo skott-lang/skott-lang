@@ -1,0 +1,14 @@
+doubled: value 6
+doubled: value 16
+doubled: value 10
+doubled: value 24
+doubled: value 14
+doubled: value 40
+large: value 12
+large: value 20
+large doubled: value 24
+large doubled: value 40
+doubled count: 6
+first doubled: 6
+sum: 55
+sum of doubled: 110
