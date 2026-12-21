@@ -9,7 +9,7 @@
  * Exit 0 = all cases pass.
  */
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,6 +49,23 @@ allOk &= runCase('"not found" licence fails (must be excluded)', (d) => {
   writeFileSync(join(d, "data.jsonl"), "{}\n");
 }, 1);
 allOk &= runCase("missing LICENSES.csv fails", () => {}, 1);
+allOk &= runCase("symlink entry fails even when its target is listed", (d) => {
+  writeFileSync(join(d, "real.jsonl"), "{}\n");
+  symlinkSync(join(d, "real.jsonl"), join(d, "link.jsonl"));
+  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}real.jsonl,MIT,probe,false\n`);
+}, 1);
+allOk &= runCase("licence TBD fails (placeholder)", (d) => {
+  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}data.jsonl,TBD,probe,false\n`);
+  writeFileSync(join(d, "data.jsonl"), "{}\n");
+}, 1);
+allOk &= runCase("licence Unknown fails (placeholder, case-insensitive)", (d) => {
+  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}data.jsonl,Unknown,probe,false\n`);
+  writeFileSync(join(d, "data.jsonl"), "{}\n");
+}, 1);
+allOk &= runCase("licence n/a fails (placeholder)", (d) => {
+  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}data.jsonl,n/a,probe,false\n`);
+  writeFileSync(join(d, "data.jsonl"), "{}\n");
+}, 1);
 
 if (!allOk) {
   console.error("FAIL: check-licenses.test");

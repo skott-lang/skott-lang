@@ -91,6 +91,15 @@ cc324af070c2ecbfd324a30884d2f951a7ff756aba85cb811a6ec436933bb046  qwen2.5-coder-
 77665ea4815999596525c636fbeb56ba8b080b46ae85efef4f0d986a139834d7  SmolLM2-1.7B-Instruct-Q4_K_M.gguf
 ```
 
+Scored non-chosen candidates — card licence record (each card
+HTTP 200, licence line and check date 2026-12-21):
+
+| Candidate | Card URL | Recorded licence line | Checked |
+| --- | --- | --- | --- |
+| Qwen/Qwen2.5-0.5B-Instruct | https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct | `license: apache-2.0` | 2026-12-21 |
+| Qwen/Qwen2.5-Coder-1.5B-Instruct | https://huggingface.co/Qwen/Qwen2.5-Coder-1.5B-Instruct | `license: apache-2.0` | 2026-12-21 |
+| HuggingFaceTB/SmolLM2-1.7B-Instruct | https://huggingface.co/HuggingFaceTB/SmolLM2-1.7B-Instruct | `license: apache-2.0` | 2026-12-21 |
+
 No candidate is anywhere near PREREG.md's held-out bar (90%) —
 that bar is not applied to the dev split or to base models; these
 scores only rank the bases for the fine-tuning spike. No
@@ -103,17 +112,23 @@ attention — flash-attention does not support Turing sm_75;
 `jeeves/train/qlora-probe.py`): 20 steps, seq len 1024, batch 1,
 NF4 + double quant, LoRA r16, gradient checkpointing, synthetic
 text (no licensed training dataset exists yet — see AC2 below).
-Peak VRAM is `torch.cuda.max_memory_allocated`:
+Three peaks are recorded per run: `torch.cuda.max_memory_allocated`,
+`torch.cuda.max_memory_reserved`, and a background-thread sampled
+nvidia-smi peak (every 0.25 s). **The fit verdict uses the largest
+of the three** (`peak_vram_bytes_largest` in the probe output):
 
-| Finalist | Peak VRAM (measured) | nvidia-smi end | Fits 8 GB |
-| --- | --- | --- | --- |
-| Qwen/Qwen2.5-1.5B-Instruct | 3,192,974,336 B (3.19 GB) | 3663 MiB | yes |
-| HuggingFaceTB/SmolLM2-1.7B-Instruct | 1,899,237,376 B (1.90 GB) | 2295 MiB | yes |
+| Finalist | Allocated peak | Reserved peak | nvidia-smi sampled peak | Largest (verdict) | Fits 8 GB |
+| --- | --- | --- | --- | --- | --- |
+| Qwen/Qwen2.5-1.5B-Instruct (re-run 2026-12-21 with three-peak probe) | 3,192,974,336 B (3.19 GB) | 3,598,712,832 B (3.60 GB) | 3663 MiB (3.84 GB) | 3,840,933,888 B (3.84 GB) | yes |
+| HuggingFaceTB/SmolLM2-1.7B-Instruct (first probe: allocated only) | 1,899,237,376 B (1.90 GB) | not recorded | 2295 MiB end snapshot (not sampled) | ≥1.90 GB (largest not measured) | yes (by allocated; >4× margin) |
 
 Finalists were the dev-score leader and the largest candidate;
 both completed the measured QLoRA pass, so no candidate was
 excluded by fit. The 0.5B and Coder-1.5B bases scored below the
-leader and were not carried into QLoRA measurement.
+leader and were not carried into QLoRA measurement — **fit was
+measured only for the two finalists**. Their fit is therefore
+unproven, and a candidate must be fit-measured on this 8 GB card
+before any future candidacy claim for it.
 
 ### Choice
 
@@ -130,9 +145,10 @@ leader and were not carried into QLoRA measurement.
 - Knowledge cutoff: not stated on the model card (checked
   2026-12-21).
 - Why: highest dev-split score (5/30 exact-argv, 16.7%) among the
-  licence-passing candidates, and its measured QLoRA peak VRAM
-  (3.19 GB) fits the 8 GB RTX 2080 Super on r141. Credited in
-  `NOTICE`.
+  licence-passing candidates, and its measured QLoRA peaks
+  (allocated 3.19 GB, reserved 3.60 GB, sampled nvidia-smi
+  3663 MiB; largest 3.84 GB) fit the 8 GB RTX 2080 Super on r141.
+  Credited in `NOTICE`.
 
 Runtime tuple for this choice (updates the PENDING rows above):
 llama.cpp server 1.2.0-dev build 13572 on r141 (Vulkan), seed 42

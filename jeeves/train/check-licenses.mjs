@@ -9,10 +9,15 @@
  *     files in the directory (LICENSES.csv itself excluded);
  *   - every listed file exists; every data file is listed exactly
  *     once (compared by project-relative style path under data/);
- *   - every row has a non-empty licence and excluded=false — files
+ *   - every row has a recorded licence and excluded=false — files
  *     derived from Mathlib or with a "not found" licence must be
- *     EXCLUDED from the dataset, never listed as usable rows; a
- *     licence cell containing "not found" (any case) fails the gate.
+ *     EXCLUDED from the dataset, never listed as usable rows;
+ *   - placeholder licence values fail the gate (case-insensitive):
+ *     empty, "unknown", "TBD", "n/a", or any cell containing
+ *     "not found";
+ *   - non-regular dataset entries fail the gate: symlinks and
+ *     devices/sockets/FIFOs are never silently skipped (a skipped
+ *     symlink is unrecorded training data).
  *
  * An empty dataset (header only, no data files) passes: 0 == 0.
  *
@@ -26,7 +31,7 @@ import { fileURLToPath } from "node:url";
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const HEADER = "path,licence,source,excluded";
 
-function collectFiles(dir, base, out) {
+function collectFiles(dir, base, out, fail) {
   let entries;
   try {
     entries = readdirSync(dir, { withFileTypes: true });
@@ -36,15 +41,23 @@ function collectFiles(dir, base, out) {
   }
   for (const entry of entries) {
     const full = join(dir, entry.name);
+    const rel = relative(base, full).split("\\").join("/");
     if (entry.isDirectory()) {
-      if (!collectFiles(full, base, out)) return false;
+      if (!collectFiles(full, base, out, fail)) return false;
     } else if (entry.isFile()) {
-      const rel = relative(base, full).split("\\").join("/");
       if (rel !== "LICENSES.csv") out.push(rel);
+    } else if (entry.isSymbolicLink()) {
+      // Dirent links are neither file nor dir: fail closed, never skip.
+      fail(`${rel}: symlink entries are not allowed in the dataset (replace with a regular file and record its licence)`);
+    } else {
+      fail(`${rel}: non-regular dataset entries are not allowed (only regular files and directories)`);
     }
   }
   return true;
 }
+
+/** Placeholder licence spellings that record nothing (case-insensitive). */
+const PLACEHOLDER_LICENCES = new Set(["", "unknown", "tbd", "n/a", "not found"]);
 
 /** Minimal CSV row split: fields in this gate never contain commas or quotes. */
 function splitRow(line) {
@@ -85,7 +98,7 @@ function main() {
   });
 
   const files = [];
-  if (!collectFiles(dataDir, dataDir, files)) {
+  if (!collectFiles(dataDir, dataDir, files, fail)) {
     process.exitCode = 1;
     return;
   }
@@ -98,8 +111,9 @@ function main() {
     if (row.path.length === 0) { fail("row with empty path"); continue; }
     if (listed.has(row.path)) fail(`duplicate row for ${row.path}`);
     listed.add(row.path);
-    if (row.licence.length === 0) fail(`${row.path}: licence is empty`);
-    if (/not found/i.test(row.licence)) fail(`${row.path}: licence "not found" — file must be excluded from the dataset, not listed`);
+    if (PLACEHOLDER_LICENCES.has(row.licence.toLowerCase()) || /not found/i.test(row.licence)) {
+      fail(`${row.path}: licence ${JSON.stringify(row.licence)} is a placeholder — record the real licence or exclude the file from the dataset`);
+    }
     if (row.excluded !== "false") fail(`${row.path}: excluded must be "false" for dataset files, got ${JSON.stringify(row.excluded)}`);
     if (!existsSync(join(dataDir, row.path))) fail(`${row.path}: listed file does not exist in the dataset`);
     if (/mathlib/i.test(row.source) || /mathlib/i.test(row.path)) fail(`${row.path}: Mathlib-derived files are excluded from the dataset`);
