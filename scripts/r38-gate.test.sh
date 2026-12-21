@@ -210,6 +210,44 @@ check "json-boundary r141 HOME probe fails loud on empty" 0 $?
 grep -q 'libfuzzer-structure-aware-uninstrumented' "$ROOT/scripts/r38-gate.sh" && grep -q 'floor 100' "$ROOT/rt-libs/json/test/check-docs.py"
 check "fuzz evidence honest label + cov floor in check-docs" 0 $?
 
+# 9. E05-S03 AC2a: benchmark host decision gate. While docs/bench-host.md
+#    is absent the gate exits 3 before any ssh; `incremental` (E05-S01)
+#    additionally refuses until its timings land. Usage still exits 2.
+SKOTT_BENCH_HOST_DOC="$TMP/absent-bench-host.md" "$ROOT/scripts/r38-gate.sh" corpus-dev >/dev/null 2>&1
+check "bench-host absent: corpus-dev exits 3 (AC2a)" 3 $?
+SKOTT_BENCH_HOST_DOC="$ROOT/docs/bench-host.md" "$ROOT/scripts/r38-gate.sh" incremental >/dev/null 2>&1
+check "incremental with host doc: exits 3 (E05-S01 not implemented)" 3 $?
+grep -qi 'decision date' "$ROOT/docs/bench-host.md" && grep -qi 'nutoanan' "$ROOT/docs/bench-host.md"
+check "bench-host.md records decision date + decider" 0 $?
+SKOTT_BENCH_HOST_DOC="$TMP/absent-bench-host.md" "$ROOT/scripts/r38-gate.sh" >/dev/null 2>&1
+check "no-arg usage still exits 2 despite absent host doc" 2 $?
+
+# 10. E05-S03 installer fail-closed branches (scripts/install-verus-r141.sh):
+#     root -> 4, non-skott user -> 4, zip sha mismatch -> 3 with nothing
+#     unpacked. Stubbed `id` + temp roots: no network, no /data writes.
+VERUS_STUB="$TMP/verus-stubbin"; mkdir -p "$VERUS_STUB"
+cat > "$VERUS_STUB/id" <<'STUB_EOF'
+#!/bin/sh
+case "${1:-}" in
+  -u) echo "${FAKE_UID:-1000}" ;;
+  -un) echo "${FAKE_USER:-skott}" ;;
+  *) echo "stub-id" ;;
+esac
+STUB_EOF
+chmod +x "$VERUS_STUB/id"
+printf 'not-the-pinned-zip' > "$TMP/fake-verus.zip"
+FAKE_UID=0 PATH="$VERUS_STUB:$PATH" SKOTT_VERUS_ROOT="$TMP/vroot" SKOTT_VERUS_RUSTUP_ROOT="$TMP/rrust" \
+  VERUS_ZIP="$TMP/fake-verus.zip" bash "$ROOT/scripts/install-verus-r141.sh" >/dev/null 2>&1
+check "install-verus refuses root (exit 4)" 4 $?
+FAKE_UID=1000 FAKE_USER=other PATH="$VERUS_STUB:$PATH" SKOTT_VERUS_ROOT="$TMP/vroot" SKOTT_VERUS_RUSTUP_ROOT="$TMP/rrust" \
+  VERUS_ZIP="$TMP/fake-verus.zip" bash "$ROOT/scripts/install-verus-r141.sh" >/dev/null 2>&1
+check "install-verus refuses non-skott user (exit 4)" 4 $?
+FAKE_UID=1000 FAKE_USER=skott PATH="$VERUS_STUB:$PATH" SKOTT_VERUS_ROOT="$TMP/vroot" SKOTT_VERUS_RUSTUP_ROOT="$TMP/rrust" \
+  VERUS_ZIP="$TMP/fake-verus.zip" bash "$ROOT/scripts/install-verus-r141.sh" >/dev/null 2>&1
+check "install-verus refuses zip sha mismatch (exit 3)" 3 $?
+[ ! -e "$TMP/vroot/verus-x86-linux/verus" ] && ok=0 || ok=1
+check "install-verus unpacks nothing on sha mismatch" 0 $ok
+
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
 exit "$fails"

@@ -18,6 +18,7 @@
     "@skott-lang/jeeves": "workspace:*",
     "@skott-lang/policy-sandbox": "workspace:*",
     "@skott-lang/protocol": "workspace:*",
-    "@skott-lang/transpiler": "workspace:*"
+    "@skott-lang/transpiler": "workspace:*",
+    "zod": "4.6.7"
   }
 }

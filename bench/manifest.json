@@ -1,0 +1,36 @@
+{
+  "manifestVersion": 1,
+  "hosts": {
+    "buildHost": "r38",
+    "runHost": "r141"
+  },
+  "hostLoadThresholdLoad1m": 4,
+  "pins": {
+    "verus": {
+      "version": "0.2026.12.20.7c69201",
+      "releaseZipSha256": "eadaef1792343e7bb8c220d63411d228d898085f5a66bca79e15754cf443b365",
+      "binarySha256": "e3ae645e2621ca57ad29425dbd440fde8ea6e9616b051daf8d08951849530cb8"
+    },
+    "rust": {
+      "toolchain": "1.100.1-x86_64-unknown-linux-gnu",
+      "rustcSha256": "4b5fa0c9e8728ad557ac46724cfeee63b8e5849dd3c3e93f9f21ff32967730df",
+      "rustcVersionOutputSha256": "fe42589528a60ccc76afa988855ba06100ffea2da4b0ca92661d100f42268b1d"
+    },
+    "z3": {
+      "version": "4.16.0",
+      "sha256": "e583c4186a45e72411fa2cb2048401eed03f0f8e5f24694676a8f6271a50b765"
+    }
+  },
+  "paths": {
+    "verusBinary": "/data/skott-run/verus/0.2026.12.20.7c69201/verus-x86-linux/verus",
+    "z3Binary": "/data/skott-run/verus/0.2026.12.20.7c69201/verus-x86-linux/z3",
+    "releaseZip": "/data/skott-run/verus/0.2026.12.20.7c69201/verus-0.2026.12.20.7c69201-x86-linux.zip",
+    "rustcBinary": "/data/skott-run/verus-rustup/rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/rustc",
+    "verusRustupHome": "/data/skott-run/verus-rustup/rustup",
+    "verusCargoHome": "/data/skott-run/verus-rustup/cargo",
+    "verusToolchain": "1.100.1-x86_64-unknown-linux-gnu",
+    "rattleRustupHome": "/data/skott/toolchain/rustup",
+    "rattleCargoHome": "/data/skott/toolchain/cargo",
+    "rattleToolchain": "nightly-2026-08-15-x86_64-unknown-linux-gnu"
+  }
+}
