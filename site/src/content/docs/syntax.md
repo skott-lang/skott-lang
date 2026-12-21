@@ -14,8 +14,7 @@ order: 2
 | in / ref borrows | `fn F(in a: T, ref b: T)` | lowered | Borrows carry into the lowered form. |
 | mut fn | `mut fn Deposit(id: u32): Result<(), BankError>` | lowered | Mutable function, lowered with its contracts. |
 | requires / ensures | `requires amount > 0;` | lowered | Contracts are checked by Rattle. |
-| rt { ... } escape hatch | `rt { ... }` | passthrough | Passed through to .rt unchanged. |
-| trait declarations | `trait Shape { }` | rejected | Outside the subset; the build stops with a diagnostic. |
+| trait declarations | `trait Shape { }` | lowered | Lowered; super-trait bounds pass through raw. |
 
 ## Contracts
 
@@ -34,9 +33,9 @@ mut fn Deposit(id: u32, amount: u64): Result<(), BankError>
 A construct outside the subset stops the build and points at your `.skott` line.
 
 ```text title="Diagnostic (proposed)"
-error: construct `trait` is outside the Skott subset
+error: construct `struct` is outside the Skott subset
   --> hello/main.skott:12:1
    |
-12 | trait Shape { }
-   = help: remove the construct, or rewrite it inside the subset
+12 | struct Shape { }
+   = help: write `record` instead
 ```

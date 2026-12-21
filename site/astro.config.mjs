@@ -1,8 +1,7 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
 import { execFileSync } from 'node:child_process';
-import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import svelte from '@astrojs/svelte';
@@ -64,24 +63,14 @@ function rehypeCodeHeaders() {
 }
 
 /** Pagefind index (E06-S02 AC3): built after pages render, never in critical JS.
- * With a non-root SITE_BASE, index a staged copy nested under the base prefix so
- * result URLs already start with it; at '/' index dist directly. */
-function buildPagefind(distPath, base) {
+ * Index dist as-is at every SITE_BASE: stored result URLs stay site-relative
+ * ("docs/..."), Pagefind prefixes its own served base in the browser, and
+ * Search.astro normalises to exactly one prefix. (Staging a copy nested
+ * under the base double-prefixed results: stored path already carried
+ * "skott-lang/" and Pagefind prepended its script-dir base again.) */
+function buildPagefind(distPath) {
   const bin = join(here, 'node_modules/.bin/pagefind');
-  const outPath = join(distPath, 'pagefind');
-  const trimmed = base.replace(/^\/|\/$/g, '');
-  if (!trimmed) {
-    execFileSync(bin, ['--site', distPath], { cwd: here, stdio: 'inherit' });
-    return;
-  }
-  const stage = mkdtempSync(join(tmpdir(), 'skott-pagefind-'));
-  try {
-    const nested = join(stage, trimmed);
-    cpSync(distPath, nested, { recursive: true });
-    execFileSync(bin, ['--site', stage, '--output-path', outPath], { cwd: here, stdio: 'inherit' });
-  } finally {
-    rmSync(stage, { recursive: true, force: true });
-  }
+  execFileSync(bin, ['--site', distPath], { cwd: here, stdio: 'inherit' });
 }
 
 /** F-2 build guard: mock fixture values and gallery-only sample numbers must never reach dist. */
@@ -131,7 +120,7 @@ export default defineConfig({
             throw new Error(`dev-only route leaked into dist: ${target}`);
           }
           mockGuard(dir.pathname);
-          buildPagefind(dir.pathname, siteBase());
+          buildPagefind(dir.pathname);
         },
       },
     },

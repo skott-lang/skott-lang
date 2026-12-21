@@ -142,7 +142,18 @@ const uid = Math.random().toString(36).slice(2, 8);
         let closing = false;
         let closeTimer: ReturnType<typeof setTimeout> | undefined;
 
-        const withBasePath = (url: string) => (url.startsWith(base) ? url : `${base.replace(/\/$/, '')}/${url.replace(/^\//, '')}`);
+        // Pagefind may return a base-prefixed absolute path (its script is
+        // served under SITE_BASE), a bare relative path, or a leading-slash
+        // path: normalise to exactly one BASE_URL prefix at '/' and at
+        // '/skott-lang/' (indexing dist as-is keeps stored URLs relative).
+        const withBasePath = (url: string) => {
+          const trimmedBase = base.replace(/^\//, '').replace(/\/$/, '');
+          let path = url.split('?')[0]!.replace(/^\//, '');
+          if (trimmedBase && (path === trimmedBase || path.startsWith(`${trimmedBase}/`))) {
+            path = path.slice(trimmedBase.length).replace(/^\//, '');
+          }
+          return `/${trimmedBase ? `${trimmedBase}/` : ''}${path}`;
+        };
         // Animatable exit (mirrors MobileMenu.svelte): Escape/Enter/outside-
         // focus add .search-exit and restore `hidden` only after the 150ms
         // animation; reopening mid-exit cancels the pending hide. Every
