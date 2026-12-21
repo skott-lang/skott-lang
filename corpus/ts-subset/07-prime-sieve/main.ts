@@ -1,6 +1,6 @@
 // 07-prime-sieve — primes up to fifty by the sieve of Eratosthenes.
 // Provenance: adapted from the sieve example in TheAlgorithms/TypeScript,
-// https://github.com/TheAlgorithms/TypeScript/blob/master/src/maths/sieveOfEratosthenes.ts
+// https://github.com/TheAlgorithms/TypeScript/blob/master/maths/sieve_of_eratosthenes.ts
 // (MIT licence). Adapted: fixed bound, boolean-table form, printed report.
 const LIMIT: number = 50;
 

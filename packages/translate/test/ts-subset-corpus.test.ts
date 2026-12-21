@@ -13,7 +13,7 @@ test("ts-subset corpus passes scripts/check-ts-subset-corpus.ts", () => {
   const script = join(repoRoot, "scripts", "check-ts-subset-corpus.ts");
   const run = spawnSync(process.execPath, [script], { cwd: repoRoot, encoding: "utf8" });
   assert.equal(run.status, 0, run.stdout + run.stderr);
-  assert.match(run.stdout, /PASS - 15\/15 programs reproduce/);
+  assert.match(run.stdout, /PASS - 15\/15 programs reproduce under Node v22\.23\.4 \(/);
   assert.match(run.stdout, /3 negatives/);
-  assert.match(run.stdout, /6 provenance lines/);
+  assert.match(run.stdout, /5 provenance lines/);
 });

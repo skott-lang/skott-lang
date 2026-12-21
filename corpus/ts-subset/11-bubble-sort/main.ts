@@ -1,6 +1,6 @@
 // 11-bubble-sort — sort fixed tables with adjacent swaps.
 // Provenance: adapted from bubble sort in TheAlgorithms/TypeScript,
-// https://github.com/TheAlgorithms/TypeScript/blob/master/src/sorts/bubbleSort.ts
+// https://github.com/TheAlgorithms/TypeScript/blob/master/sorts/bubble_sort.ts
 // (MIT licence). Adapted: in-place sort with a swap counter and a driver
 // that prints both the input order and the sorted result.
 function bubbleSort(values: number[]): number {

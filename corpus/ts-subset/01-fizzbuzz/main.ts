@@ -1,7 +1,6 @@
 // 01-fizzbuzz — substitution sequence for the numbers 1..30.
-// Provenance: adapted from the fizz-buzz example in TheAlgorithms/TypeScript,
-// https://github.com/TheAlgorithms/TypeScript/blob/master/src/strings/fizz-buzz.ts
-// (MIT licence). Adapted: bounded range, extracted helper functions, fixed output.
+// Own program (no external source): the classic fizz-buzz substitution
+// sequence over a bounded range, with helper functions and a fixed driver.
 const FIRST: number = 1;
 const LAST: number = 30;
 

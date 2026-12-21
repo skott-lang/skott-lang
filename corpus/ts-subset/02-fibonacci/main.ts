@@ -1,6 +1,6 @@
 // 02-fibonacci — the first twenty Fibonacci numbers, built iteratively.
 // Provenance: adapted from the Fibonacci examples in TheAlgorithms/TypeScript,
-// https://github.com/TheAlgorithms/TypeScript/blob/master/src/maths/fibonacci.ts
+// https://github.com/TheAlgorithms/TypeScript/blob/master/maths/fibonacci.ts
 // (MIT licence). Adapted: iterative table build with checks and a fixed driver.
 const COUNT: number = 20;
 

@@ -1,6 +1,6 @@
 // 03-binary-search — locate values in a sorted table by halving.
 // Provenance: adapted from binary search in TheAlgorithms/TypeScript,
-// https://github.com/TheAlgorithms/TypeScript/blob/master/src/search/binarySearch.ts
+// https://github.com/TheAlgorithms/TypeScript/blob/master/search/binary_search.ts
 // (MIT licence). Adapted: fixed table, several probes, step counting.
 const TABLE: number[] = [3, 7, 11, 18, 24, 31, 42, 47, 55, 63, 71, 80, 91];
 
