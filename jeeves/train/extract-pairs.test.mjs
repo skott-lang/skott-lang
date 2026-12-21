@@ -9,6 +9,7 @@
  * Exit 0 = all cases pass.
  */
 import { spawnSync } from "node:child_process";
+import { cmpStr, licensesCsv, sortPairs } from "./extract-pairs.mjs";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, dirname } from "node:path";
@@ -62,6 +63,20 @@ try {
 
   const missing = run(join(dir, "does-not-exist"));
   check("missing root fails closed (exit 2)", missing.status === 2, String(missing.status));
+
+  // Round-2 determinism branches: pair order and LICENSES.csv bytes
+  // must not depend on input order (manifest sha256 reproduces).
+  const p1 = { file: "b/B.antt", declaration: "d", goal: "g", tactic: "rw", lemmas: ["x"] };
+  const p2 = { file: "a/A.antt", declaration: "d", goal: "g", tactic: "rw", lemmas: ["x"] };
+  check("sortPairs orders by file regardless of input order", JSON.stringify(sortPairs([p1, p2])) === JSON.stringify(sortPairs([p2, p1])) && sortPairs([p1, p2])[0].file === "a/A.antt");
+  check("cmpStr is codepoint, not locale", cmpStr("Z", "a") === -1 && cmpStr("a", "Z") === 1);
+  const rows = [
+    { path: "b/B.antt", licence: "MIT", sha256: "b".repeat(64) },
+    { path: "a/A.antt", licence: "Apache-2.0", sha256: "a".repeat(64) },
+  ];
+  check("licensesCsv sorted + stable", licensesCsv(rows) === licensesCsv([...rows].reverse()) && licensesCsv(rows).startsWith("path,licence,sha256\na/A.antt,"));
+  const r2run = run(dir);
+  check("second fixture run byte-identical stdout", r2run.status === 0 && r2run.out === r.out);
 } finally {
   rmSync(dir, { recursive: true, force: true });
 }
