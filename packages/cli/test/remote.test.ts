@@ -363,6 +363,63 @@ test("remote-tail: result diagnostics emitted as diagnostic events before result
   assert.equal(events[1]?.diagnostic?.message, "bad thing");
 });
 
+// Class guard (never-settles, terminal arm): for EVERY --since in
+// [0, terminalSeq+1] and 0/1/2-diagnostic jobs, each synthetic event
+// (diagnostic i, result) is emitted iff its own seq > since. A resume
+// landing mid-block (ssh drop after a diagnostic line) must still
+// reach the terminal result; suppression keyed to the block's first
+// seq wedged that case forever.
+test("remote-tail: --since resume sweep over diagnostic block never suppresses terminal (class guard)", () => {
+  const mkDiag = (id: string): Diagnostic => ({
+    schemaVersion: 1, id, severity: "error", phase: "parse", code: "E1", message: `bad ${id}`, file: "main.rt",
+    span: { startLine: 1, startCol: 1, endLine: 1, endCol: 4 }, origin: "skott", raw: "bad", compiler: { repo: "r", rev: "a".repeat(40) },
+  });
+  for (const nDiag of [0, 1, 2]) {
+    const root = mkdtempSync(join(tmpdir(), `skott-tail-sweep${nDiag}-`));
+    const jobsRoot = join(root, "jobs");
+    const id = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+    makeJob(
+      jobsRoot,
+      { schemaVersion: 1, id, kind: "check", state: "failed", createdAt: "t", host: "h", progress: { seq: 2, phase: "failed", lastLine: "exit 1" }, logPath: "x" },
+      [{ seq: 2, phase: "output", lastLine: "done", severity: "info" }],
+      { exit: 1, diagnostics: Array.from({ length: nDiag }, (_, i) => mkDiag(`d${i}`)), artifacts: [] },
+    );
+    const resultSeq = 3 + nDiag;
+    for (let since = 0; since <= resultSeq + 1; since++) {
+      const outs: string[] = [];
+      assert.equal(handleRemoteTail({ jobsRoot, jobId: id, since, writeOut: (t) => outs.push(t), writeErr: () => {} }), 0);
+      const events = outs.map((l) => RemoteEventSchema.parse(JSON.parse(l) as unknown));
+      const pairs = events.map((e) => [e.seq, e.kind] as const);
+      const expected: (readonly [number, string])[] = [];
+      if (2 > since) expected.push([2, "progress"]);
+      for (let i = 0; i < nDiag; i++) if (3 + i > since) expected.push([3 + i, "diagnostic"]);
+      if (resultSeq > since) expected.push([resultSeq, "result"]);
+      assert.deepEqual(pairs, expected, `nDiag=${nDiag} since=${since}`);
+    }
+  }
+  // Lost terminal: same rule at its own seq (progress seq 1 -> lost seq 2).
+  const root = mkdtempSync(join(tmpdir(), "skott-tail-sweep-lost-"));
+  const jobsRoot = join(root, "jobs");
+  const id = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  makeJob(jobsRoot, { schemaVersion: 1, id, kind: "check", state: "running", createdAt: "t", host: "h", progress: { seq: 1, phase: "running", lastLine: "go" }, logPath: "x", pid: 999999 }, [{ seq: 1, phase: "running", lastLine: "go", severity: "info" }]);
+  for (const [since, want] of [[0, true], [1, true], [2, false], [3, false]] as const) {
+    const outs: string[] = [];
+    assert.equal(handleRemoteTail({ jobsRoot, jobId: id, since, writeOut: (t) => outs.push(t), writeErr: () => {} }), 0);
+    assert.equal(outs.some((l) => l.includes("JOB_LOST")), want, `lost since=${since}`);
+  }
+});
+
+test("remote-run --dry-run with unsafe sessionDir exits 2 (builder throw caught at CLI boundary)", async () => {
+  const spec = JSON.stringify({ command: "check", args: ["main.rt"], jobId: "J1", sessionId: "S1", mode: "both" });
+  const errs: string[] = [];
+  const code = await main(["remote-run", "--remote", "skott@h", "--dry-run", spec, "/data/x;id"], {
+    cwd: mkdtempSync(join(tmpdir(), "skott-dryrun-")),
+    writeOut: () => {}, writeErr: (t) => errs.push(t),
+  });
+  assert.equal(code, 2);
+  assert.match(errs.join("\n"), /unsafe|session/);
+});
+
 test("remote-tail: missing job -> JOB_NOT_FOUND, corrupt job.json -> JOB_CORRUPT (distinct)", () => {
   const root = mkdtempSync(join(tmpdir(), "skott-tail-corrupt-"));
   const jobsRoot = join(root, "jobs");

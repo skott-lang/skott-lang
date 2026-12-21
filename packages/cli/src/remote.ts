@@ -496,9 +496,11 @@ export async function handleRemoteRun(opts: RemoteRunHandleOptions): Promise<num
  * seq-deduping consumer would drop a reused-seq terminal event), and
  * result diagnostics are emitted as their own `diagnostic` events
  * before the `result`. Allocation is a pure function of the stored
- * view, so re-emission for any `--since` below the terminal seq is
- * idempotent (same seqs); at/after the terminal seq nothing is
- * re-emitted.
+ * view, so re-emission is idempotent (same seqs). Suppression is
+ * PER-EVENT: each synthetic event is emitted iff its own seq >
+ * `since` — gating on the block's first seq instead would suppress
+ * the terminal result whenever a resume (ssh drop mid-response)
+ * lands on a diagnostic seq, wedging the client forever.
  */
 export function jobViewToRemoteEvents(view: JobView, sessionId?: string, now: string = new Date().toISOString(), since: number = 0): RemoteEvent[] {
   const events: RemoteEvent[] = view.entries.map((e) =>
@@ -515,56 +517,65 @@ export function jobViewToRemoteEvents(view: JobView, sessionId?: string, now: st
     }),
   );
   const lastSeq = events.length > 0 ? (events[events.length - 1]?.seq ?? view.progress.seq) : view.progress.seq;
-  let nextSeq = Math.max(lastSeq, view.progress.seq) + 1;
-  if (since >= nextSeq) return events;
+  const baseSeq = Math.max(lastSeq, view.progress.seq) + 1;
   const base = { ts: now, jobId: view.id, ...(sessionId !== undefined ? { sessionId } : {}) };
   if ((view.state === "succeeded" || view.state === "failed" || view.state === "cancelled") && view.result !== undefined) {
+    let seq = baseSeq;
     for (const d of view.result.diagnostics) {
+      if (seq > since) {
+        events.push(
+          RemoteEventSchema.parse({
+            ...base,
+            seq,
+            kind: "diagnostic",
+            phase: d.phase,
+            severity: d.severity,
+            lastLine: d.message,
+            diagnostic: d,
+          }),
+        );
+      }
+      seq++;
+    }
+    if (seq > since) {
       events.push(
         RemoteEventSchema.parse({
           ...base,
-          seq: nextSeq++,
-          kind: "diagnostic",
-          phase: d.phase,
-          severity: d.severity,
-          lastLine: d.message,
-          diagnostic: d,
+          seq,
+          kind: "result",
+          phase: view.state,
+          lastLine: `exit ${view.result.exit}`,
+          result: view.result,
         }),
       );
     }
-    events.push(
-      RemoteEventSchema.parse({
-        ...base,
-        seq: nextSeq,
-        kind: "result",
-        phase: view.state,
-        lastLine: `exit ${view.result.exit}`,
-        result: view.result,
-      }),
-    );
   } else if (view.state === "lost") {
     // AC4: lost ONLY when remote pid and result are both absent (getJob derives this).
-    events.push(
-      RemoteEventSchema.parse({
-        ...base,
-        seq: nextSeq,
-        kind: "error",
-        phase: "lost",
-        lastLine: "job lost: remote pid and result are both absent",
-        error: { code: "JOB_LOST", message: "job lost: remote pid and result are both absent", retryable: false },
-      }),
-    );
+    if (baseSeq > since) {
+      events.push(
+        RemoteEventSchema.parse({
+          ...base,
+          seq: baseSeq,
+          kind: "error",
+          phase: "lost",
+          lastLine: "job lost: remote pid and result are both absent",
+          error: { code: "JOB_LOST", message: "job lost: remote pid and result are both absent", retryable: false },
+        }),
+      );
+    }
   } else if (view.state === "failed" && view.error !== undefined) {
-    events.push(
-      RemoteEventSchema.parse({
-        ...base,
-        seq: nextSeq,
-        kind: "error",
-        phase: "failed",
-        lastLine: view.error.message,
-        error: view.error,
-      }),
-    );
+    if (baseSeq > since) {
+      events.push(
+        RemoteEventSchema.parse({
+          ...base,
+          seq: baseSeq,
+          kind: "error",
+          phase: "failed",
+          lastLine: view.error.message,
+          error: view.error,
+        }),
+      );
+    }
   }
   return events;
 }

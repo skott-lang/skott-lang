@@ -411,7 +411,13 @@ async function runRemoteRunCommand(parsed: ParsedArgs, seams: MainSeams): Promis
         console.error("[cli.remote-run dry-run] JobSpec parse failed", error);
       }
       if (spec !== null && typeof spec === "object") {
-        writeOut(JSON.stringify(buildRemoteRunSshArgs(parsed.remote, spec as never, sessionDir)));
+        try {
+          writeOut(JSON.stringify(buildRemoteRunSshArgs(parsed.remote, spec as never, sessionDir)));
+        } catch (error) {
+          console.error("[cli.remote-run dry-run] argv build refused", error);
+          writeErr("remote-run --dry-run refused: unsafe session dir/job id (see stderr log)");
+          return 2;
+        }
         return 0;
       }
       writeErr("remote-run --dry-run requires a parseable JobSpec JSON object");
