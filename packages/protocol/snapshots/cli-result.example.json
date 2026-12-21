@@ -1,0 +1,7 @@
+{
+  "command": "check",
+  "exit": 1,
+  "meaning": "proof failed",
+  "ok": false,
+  "schemaVersion": 1
+}

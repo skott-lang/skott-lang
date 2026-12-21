@@ -1,0 +1,36 @@
+{
+  "audit": {
+    "trusted": [
+      "rt-libs/json/exports"
+    ]
+  },
+  "compiler": {
+    "repo": "https://github.com/anthropics/rattle",
+    "rev": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    "sha256": "1fb28353a08fe399666b416240cea931f5c5ded699238903ab9fae31c066abea"
+  },
+  "escalation": {
+    "allow": false
+  },
+  "language": {
+    "edition": "0.1"
+  },
+  "policy": {
+    "allowWriteOutsideProject": false,
+    "network": "off"
+  },
+  "project": {
+    "name": "example",
+    "out": ".skott/out",
+    "sources": [
+      "src"
+    ]
+  },
+  "remote": {
+    "cpuset": "0-23",
+    "dir": "/data/skott-run",
+    "host": "skott@192.168.1.40",
+    "runHost": "skott@192.168.1.141"
+  },
+  "schemaVersion": 1
+}

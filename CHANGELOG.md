@@ -1,5 +1,23 @@
 # Changelog
 
+## protocol-v1 (E02-S11)
+
+- Frozen protocol v1 schemas with golden snapshots under
+  `packages/protocol/snapshots/` (JSON Schema generated via zod
+  `z.toJSONSchema`, example instances, and a hash manifest):
+  `Diagnostic`, `SourceMapV1`, `SkottToml`, `CliEvent` and
+  `CliResult`, each carrying `schemaVersion: 1`. Changing any of
+  these schemas fails `pnpm --filter protocol test` until the
+  snapshot is regenerated, `SCHEMA_VERSION` is bumped, the manifest
+  hashes are updated and an entry naming the schema is added here.
+- `SkottToml` is new and strict (unknown keys rejected, error names
+  the key): optional `[project]`, `[language]`, `[compiler]`,
+  `[remote]` (`host`, `runHost`, `dir`, `cpuset`), `[policy]`,
+  `[audit] trusted`, and `[escalation] allow` sections, parsed by
+  `parseSkottToml` in `@skott-lang/protocol`. `Job`,
+  `PolicyDecision`, `AuditRecord`, `ErrorObject` and the MCP tool
+  schemas are NOT frozen here (E03-S08).
+
 ## grammar-v1 (E02-S03)
 
 - Grammar coverage table published at `docs/grammar-coverage.md`, generated

@@ -1,9 +1,47 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  copyFileSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
+
+// The installer fingerprints packages/*/dist + package.json files. In the
+// real repo, sibling package tests running in parallel (pnpm -r) rewrite
+// dist files between the two runs, so the fingerprint drifts and the
+// idempotent branch flakes. Run the real script from a frozen fixture
+// tree that holds exactly the installer's local inputs instead.
+function fixtureRepo(): string {
+  const repoRoot = join(import.meta.dirname, "..", "..", "..");
+  const root = mkdtempSync(join(tmpdir(), "skott-installer-repo-"));
+  mkdirSync(join(root, "scripts"), { recursive: true });
+  mkdirSync(join(root, "packages", "cli", "dist"), { recursive: true });
+  for (const f of [
+    "package.json",
+    "pnpm-lock.yaml",
+    "pnpm-workspace.yaml",
+    "tsconfig.base.json",
+    ".npmrc",
+  ]) {
+    copyFileSync(join(repoRoot, f), join(root, f));
+  }
+  copyFileSync(
+    join(repoRoot, "scripts", "install-remote.sh"),
+    join(root, "scripts", "install-remote.sh"),
+  );
+  writeFileSync(
+    join(root, "packages", "cli", "package.json"),
+    '{"name":"@skott-lang/cli","version":"0.1.0"}\n',
+  );
+  writeFileSync(join(root, "packages", "cli", "dist", "index.js"), "// fixture\n");
+  return root;
+}
 
 // AC8 installer branch coverage with fake ssh/rsync/pnpm on PATH:
 // first run installs + writes the fingerprint marker; second run with
@@ -35,7 +73,7 @@ test("install-remote.sh: idempotent — second run reports no change and skips r
   );
   fake("rsync", `echo "rsync $*" >> "$FAKE_LOG"\nexit 0`);
   fake("pnpm", `echo "pnpm $*" >> "$FAKE_LOG"\nexit 0`);
-  const repoRoot = join(import.meta.dirname, "..", "..", "..");
+  const repoRoot = fixtureRepo();
   const script = join(repoRoot, "scripts", "install-remote.sh");
   const run = () =>
     spawnSync("bash", [script, "skott@fakehost"], {
@@ -94,7 +132,7 @@ test("install-remote.sh --role: sets host.role on install AND no-change paths; b
   );
   fake("rsync", `echo "rsync $*" >> "$FAKE_LOG"\nexit 0`);
   fake("pnpm", `echo "pnpm $*" >> "$FAKE_LOG"\nexit 0`);
-  const repoRoot = join(import.meta.dirname, "..", "..", "..");
+  const repoRoot = fixtureRepo();
   const script = join(repoRoot, "scripts", "install-remote.sh");
   const run = (args: string[]) =>
     spawnSync("bash", [script, ...args], {

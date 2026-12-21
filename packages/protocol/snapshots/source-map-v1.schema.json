@@ -1,0 +1,201 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "contractLinks": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "genSpan": {
+            "additionalProperties": false,
+            "properties": {
+              "endCol": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "endLine": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "startCol": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "startLine": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "startLine",
+              "startCol",
+              "endLine",
+              "endCol"
+            ],
+            "type": "object"
+          },
+          "id": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "requires",
+              "ensures",
+              "invariant",
+              "decreases"
+            ],
+            "type": "string"
+          },
+          "srcSpan": {
+            "additionalProperties": false,
+            "properties": {
+              "endCol": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "endLine": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "startCol": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              },
+              "startLine": {
+                "maximum": 9007199254740991,
+                "minimum": 1,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "startLine",
+              "startCol",
+              "endLine",
+              "endCol"
+            ],
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "srcSpan",
+          "genSpan"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "generated": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "generatedSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "kind": {
+      "const": "skott-rt",
+      "type": "string"
+    },
+    "schemaVersion": {
+      "const": 1,
+      "type": "number"
+    },
+    "segments": {
+      "items": {
+        "additionalProperties": false,
+        "properties": {
+          "genCol": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "genEndCol": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "genEndLine": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "genLine": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "name": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "srcCol": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "srcEndCol": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "srcEndLine": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          },
+          "srcLine": {
+            "maximum": 9007199254740991,
+            "minimum": 1,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "genLine",
+          "genCol",
+          "genEndLine",
+          "genEndCol",
+          "srcLine",
+          "srcCol",
+          "srcEndLine",
+          "srcEndCol"
+        ],
+        "type": "object"
+      },
+      "type": "array"
+    },
+    "source": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "sourceSha256": {
+      "pattern": "^[0-9a-f]{64}$",
+      "type": "string"
+    },
+    "version": {
+      "const": 1,
+      "type": "number"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "version",
+    "kind",
+    "source",
+    "generated",
+    "sourceSha256",
+    "generatedSha256",
+    "segments",
+    "contractLinks"
+  ],
+  "type": "object"
+}

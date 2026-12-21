@@ -10,6 +10,7 @@ import {
   LookupContractInputSchema,
   LookupLemmaInputSchema,
   PendingProofsInputSchema,
+  parseSkottToml,
   type AuditFinding,
   type AuditProofOutput,
   type ContractHit,
@@ -477,9 +478,12 @@ export function lookupContract(input: unknown, ctx: ReadToolsContext): LookupCon
 
 /**
  * Read `[audit] trusted = [...]` from `<projectRoot>/skott.toml`:
- * the machine-readable trusted-boundary allow-list (AC4). A missing
- * file/section yields `[]`; a malformed section fails closed.
- * `TRUSTED.md` prose is never read.
+ * the machine-readable trusted-boundary allow-list (AC4). The file
+ * is parsed and validated by the frozen protocol `SkottToml`
+ * schema (`parseSkottToml`, E02-S11) — never by a local regex — so
+ * a malformed value, a non-string entry, or any unknown key fails
+ * closed with the offending key named. A missing file/section
+ * yields `[]`. `TRUSTED.md` prose is never read.
  */
 export function readSkottTomlTrusted(projectRoot: string): string[] {
   const file = join(projectRoot, "skott.toml");
@@ -490,42 +494,11 @@ export function readSkottTomlTrusted(projectRoot: string): string[] {
   } catch (error) {
     return fail("[skott_audit_proof]", error);
   }
-  const sectionStart = text.search(/^\[audit\]\s*$/m);
-  if (sectionStart === -1) return [];
-  const rest = text.slice(sectionStart).split("\n").slice(1);
-  const sectionLines: string[] = [];
-  for (const line of rest) {
-    if (/^\[/.test(line.trim())) break;
-    sectionLines.push(line);
+  try {
+    return [...(parseSkottToml(text).audit?.trusted ?? [])];
+  } catch (error) {
+    return fail("[skott_audit_proof]", error);
   }
-  const section = sectionLines.join("\n");
-  const m = /trusted\s*=\s*\[([\s\S]*?)\]/.exec(section);
-  if (m === null) {
-    if (sectionLines.some((l) => /trusted/.test(l))) {
-      return fail(
-        "[skott_audit_proof]",
-        new SyntaxError("skott.toml [audit] trusted is malformed"),
-      );
-    }
-    return [];
-  }
-  const inner = m[1] ?? "";
-  const values: string[] = [];
-  const strRe = /"((?:[^"\\]|\\.)*)"|'([^']*)'/g;
-  let sm: RegExpExecArray | null;
-  let consumed = "";
-  while ((sm = strRe.exec(inner)) !== null) {
-    values.push(sm[1] ?? sm[2] ?? "");
-    consumed += sm[0];
-  }
-  const leftover = inner.replace(/[,\s]/g, "");
-  if (leftover !== consumed.replace(/[,\s]/g, "") && inner.trim() !== "") {
-    return fail(
-      "[skott_audit_proof]",
-      new SyntaxError("skott.toml [audit] trusted has non-string entries"),
-    );
-  }
-  return values;
 }
 
 const PROVED_FALSE_RE = /\bproved\s*=\s*(?:False|false)\b/g;
