@@ -1,14 +1,18 @@
 #!/usr/bin/env node
 /** `skott` CLI entry point: argv -> core services (actor "cli" defaulted by the parser only). */
-import { existsSync, readFileSync, readdirSync, type Dirent } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync, type Dirent } from "node:fs";
 import { release as osRelease } from "node:os";
-import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import {
   buildCheckSandboxArgv,
+  CompilerWorkspaceError,
   compilerCacheDir,
   FIRST_BUILD_MESSAGE,
   sanitizedCrateName,
+  seedBinaryPathOf,
+  type DoctorSeams,
+  type SandboxRunner,
 } from "@skott-lang/compiler-adapter";
 import type { SourceInput } from "@skott-lang/compiler-adapter";
 import {
@@ -24,7 +28,12 @@ import {
   type RunResult,
   type RunSpec,
 } from "@skott-lang/policy-sandbox";
-import { SCHEMA_VERSION, type JobSpec, type LemmaIndex } from "@skott-lang/protocol";
+import {
+  SCHEMA_VERSION,
+  type Diagnostic,
+  type JobSpec,
+  type LemmaIndex,
+} from "@skott-lang/protocol";
 import {
   COMMANDS,
   USAGE,
@@ -40,6 +49,9 @@ import type {
   LlmProvider,
 } from "@skott-lang/jeeves";
 import { runAskCommand } from "./ask.ts";
+import { runInitCommand } from "./init.ts";
+import { startProgressReporter, type ProgressTimerSeams } from "./progress.ts";
+import { mapAdapterDiagnostic, prepareSources } from "./transpile.ts";
 import { runConfigCommand, resolveHome } from "./config.ts";
 import { coreBuild, coreCheck, coreSetup } from "./core.ts";
 import { runDoctorCommand } from "./doctor.ts";
@@ -107,6 +119,13 @@ export interface MainSeams {
   jeevesLemmaIndex?: LemmaIndex;
   /** Escalation provider override (tests inject a counting stub); default built from escalation config. */
   jeevesEscalationProvider?: LlmProvider;
+  /** Doctor seams override (tests inject healthy/failing probes); default probes the host. */
+  doctorSeams?: DoctorSeams;
+  /** Compiler sandbox runner override (tests inject a counting double); default is policy-sandbox. */
+  sandboxRunner?: SandboxRunner;
+  /** Progress heartbeat interval override (tests use a fake timer, never a real 30 s wait). */
+  progressIntervalMs?: number;
+  progressTimer?: ProgressTimerSeams;
 }
 
 /**
@@ -134,7 +153,84 @@ function cliArgvForRequest(request: {
 
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
 
-function readSources(paths: string[], root: string): SourceInput[] {
+const AUX_DIRS = ["proofs", "specs"] as const;
+
+/**
+ * Auxiliary files sitting `proofs/` or `specs/` next to a source
+ * (E02-S08 backlog (a)): read recursively (depth-capped) into
+ * `SourceInput.aux` under crate-relative paths (`proofs/Lib.antt`),
+ * so contract programs prove through `skott check` exactly as
+ * through the adapter API. A missing aux dir is the normal state;
+ * an unreadable aux file is a usage error, never silently dropped.
+ */
+function readAuxFiles(
+  sourceAbs: string,
+  sourceDisplay: string,
+): { path: string; content: string }[] {
+  const sourceDir = dirname(sourceAbs);
+  const aux: { path: string; content: string }[] = [];
+  const walk = (dir: string, depth: number): void => {
+    // Fail closed past the cap (cap F1 class): a silently dropped subtree
+    // could hide aux the proof needs, turning a red check green.
+    if (depth > 4)
+      throw new UsageError(
+        `aux directory ${dir} for source ${sourceDisplay} exceeds max scan depth 4; refusing to silently drop deeper aux files under it`,
+      );
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      console.error(`[cli.check] reading aux dir ${dir} failed`, error);
+      throw new UsageError(`cannot read aux directory ${dir} for source ${sourceDisplay}`);
+    }
+    for (const e of entries) {
+      const abs = join(dir, e.name);
+      if (e.isSymbolicLink())
+        throw new UsageError(
+          `refusing to follow symlinked aux entry ${abs} for source ${sourceDisplay}`,
+        );
+      if (e.isDirectory()) walk(abs, depth + 1);
+      else if (!e.isFile())
+        throw new UsageError(
+          `aux entry ${abs} for source ${sourceDisplay} is neither file nor directory; refusing to silently drop it`,
+        );
+      else {
+        let content: string;
+        try {
+          content = readFileSync(abs, "utf8");
+        } catch (error) {
+          console.error(`[cli.check] reading aux file ${abs} failed`, error);
+          throw new UsageError(`cannot read aux file ${abs} for source ${sourceDisplay}`);
+        }
+        if (content.length > MAX_SOURCE_BYTES)
+          throw new UsageError(`aux file ${abs} exceeds ${MAX_SOURCE_BYTES} bytes`);
+        aux.push({ path: relative(sourceDir, abs).split(sep).join("/"), content });
+      }
+    }
+  };
+  for (const name of AUX_DIRS) {
+    const dir = join(sourceDir, name);
+    let st;
+    try {
+      st = lstatSync(dir);
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "ENOENT") continue;
+      console.error(`[cli.check] stating aux dir ${dir} failed`, error);
+      throw new UsageError(`cannot read aux directory ${dir} for source ${sourceDisplay}`);
+    }
+    if (st.isSymbolicLink())
+      throw new UsageError(
+        `refusing to follow symlinked aux directory ${dir} for source ${sourceDisplay}`,
+      );
+    if (!st.isDirectory())
+      throw new UsageError(`aux path ${dir} for source ${sourceDisplay} is not a directory`);
+    walk(dir, 0);
+  }
+  aux.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  return aux;
+}
+
+export function readSources(paths: string[], root: string): SourceInput[] {
   return paths.map((p) => {
     const abs = resolve(root, p);
     // Current-project scope (AC5a): a source outside the project root
@@ -153,8 +249,80 @@ function readSources(paths: string[], root: string): SourceInput[] {
     }
     if (content.length > MAX_SOURCE_BYTES)
       throw new UsageError(`source ${p} exceeds ${MAX_SOURCE_BYTES} bytes`);
-    return { path: p, content };
+    const aux = readAuxFiles(abs, p);
+    return aux.length > 0 ? { path: p, content, aux } : { path: p, content };
   });
+}
+
+const SOURCE_EXTENSIONS = [".skott", ".rt", ".rs"] as const;
+const DISCOVERY_SKIP = new Set(["node_modules", ".git", ".skott", "dist"]);
+
+/**
+ * Project-relative `.skott`/`.rt`/`.rs` files under `root` (bounded walk, sorted).
+ * Fail-closed chokepoint (cap F1): ANY scan failure, depth-cap hit, or
+ * symlinked entry throws — a subtree that was never scanned must never
+ * read as "no (more) sources", or `check` exits 0 on unchecked files.
+ */
+export function collectProjectSources(root: string): string[] {
+  const found: string[] = [];
+  const walk = (dir: string, depth: number): void => {
+    if (depth > 6)
+      throw new UsageError(
+        `project scan exceeded max depth 6 at ${dir}; refusing to skip the unscanned subtree under it`,
+      );
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      console.error(`[cli.check] scanning ${dir} for sources failed`, error);
+      throw new UsageError(`cannot scan project directory ${dir} for sources`);
+    }
+    for (const e of entries) {
+      const abs = join(dir, e.name);
+      if (e.isSymbolicLink())
+        throw new UsageError(`refusing to follow symlinked entry ${abs} during project scan`);
+      if (e.isFile() && SOURCE_EXTENSIONS.some((ext) => e.name.endsWith(ext)))
+        found.push(relative(root, abs).split(sep).join("/"));
+      else if (e.isDirectory() && !DISCOVERY_SKIP.has(e.name)) walk(abs, depth + 1);
+      else if (
+        !e.isFile() &&
+        !e.isDirectory() &&
+        SOURCE_EXTENSIONS.some((ext) => e.name.endsWith(ext))
+      )
+        throw new UsageError(
+          `project entry ${abs} looks like a source but is neither file nor directory; refusing to silently skip it`,
+        );
+    }
+  };
+  walk(root, 0);
+  found.sort();
+  return found;
+}
+
+/**
+ * Expand check/build path args: a directory arg (one batch
+ * `skott check <dir>`, E02-S08 AC2) expands to the sources under
+ * it; anything else (files, missing paths) passes through to the
+ * reader, which reports it precisely.
+ */
+function expandSourcePaths(paths: readonly string[], root: string): string[] {
+  const out: string[] = [];
+  for (const p of paths) {
+    const abs = resolve(root, p);
+    let isDir = false;
+    try {
+      isDir = statSync(abs).isDirectory();
+    } catch {
+      isDir = false;
+    }
+    if (isDir) out.push(...collectProjectSources(abs).map((rel) => join(relative(root, abs), rel)));
+    else out.push(p);
+  }
+  return out;
+}
+
+function formatDiagnosticLine(d: Diagnostic): string {
+  return `${d.file}:${d.span.startLine}:${d.span.startCol} ${d.code} ${d.message}`;
 }
 
 /**
@@ -389,39 +557,55 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   }
 }
 
-/**
- * E02-S04 AC5: does the project tree contain any `.skott` file?
- * Bounded walk (depth-capped, skips VCS/deps/output dirs); a read
- * failure is logged and treated as "not empty" (fail open to the
- * normal check path, never a silent empty claim).
- */
-function projectHasSkottFiles(root: string): boolean {
-  const skip = new Set(["node_modules", ".git", ".skott", "dist"]);
-  const walk = (dir: string, depth: number): boolean => {
-    if (depth > 6) return false;
-    let entries: Dirent[];
-    try {
-      entries = readdirSync(dir, { withFileTypes: true });
-    } catch (error) {
-      console.error(`[cli.check] scanning ${dir} for .skott files failed`, error);
-      return true; // unknown: do not claim the empty state
-    }
-    for (const e of entries) {
-      if (e.isFile() && e.name.endsWith(".skott")) return true;
-      if (e.isDirectory() && !skip.has(e.name) && walk(join(dir, e.name), depth + 1)) return true;
-    }
-    return false;
-  };
-  return walk(root, 0);
-}
-
 async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
   const root = seams.cwd ?? process.cwd();
-  // E02-S04 AC5: no `.skott` files and no explicit paths -> the
+  // `--mode` is validated at the boundary (E02-S08 AC2): anything but
+  // unproved|proved|both is a usage error before any dispatch.
+  const modeValue: string = parsed.mode ?? "both";
+  if (modeValue !== "unproved" && modeValue !== "proved" && modeValue !== "both") {
+    writeErr(
+      `skott ${parsed.command}: --mode must be unproved, proved or both, got ${JSON.stringify(parsed.mode)}`,
+    );
+    return EXIT_CODES.usage;
+  }
+  // Source discovery (E02-S08 AC2): with no path args, check/build
+  // the project's own .skott/.rt/.rs files; a directory arg expands
+  // to the sources under it (one batch `skott check <dir>`).
+  let discovered: string[] = [];
+  let discoveryFailed = false;
+  let discoveryError = "";
+  if (parsed.paths.length === 0) {
+    try {
+      discovered = collectProjectSources(root);
+    } catch (error) {
+      console.error("[cli.check] project source discovery failed", error);
+      discoveryFailed = true; // never claim the empty state on a failed scan
+      discoveryError = error instanceof Error ? error.message : "project source scan failed";
+    }
+  }
+  const mode = modeValue as "both" | "unproved" | "proved";
+  let sourcePaths: string[];
+  try {
+    sourcePaths = parsed.paths.length > 0 ? expandSourcePaths(parsed.paths, root) : discovered;
+  } catch (error) {
+    if (error instanceof UsageError) {
+      writeErr(error.message);
+      return EXIT_CODES.usage;
+    }
+    console.error("[cli.check] expanding source paths failed", error);
+    writeErr("cannot scan source paths; see stderr log");
+    return EXIT_CODES.usage;
+  }
+  // E02-S04 AC5: no sources and no explicit paths -> the
   // "empty" state: hint `skott init`, exit 0, before any
   // remote/compiler gate (there is nothing to check).
-  if (parsed.command === "check" && parsed.paths.length === 0 && !projectHasSkottFiles(root)) {
+  if (
+    parsed.command === "check" &&
+    parsed.paths.length === 0 &&
+    discovered.length === 0 &&
+    !discoveryFailed
+  ) {
     const hint =
       "skott check: no .skott files found (state: empty) — run `skott init` to create a project";
     if (parsed.json) {
@@ -517,6 +701,12 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
       writeErr(macRemoteHint(null));
       return 3;
     }
+    // A failed local scan must never dispatch remotely as if the
+    // (possibly empty) scanned set were the whole project (cap F1).
+    if (discoveryFailed) {
+      writeErr(discoveryError);
+      return EXIT_CODES.usage;
+    }
     const sessionRunner = seams.remoteSession ?? runRemoteSession;
     return sessionRunner({
       host: remoteHost,
@@ -524,14 +714,18 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
       cpuset: remoteCfg.cpuset,
       projectRoot: root,
       command: parsed.command,
-      args: parsed.paths,
-      mode: parsed.mode,
+      args: sourcePaths,
+      mode,
       dryRun: parsed.dryRun,
       localVersion: { version: SKOTT_VERSION, schemaVersion: SCHEMA_VERSION },
       ...(seams.writeOut !== undefined ? { writeOut: seams.writeOut } : {}),
       writeErr,
       ...(seams.remotePollMs !== undefined ? { pollMs: seams.remotePollMs } : {}),
     });
+  }
+  if (discoveryFailed) {
+    writeErr(discoveryError);
+    return EXIT_CODES.usage;
   }
   const scope = unsafeScopeError(parsed);
   if (scope !== null) {
@@ -572,7 +766,7 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
   const compilerTree = env.SKOTT_COMPILER_TREE;
   const bazelPath = env.SKOTT_BAZEL ?? "bazel";
   const outputUserRoot = env.SKOTT_OUTPUT_USER_ROOT ?? join(root, ".skott", "bazel-root");
-  if (compilerTree === undefined || parsed.paths.length === 0) {
+  if (compilerTree === undefined || sourcePaths.length === 0) {
     auditRefusalRecord(
       {
         command: parsed.command,
@@ -586,7 +780,7 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
     writeErr(
       compilerTree === undefined
         ? `${parsed.command}: no compiler tree configured (SKOTT_COMPILER_TREE); no working sandbox on this host either — run \`skott doctor\`, then pass --unsafe-no-sandbox for an interim unsandboxed ${parsed.command}`
-        : `${parsed.command}: no source paths given (usage: skott ${parsed.command} <file.rt|file.rs...>)`,
+        : `${parsed.command}: no source paths given (usage: skott ${parsed.command} <file.skott|file.rt|file.rs...>)`,
     );
     return 3;
   }
@@ -609,7 +803,7 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
   }
   let sources: SourceInput[];
   try {
-    sources = readSources(parsed.paths, root);
+    sources = readSources(sourcePaths, root);
   } catch (error) {
     if (error instanceof UsageError) {
       writeErr(error.message);
@@ -635,86 +829,114 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
     projectRoot: root,
     ...(cpuset !== null ? { cpuset } : {}),
     ...(env.BAZELISK_HOME !== undefined ? { bazeliskHome: env.BAZELISK_HOME } : {}),
+    ...(seams.sandboxRunner !== undefined ? { runner: seams.sandboxRunner } : {}),
   };
+  // Transpile `.skott` sources first (E02-S08 AC2/AC4): writes
+  // `.skott/out/*.rt` + `.rt.map.json`; a transpile error prints its
+  // SKOTT-T* diagnostics and exits 1 with ZERO compiler spawns.
+  const prepared = prepareSources(sources, { root, edition: edition ?? SUPPORTED_EDITION });
+  const printDiagnostic = (d: Diagnostic): void => {
+    if (parsed.json) {
+      emitJsonEvent(seams.writeOut ?? console.log, { event: "diagnostic", diagnostic: d });
+    } else {
+      writeErr(formatDiagnosticLine(d));
+      // Backlog (b): unclassified compiler output is data — print the
+      // verbatim raw text, never drop it behind a bare code line.
+      if (d.code === "RATTLE-UNCLASSIFIED" && d.raw.length > 0) writeErr(d.raw.trimEnd());
+    }
+  };
+  for (const d of prepared.diagnostics) printDiagnostic(d);
+  if (prepared.failed) return EXIT_CODES.proofFailed;
   if (parsed.dryRun) {
     // AC2: --dry-run prints the exact sandbox argv, spawns nothing.
-    const first = sources[0];
+    const first = prepared.compilerSources[0];
     const crateName = sanitizedCrateName(first?.path ?? "main.rt", new Set());
     const target = `//tests/skott_e02s07/${crateName}:${crateName}`;
     const argv = buildCheckSandboxArgv({ ...checkCompilerOpts, actor: parsed.actor }, target);
     (seams.writeOut ?? console.log)(JSON.stringify(argv));
     return 0;
   }
-  // Before spawning anything: SKOTT_COMPILER_TREE must be the Bazel
-  // workspace itself (the directory containing MODULE.bazel), not
-  // its parent — bazel with cwd at the parent dies with "must be
-  // invoked from within a workspace", which used to surface as an
-  // opaque RATTLE-UNCLASSIFIED diagnostic per column.
-  if (!existsSync(join(compilerTree, "MODULE.bazel"))) {
-    auditRefusalRecord(
-      {
-        command: parsed.command,
-        argv: [bazelPath, "build"],
-        projectRoot: root,
-        actor: parsed.actor,
-        ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
-      },
-      gate,
-    );
-    writeErr(
-      `skott: SKOTT_COMPILER_TREE ${compilerTree} has no MODULE.bazel — point it at the Bazel workspace directory containing MODULE.bazel`,
-    );
-    return 3;
-  }
+  // The MODULE.bazel workspace guard lives in the adapter now
+  // (E02-S08 backlog (d)): coreCheck throws CompilerWorkspaceError
+  // (exit 3) before spawning, for CLI and MCP callers alike; the CLI
+  // audits it and prints the one plain line.
   try {
-    const result = await coreCheck({
-      actor: parsed.actor,
-      sources,
-      compiler: {
-        ...checkCompilerOpts,
-        ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
-        ...(parsed.remote !== null ? { remote: true } : {}),
-      },
-      seams: gate,
+    const reporter = startProgressReporter({
+      label: `${parsed.command} --mode ${mode}`,
+      writeErr,
+      ...(seams.progressIntervalMs !== undefined ? { intervalMs: seams.progressIntervalMs } : {}),
+      ...(seams.progressTimer !== undefined ? { seams: seams.progressTimer } : {}),
     });
+    let result: Awaited<ReturnType<typeof coreCheck>>;
+    try {
+      result = await coreCheck({
+        actor: parsed.actor,
+        sources: prepared.compilerSources,
+        mode,
+        compiler: {
+          ...checkCompilerOpts,
+          ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
+          ...(parsed.remote !== null ? { remote: true } : {}),
+        },
+        seams: gate,
+      });
+    } finally {
+      reporter.stop();
+    }
+    const rowAccepted = (row: (typeof result.rows)[number]): boolean =>
+      mode === "unproved"
+        ? row.unproved?.ok === true
+        : mode === "proved"
+          ? row.proved?.ok === true
+          : row.verdict === "accepted";
     for (const row of result.rows) {
       const col = (ok: boolean | null) => (ok === null ? "not-run" : ok ? "ok" : "fail");
+      const verdict = rowAccepted(row) ? "accepted" : "rejected";
       if (parsed.json) {
-        // AC2: NDJSON events on stdout; diagnostics are events too, never bare log lines.
+        // AC3: NDJSON events on stdout; diagnostics are events too, never bare log lines.
         emitJsonEvent(seams.writeOut ?? console.log, {
           event: "check-row",
           source: row.source,
           unproved: row.unproved?.ok ?? null,
           proved: row.proved?.ok ?? null,
-          verdict: row.verdict,
+          verdict,
         });
-        for (const d of [
-          ...(row.unproved?.diagnostics ?? []),
-          ...(row.proved?.diagnostics ?? []),
-        ]) {
-          emitJsonEvent(seams.writeOut ?? console.log, { event: "diagnostic", diagnostic: d });
-        }
-      } else {
+      } else if (!parsed.quiet) {
         (seams.writeOut ?? console.log)(
-          `${row.source}: unproved=${col(row.unproved?.ok ?? null)} proved=${col(row.proved?.ok ?? null)} verdict=${row.verdict}`,
+          `${row.source}: unproved=${col(row.unproved?.ok ?? null)} proved=${col(row.proved?.ok ?? null)} verdict=${verdict}`,
         );
-        for (const d of [
-          ...(row.unproved?.diagnostics ?? []),
-          ...(row.proved?.diagnostics ?? []),
-        ]) {
-          writeErr(`${d.file}:${d.span.startLine}:${d.span.startCol} ${d.code} ${d.message}`);
-        }
+      }
+      for (const raw of [
+        ...(row.unproved?.diagnostics ?? []),
+        ...(row.proved?.diagnostics ?? []),
+      ]) {
+        // AC3: map `.rt` diagnostics back to `.skott` file:line:col.
+        printDiagnostic(mapAdapterDiagnostic(raw, prepared, row.source));
       }
     }
-    return result.accepted ? 0 : 1;
+    return result.rows.every(rowAccepted) ? EXIT_CODES.ok : EXIT_CODES.proofFailed;
   } catch (error) {
+    if (error instanceof CompilerWorkspaceError) {
+      auditRefusalRecord(
+        {
+          command: parsed.command,
+          argv: [bazelPath, "build"],
+          projectRoot: root,
+          actor: parsed.actor,
+          ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
+        },
+        gate,
+      );
+      writeErr(error.message);
+      return EXIT_CODES.envMissing;
+    }
     if (error instanceof SandboxRefusal) {
       writeErr(error.message);
       return error.exitCode;
     }
     console.error("[cli.check] adapter check failed", error);
     writeErr("compiler check failed unexpectedly; see stderr log");
-    return 3;
+    return EXIT_CODES.envMissing;
   }
 }
 
@@ -753,10 +975,11 @@ async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
       return 2;
     }
     const cacheDir = compilerCacheDir(dryPin.sha256, env.HOME ?? undefined);
+    // Seed via the one workspace convention (E02-S08 backlog (c)).
     const seedSource =
       env.SKOTT_SEED_BINARY ??
       (env.SKOTT_COMPILER_TREE !== undefined
-        ? join(env.SKOTT_COMPILER_TREE, "rattle", "build", "rattle")
+        ? seedBinaryPathOf(env.SKOTT_COMPILER_TREE)
         : undefined);
     const argv = buildSandboxArgv({
       command: "setup",
@@ -1100,7 +1323,9 @@ export async function main(
       }
       if (parsed.clean || parsed.listOnly || parsed.deleteOnly)
         return finish(await runDoctorCleanCommand(parsed, seams));
-      return finish(await runDoctorCommand(undefined, writeOut, { json: parsed.json, writeErr }));
+      return finish(
+        await runDoctorCommand(seams.doctorSeams, writeOut, { json: parsed.json, writeErr }),
+      );
     }
     case "config":
       return finish(await runConfig(parsed, seams));
@@ -1150,6 +1375,37 @@ export async function main(
       return finish(await runRemoteRunCommand(parsed, seams));
     case "remote-tail":
       return finish(await runRemoteTailCommand(parsed, seams));
+    case "init": {
+      // E02-S08 AC1: writes project files, prints the first-build cost
+      // before any download, runs the doctor preflight. The unsafe
+      // flag never covers init (INTERIM-UNSAFE scope): audited exit 4.
+      if (parsed.unsafeNoSandbox) {
+        const gate = seams.gate ?? defaultGateSeams();
+        auditRefusalRecord(
+          {
+            command: "init",
+            argv: ["skott", "init"],
+            projectRoot: seams.cwd ?? process.cwd(),
+            actor: parsed.actor,
+            unsafeNoSandbox: true,
+          },
+          gate,
+        );
+        writeErr(
+          "--unsafe-no-sandbox covers only check and build, never init (INTERIM-UNSAFE scope)",
+        );
+        return finish(EXIT_CODES.policyRefused);
+      }
+      return finish(
+        await runInitCommand({
+          root: seams.cwd ?? process.cwd(),
+          json: parsed.json,
+          writeOut,
+          writeErr,
+          ...(seams.doctorSeams !== undefined ? { doctorSeams: seams.doctorSeams } : {}),
+        }),
+      );
+    }
     case "check":
     case "build":
       return finish(await runCheckOrBuild(parsed, seams));

@@ -11,6 +11,7 @@ import {
   type RunSpec,
 } from "@skott-lang/policy-sandbox";
 import { parseDiagnostics } from "./index.ts";
+import { assertCompilerWorkspace } from "./workspace.ts";
 
 /**
  * Generated-crate checks for `.rt` and `.rs` sources (E02-S07 AC6).
@@ -258,7 +259,14 @@ export async function checkSources(
   opts: CheckOptions & { mode?: "both" | "unproved" | "proved" },
 ): Promise<CheckResult> {
   if (sources.length === 0) throw new TypeError("checkSources: at least one source is required");
-  const mode = opts.mode ?? "both";
+  // MODULE.bazel guard at the adapter chokepoint (E02-S08 backlog (d)):
+  // resolves parent-or-workspace tree shapes and refuses exit 3 before
+  // any crate write or spawn, for CLI and MCP callers alike.
+  const eff: CheckOptions & { mode?: "both" | "unproved" | "proved" } = {
+    ...opts,
+    compilerTree: assertCompilerWorkspace(opts.compilerTree),
+  };
+  const mode = eff.mode ?? "both";
   const taken = new Set<string>();
   const rows: CheckRow[] = [];
   for (const source of sources) {
@@ -272,16 +280,16 @@ export async function checkSources(
       mode === "proved" ? `//${crateRel}:${crateName}` : `//${crateRel}:${crateName}_unproved`;
     // Authorize before any write into the compiler tree; the first
     // spawn below consumes the minted token (one audit per spawn).
-    const authorization = preauthorize(opts, firstTarget);
-    await generateCrate(opts.compilerTree, crateName, source, kind);
+    const authorization = preauthorize(eff, firstTarget);
+    await generateCrate(eff.compilerTree, crateName, source, kind);
     let unproved: ColumnResult | null = null;
     let proved: ColumnResult | null = null;
     let firstSpawn = true;
     if (mode === "both" || mode === "unproved") {
       unproved = columnOf(
-        opts.rev,
+        eff.rev,
         await bazelBuild(
-          opts,
+          eff,
           `//${crateRel}:${crateName}_unproved`,
           firstSpawn ? authorization : undefined,
         ),
@@ -290,12 +298,8 @@ export async function checkSources(
     }
     if (mode === "both" || mode === "proved") {
       proved = columnOf(
-        opts.rev,
-        await bazelBuild(
-          opts,
-          `//${crateRel}:${crateName}`,
-          firstSpawn ? authorization : undefined,
-        ),
+        eff.rev,
+        await bazelBuild(eff, `//${crateRel}:${crateName}`, firstSpawn ? authorization : undefined),
       );
       firstSpawn = false;
     }
@@ -313,13 +317,17 @@ export async function checkSources(
 
 /** Build (link) one source's proved target through the same wrapper. */
 export async function buildSource(source: SourceInput, opts: CheckOptions): Promise<BuildResult> {
+  const eff: CheckOptions = {
+    ...opts,
+    compilerTree: assertCompilerWorkspace(opts.compilerTree),
+  };
   const kind = sourceKindOf(source.path);
   const crateName = sanitizedCrateName(source.path, new Set());
   const crateRel = `tests/skott_e02s07/${crateName}`;
   const target = `//${crateRel}:${crateName}`;
-  const authorization = preauthorize(opts, target);
-  await generateCrate(opts.compilerTree, crateName, source, kind);
-  const ran = await bazelBuild(opts, target, authorization);
-  const col = columnOf(opts.rev, ran);
+  const authorization = preauthorize(eff, target);
+  await generateCrate(eff.compilerTree, crateName, source, kind);
+  const ran = await bazelBuild(eff, target, authorization);
+  const col = columnOf(eff.rev, ran);
   return { ok: col.ok, exitCode: ran.exitCode, diagnostics: col.diagnostics, target };
 }

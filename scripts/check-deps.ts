@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import ts from "typescript";
@@ -212,19 +212,16 @@ function collectTree(root: string): SourceFileEntry[] {
       }
     }
   };
+  // A missing tree is the only tolerated absence (package not scaffolded /
+  // no site sources yet). Any scan failure INSIDE an existing tree
+  // propagates: silently truncating the scan could pass a forbidden
+  // edge that was never read (same fail-open class as cap F1).
   for (const pkg of PACKAGES) {
     const dir = join(root, "packages", pkg, "src");
-    try {
-      walk(dir);
-    } catch {
-      // Package not scaffolded yet; nothing to check.
-    }
+    if (existsSync(dir)) walk(dir);
   }
-  try {
-    walk(join(root, "site", "src"));
-  } catch {
-    // No site sources.
-  }
+  const siteSrc = join(root, "site", "src");
+  if (existsSync(siteSrc)) walk(siteSrc);
   return entries;
 }
 
