@@ -14,7 +14,7 @@
  * when the copy drops below 20.
  */
 import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
@@ -62,7 +62,11 @@ function evaluate(text) {
 }
 
 function main() {
-  const path = process.argv[2] ? join(process.cwd(), process.argv[2]) : join(HERE, "spk2-cases.jsonl");
+  const path = process.argv[2]
+    ? isAbsolute(process.argv[2])
+      ? process.argv[2]
+      : join(process.cwd(), process.argv[2])
+    : join(HERE, "spk2-cases.jsonl");
   let text;
   try {
     text = readFileSync(path, "utf8");
