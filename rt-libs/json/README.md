@@ -1,0 +1,92 @@
+# Skott JSON core (rt-libs/json)
+
+Proved RFC 8259 JSON validation and parsing in `.rt`, for linux-x64
+(glibc) only.
+
+Wording that may be published (E07-S02 AC6): the core proved,
+boundary tested (1M calls, fuzz) — "core proved, boundary tested (1M calls, fuzz)".
+The joined `.so` is not covered by a theorem: no theorem covers the
+C ABI export crate or the joined result, only the core crate's
+contracts (memory safety, termination, error-offset bound, depth
+cap) as proved by Rattle.
+
+## Layout
+
+- `core/` — the proved crate (`skott_json_core`, `rattle_library`
+  with proofs in `core/proofs/`). All logic lives here.
+- `exports/` — the C ABI export crate (`skott_json_exports`,
+  `proved = False`): the trusted boundary. It only marshals
+  pointers/lengths and converts a number span to f64. It is the
+  only unproved library crate and is listed in `skott.toml`
+  `[audit] trusted` (see `TRUSTED.md`).
+- `harness/`, `caller/`, `test/` — test tooling (not shipped in
+  either package; `test-data/` is in neither package).
+
+## API (frozen, E07-S02 AC7)
+
+```rattle
+pub fn validate(bytes: &[u8]) -> Result<(), JsonError>
+pub fn parse(bytes: &[u8]) -> Result<Document, JsonError>
+```
+
+`validate` returns `Ok(())` or the first error. `parse` accepts
+exactly the inputs `validate` accepts (it runs `validate` first)
+and returns a `Document` handle owning the accepted bytes, with
+typed accessors:
+
+- `Document::as_bytes(&self) -> &[u8]`
+- `Document::value_type(&self) -> ValueKind`
+  (`Null | Bool | Number | String | Array | Object | Invalid`)
+- `Document::string_span(&self) -> Option<(usize, usize)>` —
+  raw inner span of a top-level string (escapes undecoded)
+- `Document::number_span(&self) -> Option<(usize, usize)>` —
+  exact text span of a top-level number
+- `Document::array_len(&self) -> usize` — top-level element count
+- `Document::array_item(&self, idx) -> Option<(usize, usize)>` —
+  raw span of the idx-th top-level array element
+- `Document::object_get(&self, key: &[u8]) -> Option<(usize, usize)>`
+  — raw span of the value for a top-level object key (keys compared
+  as raw inner bytes, escapes undecoded)
+
+The C ABI boundary (`exports/`) additionally exposes
+`skott_json_number_f64` (number as f64; boundary-tested, unproved).
+
+Types: `JsonError { code: u32, offset: u64 }`, where `offset` is
+the byte index of the first error, or `bytes.len()` for
+`UNEXPECTED_END`. `MAX_DEPTH = 128`: nesting beyond 128 containers
+is rejected with `DEPTH`. Numbers are validated as grammar only
+and kept as text spans in the proved core.
+
+## Error codes (stable numbers)
+
+| name | number | meaning |
+| --- | --- | --- |
+| `OK` | 0 | no error |
+| `UNEXPECTED_END` | 1 | input ended where more bytes were required |
+| `BAD_TOKEN` | 2 | a byte that cannot appear in this position |
+| `BAD_STRING` | 3 | a raw control byte (< 0x20) inside a string |
+| `DEPTH` | 4 | nesting beyond MAX_DEPTH (128) |
+| `BAD_ESCAPE` | 5 | an invalid escape or \u hex digit in a string |
+| `BAD_UTF8` | 6 | invalid UTF-8 inside a string |
+| `BAD_NUMBER` | 7 | a malformed number |
+| `BAD_LITERAL` | 8 | a malformed true/false/null literal |
+
+This table equals the `pub const …: u32` codes in
+`core/src/lib.rt`; `test/check-docs.py` extracts both and diffs them.
+
+## Proofs and conformance
+
+- `scripts/r38-gate.sh json` proves `core/` on r38 at the pinned
+  compiler rev (the same proved-target mechanics as the `contracts`
+  mode) and runs the conformance, hand-case, property, and
+  caller-crate checks. It is replaced by `skott check --mode proved`
+  once E02-S08 lands (see `docs/gates/M5-json-core.md`).
+- Conformance: the vendored nst/JSONTestSuite corpus in
+  `test-data/json-testsuite/` at pinned commit
+  `1ef36fa01286573e846ac449e8683f8833c5b26a` (MIT, test-only; see
+  `NOTICE` and `test/vendor-suite.sh`) plus 58 hand cases in
+  `test-data/hand/` covering every error code, depth beyond the
+  cap, and a 1 MiB string.
+- Property test: 1,000 documents from a generator whose fixed
+  seed `20261221` is committed in `test/property.py`; the same
+  seed gives the same documents on a rerun.

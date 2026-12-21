@@ -1,0 +1,17 @@
+Skott rt-libs/json — notices
+
+1. Skott code in this directory is Apache-2.0 (see the repository
+   LICENSE). The shipped binary contains compiled Apache-2.0
+   Rattle library code, redistributed after the E07-S05 licence
+   scan (not the Rattle source tree).
+
+2. TEST DATA ONLY — nst/JSONTestSuite
+   Directory: test-data/json-testsuite/
+   Source: https://github.com/nst/JSONTestSuite
+   Pinned commit: 1ef36fa01286573e846ac449e8683f8833c5b26a
+   Licence: MIT (full text in test-data/json-testsuite/LICENSE;
+   Copyright (c) 2016 Nicolas Seriot)
+   Recorded sha256 (manifest): abc15ec8c3df7ff6fa771b051a8950012403b241af2688e82374e0bcafcdd21c
+   checked by test/vendor-suite.sh.
+   This corpus is test-only: it is in neither the NuGet nor the
+   npm package.
