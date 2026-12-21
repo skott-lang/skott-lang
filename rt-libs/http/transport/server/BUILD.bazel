@@ -1,0 +1,14 @@
+load("//bazel:rules.bzl", "rattle_binary")
+
+# E09-S03 server transport binary. The socket I/O functions are
+# unconfined and carry no proofs by design (the E09 Amendment);
+# the entry still builds as the default (checked) target, so it
+# contributes no unproved-crate finding to the audit. The proved
+# message handling it calls is the `skott_http_core` crate.
+rattle_binary(
+    name = "http_server",
+    deps = [
+        "//library/std",
+        "//tests/skott_http/core:skott_http_core",
+    ],
+)

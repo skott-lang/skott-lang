@@ -62,6 +62,14 @@
 # then dlopens the .so with a C loader on the run host r141 (and,
 # informationally/non-gating, on r38 kernel 5.15). Own block below.
 #
+# `http-transport` (E09-S03) builds the native std-net server and
+# client binaries (rt-libs/http/transport/) on r38 under a PRIVATE
+# Bazel output root (concurrent runs on the shared root clobber
+# each other's sandboxes; the private root is seeded once from the
+# gate cache because r38 is offline), copies them fresh with
+# copy_fresh, and runs server+curl+client inside ONE sandbox
+# invocation on r141 (rt-libs/http/transport/run-sandbox.sh).
+#
 # `http` (E09-S02) proves the rt-libs/http core Bazel crate
 # (which depends on the proved JSON core crate, staged from
 # rt-libs/json/core), builds its harness binary, and runs the
@@ -70,7 +78,7 @@
 # (rt-libs/http/core/check/skott_json_core.skott) is recorded in
 # docs/gates/M7-http-core.md, as with the json set.
 #
-# Usage: scripts/r38-gate.sh corpus-dev|corpus-heldout|contracts|so-build|http
+# Usage: scripts/r38-gate.sh corpus-dev|corpus-heldout|contracts|so-build|http|http-transport
 # Env: SKOTT_R38_HOST (default 192.168.1.40), SKOTT_GATE_ONLY=<name> to run
 # a single program (smoke/debug).
 #
@@ -87,10 +95,11 @@ case "$SET" in
   so-build) DIR=so-build; BAR=0 ;;  # E07-S01 SPK9 step 0 (own block below)
   json) DIR=json; BAR=0 ;;  # E07-S02 JSON core (own block below)
   http) DIR=http; BAR=0 ;;  # E09-S02 HTTP core (own block below)
+  http-transport) DIR=http-transport; BAR=0 ;;  # E09-S03 server+client transport (own block below)
   json-boundary) DIR=json-boundary; BAR=0 ;;  # E07-S02 boundary runs on r141 (own block below)
   incremental) DIR=incremental; BAR=0 ;;  # E05-S01 SPK11 timings (guard below; timings land with S01)
   samples) DIR=samples; BAR=0 ;;  # E05-S10 I/O probes + sample CLIs (own block below)
-  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build|json|json-boundary|http|incremental|samples" >&2; exit 2 ;;
+  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build|json|json-boundary|http|http-transport|incremental|samples" >&2; exit 2 ;;
 esac
 
 # Fork-PR guard: never run on CI for a fork PR.
@@ -310,6 +319,119 @@ REMOTE
     fi
   fi
   if [ "$fail" = 0 ]; then echo "GATE PASS"; exit 0; else echo "GATE FAIL"; exit 1; fi
+fi
+
+# --- http-transport set (E09-S03): native std-net server+client
+# transport on Path A. Builds both binaries on r38 under a PRIVATE
+# Bazel output root (never the shared gate root: concurrent
+# Bazel/skott runs there clobber sandboxes), seeded once from the
+# gate cache (r38 is offline), copies them with copy_fresh, and
+# runs server + curl + client inside ONE sandbox invocation on
+# r141 via rt-libs/http/transport/run-sandbox.sh. Exit 0 iff the
+# remote build passes and the single-invocation run passes.
+if [ "$DIR" = http-transport ]; then
+  RUN_HOST="${SKOTT_R141_HOST:-192.168.1.141}"
+  SSH141="ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR skott@$RUN_HOST"
+  SCP141="scp -q -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR"
+  HSYNC="$GATE_DIR/http-sync"
+  HT_OUT="$GATE_DIR/http-transport-out"
+  HT_ROOT="${SKOTT_HTTP_TRANSPORT_BAZEL_ROOT:-/data/skott-run/e09s03/bazel-root}"
+  $SSH "mkdir -p $HSYNC/http $HSYNC/json-core $HT_OUT" || { echo "r38-gate: cannot create remote http-transport dirs" >&2; exit 3; }
+  rsync -a --delete "$ROOT/rt-libs/http/" "skott@$HOST:$HSYNC/http/" || { echo "r38-gate: rsync rt-libs/http failed" >&2; exit 3; }
+  rsync -a --delete "$ROOT/rt-libs/json/core/" "skott@$HOST:$HSYNC/json-core/" || { echo "r38-gate: rsync rt-libs/json/core failed" >&2; exit 3; }
+  echo "--- http-transport: build server+client on r38 (private root $HT_ROOT)"
+  $SSH bash -s -- "$HT_ROOT" <<'REMOTE'
+set -uo pipefail
+HT_ROOT="$1"
+GATE=/data/skott-run/skott-gate
+WORK="$GATE/work"; SRC="$WORK/src"
+export HOME="$GATE/home"; mkdir -p "$HOME" "$WORK/out" "$GATE/http-transport-out" "$HT_ROOT"
+PINNED=/data/skott/src/rattle
+BAZEL=/data/skott/toolchain/bin/bazel
+if [ ! -d "$HT_ROOT/cache" ] && [ -d "$GATE/bazel-root/cache" ]; then
+  echo "--- seeding private bazel root cache from gate cache (r38 offline)"
+  cp -a "$GATE/bazel-root/cache" "$HT_ROOT/cache" || { echo "RESULT\thttp-transport-cache-seed\tfail"; exit 1; }
+fi
+if [ ! -x "$SRC/rattle/build/rattle" ]; then
+  echo "--- preparing skott-owned pinned-tree copy (first time)"
+  mkdir -p "$SRC/rattle/build"
+  rsync -a --exclude='.git/' --exclude='/rattle/build/' --exclude='bazel-*' "$(dirname "$PINNED")/" "$SRC/" || exit 3
+  cp "$PINNED/build/rattle" "$SRC/rattle/build/rattle"
+fi
+cd "$SRC/rattle" || exit 3
+BZ_T="nice -n 15 taskset -c 0-23 $BAZEL --output_user_root=$HT_ROOT"
+copy_fresh() { # $1 src $2 dest $3 label
+  rm -f "$2" || return 1
+  install -m 0755 "$1" "$2" || return 1
+  local src_sha dst_sha
+  src_sha="$(sha256sum "$1" | cut -d' ' -f1)" || return 1
+  dst_sha="$(sha256sum "$2" | cut -d' ' -f1)" || return 1
+  [ -n "$src_sha" ] && [ "$src_sha" = "$dst_sha" ] || return 1
+  echo "SHA256 $3 $dst_sha"
+}
+stage_crate() { # $1 sync subdir (src/ + BUILD.bazel) $2 target dir
+  rm -rf "$SRC/rattle/$2"; mkdir -p "$SRC/rattle/$2"
+  cp -r "$1/src" "$SRC/rattle/$2/src"
+  cp "$1/BUILD.bazel" "$SRC/rattle/$2/BUILD.bazel"
+  if [ -d "$SRC/rattle/$2/src/proofs" ]; then
+    cp -r "$SRC/rattle/$2/src/proofs" "$SRC/rattle/$2/proofs"
+    rm -rf "$SRC/rattle/$2/src/proofs"
+  fi
+}
+HSYNC="$GATE/http-sync"
+stage_crate "$HSYNC/json-core" "tests/skott_json/core"
+stage_crate "$HSYNC/http/core" "tests/skott_http/core"
+stage_crate "$HSYNC/http/transport/server" "tests/skott_http/transport_server"
+stage_crate "$HSYNC/http/transport/client" "tests/skott_http/transport_client"
+fail=0
+for tgt in "//tests/skott_http/transport_server:http_server" "//tests/skott_http/transport_client:http_client"; do
+  name="${tgt##*:}"; crate="${tgt%:*} "
+  log="$WORK/out/http_transport_${name}.log"
+  built=0
+  if $BZ_T build "$tgt" >"$log" 2>&1 </dev/null; then built=1; fi
+  if [ "$built" = 0 ] && grep -qE 'Socket closed|terminated abruptly' "$log"; then
+    $BAZEL --output_user_root=$HT_ROOT shutdown >/dev/null 2>&1 || true
+    if $BZ_T build "$tgt" >"$log" 2>&1 </dev/null; then built=1; fi
+  fi
+  if [ "$built" = 1 ]; then
+    echo "RESULT\thttp-transport-build-$name\tpass"
+  else
+    echo "RESULT\thttp-transport-build-$name\tfail"
+    grep -m5 -E 'error:|ERROR:' "$log" | sed 's/^/BUILD_ERR /' | cut -c1-240
+    fail=1
+  fi
+done
+if [ "$fail" = 0 ]; then
+  for pair in "tests/skott_http/transport_server:http_server" "tests/skott_http/transport_client:http_client"; do
+    crate="${pair%%:*}"; name="${pair##*:}"
+    copy_fresh "$SRC/rattle/bazel-bin/$crate/$name" "$GATE/http-transport-out/$name" "http-transport-$name" || fail=1
+  done
+fi
+$BAZEL --output_user_root=$HT_ROOT shutdown >/dev/null 2>&1 || true
+if [ "$fail" = 0 ]; then echo "RESULT\thttp-transport-build\tpass"; else echo "RESULT\thttp-transport-build\tfail"; fi
+exit "$fail"
+REMOTE
+  brc=$?
+  if [ "$brc" != "0" ]; then echo "GATE FAIL"; exit 1; fi
+  TMPD="$(mktemp -d)"
+  trap 'rm -rf "$TMPD"' EXIT
+  scp -q -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR "skott@$HOST:$HT_OUT/http_server" "skott@$HOST:$HT_OUT/http_client" "$TMPD/" || { echo "r38-gate: cannot fetch transport binaries from r38" >&2; exit 3; }
+  W="/data/skott-run/http-transport"
+  $SSH141 "mkdir -p $W" || { echo "r38-gate: cannot create r141 work dir" >&2; exit 3; }
+  $SCP141 "$TMPD/http_server" "$TMPD/http_client" "$ROOT/rt-libs/http/transport/run-sandbox.sh" "$ROOT/rt-libs/http/transport/run-in-sandbox.sh" "skott@$RUN_HOST:$W/" || { echo "r38-gate: push to r141 failed" >&2; exit 3; }
+  echo "--- http-transport: one sandbox invocation on r141 (server+curl+client)"
+  hout="$($SSH141 "bash $W/run-sandbox.sh $W" 2>&1)"; hrc=$?
+  printf '%s\n' "$hout" | sed 's/^/R141HT /'
+  if [ "$hrc" = "0" ] && printf '%s\n' "$hout" | grep -q '^RESULT http-transport-curl pass' \
+      && printf '%s\n' "$hout" | grep -q '^RESULT http-transport-client pass' \
+      && printf '%s\n' "$hout" | grep -q '^RESULT http-transport-smoke pass' \
+      && ! printf '%s\n' "$hout" | grep -qE 'RESULT [^ ]+ fail( |$)|_CASE [^ ]+ FAIL|SMOKE_RESULT FAIL'; then
+    printf 'RESULT\thttp-transport-r141\tpass\n'
+    printf '%s\n' "$hout" | grep '^SMOKE_OUT' | sed 's/^/EVIDENCE /'
+    echo "GATE PASS"; exit 0
+  fi
+  printf 'RESULT\thttp-transport-r141\tfail\trc=%s\n' "$hrc"
+  echo "GATE FAIL"; exit 1
 fi
 
 echo "--- rsync corpus to r38 (as skott)"

@@ -1,0 +1,277 @@
+// E09-S03 HTTP/1.1 server transport on Path A (native std-net).
+//
+// The accept loop and socket I/O here are unconfined and unproved
+// (the E09 Amendment note); only the proved `skott_http_core`
+// functions carry proofs: every request goes through
+// `parse_request`, JSON bodies through `validate_json_body`
+// before a handler reads them, and every response through
+// `build_response` (or `bad_request_response` for a 400).
+//
+// One connection at a time, one request per connection
+// (`Connection: close` on every response; keep-alive is out of
+// scope). Usage: http_server [port]   (default port 18081;
+// binds 127.0.0.1 only). Prints `LISTENING 127.0.0.1:<port>` to
+// stdout once bound, so a harness can wait for readiness without
+// guessing. Exit codes: 0 never (loops until killed), 1 bind
+// failure, 2 bad port argument.
+#![dialect(Rust)]
+
+use skott_http_core::{
+    bad_request_response, build_response, parse_request, validate_json_body, HttpHeader,
+    HttpRequest,
+};
+use std::io::{self, Read, Write};
+use std::net::TcpStream;
+use std::time::Duration;
+
+/// Largest request buffer held for one connection. The proved
+/// core caps the head at 8 KiB; this bounds head+body bytes the
+/// transport will accumulate before answering 400.
+const MAX_REQUEST_BYTES: usize = 65536;
+const ERR_UNEXPECTED_END: u32 = 1;
+const ERR_BODY_SHORT: u32 = 13;
+const ERR_HEAD_TOO_LARGE: u32 = 6;
+const DEFAULT_PORT: u32 = 18081;
+
+#[partial]
+#[unconfined]
+fn hdr(name: &[u8], value: &[u8]) -> HttpHeader {
+    HttpHeader {
+        name: name.to_vec(),
+        value: value.to_vec(),
+    }
+}
+
+#[partial]
+#[unconfined]
+fn bytes_eq(data: &[u8], lit: &[u8]) -> bool {
+    if data.len() != lit.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < data.len() {
+        if data[i] != lit[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+#[partial]
+#[unconfined]
+fn raw_500() -> Vec<u8> {
+    b"HTTP/1.1 500 Internal Server Error\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+        .to_vec()
+}
+
+#[partial]
+#[unconfined]
+fn json_response(status: u32, body: &[u8]) -> Vec<u8> {
+    let hdrs = [
+        hdr(b"Content-Type", b"application/json"),
+        hdr(b"Connection", b"close"),
+    ];
+    match build_response(status, &hdrs, body) {
+        Ok(bytes) => bytes,
+        Err(_) => raw_500(),
+    }
+}
+
+#[partial]
+#[unconfined]
+fn error_response(code: u32, offset: u64) -> Vec<u8> {
+    match bad_request_response(code, offset) {
+        Ok(mut bytes) => {
+            // bad_request_response sets no Connection header; the
+            // transport closes after one response regardless, so
+            // a client reading Content-Length is unaffected.
+            bytes
+        }
+        Err(_) => raw_500(),
+    }
+}
+
+#[partial]
+#[unconfined]
+fn method_not_allowed() -> Vec<u8> {
+    json_response(405, b"{\"error\":\"method not allowed\"}")
+}
+
+#[partial]
+#[unconfined]
+fn handle(req: &HttpRequest) -> Vec<u8> {
+    let is_get = bytes_eq(&req.method, b"GET");
+    let is_post = bytes_eq(&req.method, b"POST");
+    if bytes_eq(&req.path, b"/hello") {
+        if is_get {
+            json_response(200, b"{\"hello\":\"world\"}")
+        } else {
+            method_not_allowed()
+        }
+    } else if bytes_eq(&req.path, b"/health") {
+        if is_get {
+            json_response(200, b"{\"status\":\"ok\"}")
+        } else {
+            method_not_allowed()
+        }
+    } else if bytes_eq(&req.path, b"/about") {
+        if is_get {
+            json_response(200, b"{\"name\":\"skott-http\",\"path\":\"native std-net\"}")
+        } else {
+            method_not_allowed()
+        }
+    } else if bytes_eq(&req.path, b"/echo") {
+        if !is_post {
+            method_not_allowed()
+        } else {
+            match validate_json_body(req) {
+                Ok(()) => json_response(200, &req.body),
+                Err(e) => error_response(e.code, e.offset),
+            }
+        }
+    } else if bytes_eq(&req.path, b"/validate") {
+        if !is_post {
+            method_not_allowed()
+        } else {
+            match validate_json_body(req) {
+                Ok(()) => json_response(200, b"{\"valid\":true}"),
+                Err(e) => error_response(e.code, e.offset),
+            }
+        }
+    } else {
+        json_response(404, b"{\"error\":\"not found\"}")
+    }
+}
+
+#[partial]
+#[unconfined]
+fn send(stream: &mut TcpStream, bytes: &[u8]) {
+    // A failed write means the client is gone; there is nobody
+    // left to report it to on this connection. Drop it.
+    let _ = stream.write_all(bytes);
+    let _ = stream.flush();
+}
+
+#[partial]
+#[unconfined]
+fn serve_conn(stream: &mut TcpStream) {
+    let mut buf: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match parse_request(&buf) {
+            Ok(req) => {
+                let resp = handle(&req);
+                send(stream, &resp);
+                return;
+            }
+            Err(e) => {
+                let incomplete = e.0 == ERR_UNEXPECTED_END || e.0 == ERR_BODY_SHORT;
+                if !incomplete {
+                    if !buf.is_empty() {
+                        let resp = error_response(e.0, e.1);
+                        send(stream, &resp);
+                    }
+                    return;
+                }
+                if buf.len() > MAX_REQUEST_BYTES {
+                    let resp = error_response(ERR_HEAD_TOO_LARGE, 8192);
+                    send(stream, &resp);
+                    return;
+                }
+            }
+        }
+        match stream.read(&mut chunk) {
+            Ok(0) => {
+                // Client half-closed: whatever is buffered is the
+                // whole request. Answer from it (400 if invalid).
+                if buf.is_empty() {
+                    return;
+                }
+                match parse_request(&buf) {
+                    Ok(req) => {
+                        let resp = handle(&req);
+                        send(stream, &resp);
+                    }
+                    Err(e) => {
+                        let resp = error_response(e.0, e.1);
+                        send(stream, &resp);
+                    }
+                }
+                return;
+            }
+            Ok(n) => {
+                buf.extend_from_slice(&chunk[..n]);
+            }
+            Err(_) => {
+                // Idle-timeout or broken connection: drop this
+                // connection, keep serving the next one.
+                return;
+            }
+        }
+    }
+}
+
+#[partial]
+#[unconfined]
+fn parse_port(text: &str) -> Option<u16> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || bytes.len() > 5 {
+        return None;
+    }
+    let mut value: u32 = 0;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b < b'0' || b > b'9' {
+            return None;
+        }
+        value = value * 10 + (b - b'0') as u32;
+        i += 1;
+    }
+    if value > 65535 {
+        None
+    } else {
+        Some(value as u16)
+    }
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let args: Vec<String> = std::env::args().collect();
+    let port: u16 = if args.len() > 1 {
+        match parse_port(&args[1]) {
+            Some(p) => p,
+            None => {
+                eprintln!("[http_server] bad port argument: {}", args[1]);
+                return 2;
+            }
+        }
+    } else {
+        DEFAULT_PORT as u16
+    };
+    let listener = match std::net::TcpListener::bind(("127.0.0.1", port)) {
+        Ok(l) => l,
+        Err(e) => {
+            eprintln!("[http_server] bind 127.0.0.1:{} failed: {}", port, e);
+            return 1;
+        }
+    };
+    match listener.local_addr() {
+        Ok(addr) => println!("LISTENING {}", addr),
+        Err(_) => println!("LISTENING 127.0.0.1:{}", port),
+    }
+    loop {
+        match listener.accept() {
+            Ok((mut stream, _peer)) => {
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(5)));
+                serve_conn(&mut stream);
+            }
+            Err(e) => {
+                eprintln!("[http_server] accept failed: {}", e);
+            }
+        }
+    }
+}

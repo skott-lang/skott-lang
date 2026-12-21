@@ -1,0 +1,496 @@
+// E09-S03 HTTP/1.1 client transport on Path A (native std-net).
+//
+// Socket I/O is unconfined and unproved (the E09 Amendment).
+// Responses are checked against the expected status and exact
+// body bytes, the Content-Length is verified against the bytes
+// received, and every response body is validated as JSON
+// through the proved `skott_json_core` crate before it counts
+// as received-ok.
+//
+// Modes:
+//   http_client <port> [path]
+//       One GET request. Prints `CLIENT_OK` (exit 0) iff the
+//       status is 200 and the body is valid JSON; the body is
+//       printed after `body=` either way. Exit 1 on timeout,
+//       2 on any other failure, 3 on usage errors.
+//   http_client smoke <port> <seed> <count>
+//       `count` requests, one at a time, each with a fresh
+//       connection and a 2 s connect/read/write timeout. The
+//       request sequence is generated from the fixed seed by a
+//       local LCG, so a run is reproducible. Prints the counters
+//       `SMOKE seed=.. total=.. ok=.. failed=.. timeouts=..`
+//       plus `SMOKE_RESULT PASS|FAIL`; exit 0 iff ok == count
+//       (a hang surfaces as per-request timeouts, which fail
+//       this client itself -- the harness timeout never fires).
+#![dialect(Rust)]
+
+use skott_json_core::validate as json_validate;
+use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpStream};
+use std::time::Duration;
+
+#[partial]
+#[unconfined]
+fn req_timeout() -> Duration {
+    Duration::from_secs(2)
+}
+const OUT_OK: u32 = 0;
+const OUT_TIMEOUT: u32 = 1;
+const OUT_FAILED: u32 = 2;
+
+#[partial]
+#[unconfined]
+fn contains(hay: &[u8], needle: &[u8]) -> bool {
+    if needle.is_empty() {
+        return true;
+    }
+    if hay.len() < needle.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i + needle.len() <= hay.len() {
+        let mut j: usize = 0;
+        while j < needle.len() && hay[i + j] == needle[j] {
+            j += 1;
+        }
+        if j == needle.len() {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
+#[partial]
+#[unconfined]
+fn is_timeout_err(e: &io::Error) -> bool {
+    let text = format!("{:?}", e);
+    let bytes = text.as_bytes();
+    contains(bytes, b"TimedOut")
+        || contains(bytes, b"WouldBlock")
+        || contains(bytes, b"timed out")
+        || contains(bytes, b"Resource temporarily unavailable")
+}
+
+#[partial]
+#[unconfined]
+fn outcome_of(e: &io::Error) -> u32 {
+    if is_timeout_err(e) {
+        OUT_TIMEOUT
+    } else {
+        OUT_FAILED
+    }
+}
+
+#[partial]
+#[unconfined]
+fn find_subslice(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    if hay.len() < needle.len() || from > hay.len() - needle.len() {
+        return None;
+    }
+    let mut i = from;
+    while i + needle.len() <= hay.len() {
+        let mut j: usize = 0;
+        while j < needle.len() && hay[i + j] == needle[j] {
+            j += 1;
+        }
+        if j == needle.len() {
+            return Some(i);
+        }
+        i += 1;
+    }
+    None
+}
+
+#[partial]
+#[unconfined]
+fn append_u64(out: &mut Vec<u8>, n: u64) {
+    if n == 0 {
+        out.push(b'0');
+        return;
+    }
+    let mut rev: Vec<u8> = Vec::new();
+    let mut x = n;
+    while x > 0 {
+        rev.push(b'0' + (x % 10) as u8);
+        x /= 10;
+    }
+    while !rev.is_empty() {
+        match rev.pop() {
+            Some(b) => out.push(b),
+            None => {}
+        }
+    }
+}
+
+#[partial]
+#[unconfined]
+fn build_request(method: &[u8], path: &[u8], body: &[u8]) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(method);
+    out.push(b' ');
+    out.extend_from_slice(path);
+    out.extend_from_slice(b" HTTP/1.1\r\nHost: 127.0.0.1\r\n");
+    if !body.is_empty() {
+        out.extend_from_slice(b"Content-Type: application/json\r\nContent-Length: ");
+        append_u64(&mut out, body.len() as u64);
+        out.extend_from_slice(b"\r\n");
+    }
+    out.extend_from_slice(b"Connection: close\r\n\r\n");
+    out.extend_from_slice(body);
+    out
+}
+
+/// Parse `HTTP/1.1 <status>` and the Content-Length; return
+/// (status, body) iff the head is well-formed, the received
+/// body length equals Content-Length, and the body validates
+/// as JSON through the proved core.
+#[partial]
+#[unconfined]
+fn parse_response(raw: &[u8]) -> Option<(u32, Vec<u8>)> {
+    if raw.len() < 12 {
+        return None;
+    }
+    let mut i: usize = 0;
+    let prefix = b"HTTP/1.1 ";
+    while i < prefix.len() {
+        if raw[i] != prefix[i] {
+            return None;
+        }
+        i += 1;
+    }
+    let mut status: u32 = 0;
+    let mut digits: usize = 0;
+    let mut pos: usize = prefix.len();
+    while pos < raw.len() && raw[pos] >= b'0' && raw[pos] <= b'9' {
+        status = status * 10 + (raw[pos] - b'0') as u32;
+        digits += 1;
+        pos += 1;
+    }
+    if digits != 3 {
+        return None;
+    }
+    let head_end = match find_subslice(raw, b"\r\n\r\n", pos) {
+        Some(x) => x,
+        None => return None,
+    };
+    let cl_at = match find_subslice(raw, b"Content-Length:", pos) {
+        Some(x) => x,
+        None => return None,
+    };
+    if cl_at > head_end {
+        return None;
+    }
+    let mut p = cl_at + b"Content-Length:".len();
+    while p < head_end && (raw[p] == b' ' || raw[p] == b'\t') {
+        p += 1;
+    }
+    let mut clen: u64 = 0;
+    let mut cdigits: usize = 0;
+    while p < head_end && raw[p] >= b'0' && raw[p] <= b'9' {
+        clen = clen * 10 + (raw[p] - b'0') as u64;
+        cdigits += 1;
+        p += 1;
+    }
+    if cdigits == 0 {
+        return None;
+    }
+    let body_start = head_end + 4;
+    if body_start > raw.len() {
+        return None;
+    }
+    let body = &raw[body_start..];
+    if clen != body.len() as u64 {
+        return None;
+    }
+    match json_validate(body) {
+        Ok(()) => Some((status, body.to_vec())),
+        Err(_) => None,
+    }
+}
+
+#[partial]
+#[unconfined]
+fn bytes_eq(data: &[u8], lit: &[u8]) -> bool {
+    if data.len() != lit.len() {
+        return false;
+    }
+    let mut i: usize = 0;
+    while i < data.len() {
+        if data[i] != lit[i] {
+            return false;
+        }
+        i += 1;
+    }
+    true
+}
+
+/// One request on a fresh connection. Returns OUT_OK only on an
+/// exact status+body match with a JSON-valid body; OUT_TIMEOUT
+/// when a 2 s bound fired; OUT_FAILED otherwise.
+#[partial]
+#[unconfined]
+fn do_request(
+    port: u16,
+    method: &[u8],
+    path: &[u8],
+    body: &[u8],
+    want_status: u32,
+    want_body: &[u8],
+    check_body: bool,
+) -> u32 {
+    let text = format!("127.0.0.1:{}", port);
+    let addr: SocketAddr = match text.parse() {
+        Ok(a) => a,
+        Err(_) => return OUT_FAILED,
+    };
+    let mut stream = match TcpStream::connect_timeout(&addr, req_timeout()) {
+        Ok(s) => s,
+        Err(e) => return outcome_of(&e),
+    };
+    if let Err(e) = stream.set_read_timeout(Some(req_timeout())) {
+        return outcome_of(&e);
+    }
+    if let Err(e) = stream.set_write_timeout(Some(req_timeout())) {
+        return outcome_of(&e);
+    }
+    let req = build_request(method, path, body);
+    let mut sink: Vec<u8> = Vec::new();
+    // Write through a helper so a timeout mid-write is classified
+    // the same way as a timeout mid-read.
+    match stream.write_all(&req) {
+        Ok(()) => {}
+        Err(e) => return outcome_of(&e),
+    }
+    let _ = stream.flush();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => sink.extend_from_slice(&chunk[..n]),
+            Err(e) => return outcome_of(&e),
+        }
+    }
+    match parse_response(&sink) {
+        Some((status, rbody)) => {
+            if status != want_status {
+                OUT_FAILED
+            } else if check_body && !bytes_eq(&rbody, want_body) {
+                OUT_FAILED
+            } else {
+                OUT_OK
+            }
+        }
+        None => OUT_FAILED,
+    }
+}
+
+#[partial]
+#[unconfined]
+fn parse_u64(text: &str) -> Option<u64> {
+    let bytes = text.as_bytes();
+    if bytes.is_empty() || bytes.len() > 18 {
+        return None;
+    }
+    let mut value: u64 = 0;
+    let mut i: usize = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b < b'0' || b > b'9' {
+            return None;
+        }
+        value = value * 10 + (b - b'0') as u64;
+        i += 1;
+    }
+    Some(value)
+}
+
+#[partial]
+#[unconfined]
+fn parse_port(text: &str) -> Option<u16> {
+    match parse_u64(text) {
+        Some(v) if v <= 65535 => Some(v as u16),
+        _ => None,
+    }
+}
+
+#[partial]
+#[unconfined]
+fn smoke_body(tag: &[u8], n: u64) -> Vec<u8> {
+    let mut out: Vec<u8> = Vec::new();
+    out.extend_from_slice(b"{\"");
+    out.extend_from_slice(tag);
+    out.extend_from_slice(b"\":");
+    append_u64(&mut out, n);
+    out.push(b'}');
+    out
+}
+
+#[partial]
+#[unconfined]
+fn run_smoke(port: u16, seed: u64, count: u64) -> u8 {
+    let mut state: u64 = if seed == 0 { 1 } else { seed };
+    let mut ok: u64 = 0;
+    let mut failed: u64 = 0;
+    let mut timeouts: u64 = 0;
+    let mut consecutive_bad: u64 = 0;
+    let mut i: u64 = 0;
+    while i < count {
+        state = state
+            .wrapping_mul(6364136223846793005)
+            .wrapping_add(1442695040888963407);
+        let pick: u64 = ((state >> 33) % 5) as u64;
+        let (method, path, body, want_body): (&[u8], &[u8], Vec<u8>, Vec<u8>) =
+            if pick == 0 {
+                (b"GET", b"/hello", Vec::new(), b"{\"hello\":\"world\"}".to_vec())
+            } else if pick == 1 {
+                (b"GET", b"/health", Vec::new(), b"{\"status\":\"ok\"}".to_vec())
+            } else if pick == 2 {
+                (
+                    b"GET",
+                    b"/about",
+                    Vec::new(),
+                    b"{\"name\":\"skott-http\",\"path\":\"native std-net\"}".to_vec(),
+                )
+            } else if pick == 3 {
+                let sent = smoke_body(b"s", i);
+                (b"POST", b"/echo", sent.clone(), sent)
+            } else {
+                (
+                    b"POST",
+                    b"/validate",
+                    smoke_body(b"n", i),
+                    b"{\"valid\":true}".to_vec(),
+                )
+            };
+        // do_request copies what it needs; method/path/body are
+        // borrowed for the call only.
+        let outcome = do_request(port, method, path, &body, 200, &want_body, true);
+        if outcome == OUT_OK {
+            ok += 1;
+            consecutive_bad = 0;
+        } else if outcome == OUT_TIMEOUT {
+            timeouts += 1;
+            consecutive_bad += 1;
+        } else {
+            failed += 1;
+            consecutive_bad += 1;
+        }
+        i += 1;
+        // A hung server must fail this test itself, promptly:
+        // five non-ok outcomes in a row (each already bounded by
+        // the 2 s per-request timeouts) abort the run instead of
+        // grinding through the remaining count.
+        if consecutive_bad >= 5 {
+            break;
+        }
+    }
+    println!(
+        "SMOKE seed={} total={} attempted={} ok={} failed={} timeouts={}",
+        seed, count, i, ok, failed, timeouts
+    );
+    if failed == 0 && timeouts == 0 && ok == count {
+        println!("SMOKE_RESULT PASS");
+        0
+    } else {
+        println!("SMOKE_RESULT FAIL");
+        1
+    }
+}
+
+#[partial]
+#[unconfined]
+fn single(port: u16, path: &[u8]) -> u8 {
+    let text = format!("127.0.0.1:{}", port);
+    let addr: SocketAddr = match text.parse() {
+        Ok(a) => a,
+        Err(_) => return 2,
+    };
+    let mut stream = match TcpStream::connect_timeout(&addr, req_timeout()) {
+        Ok(s) => s,
+        Err(e) => {
+            eprintln!("[http_client] connect failed: {}", e);
+            return if is_timeout_err(&e) { 1 } else { 2 };
+        }
+    };
+    let _ = stream.set_read_timeout(Some(req_timeout()));
+    let _ = stream.set_write_timeout(Some(req_timeout()));
+    let req = build_request(b"GET", path, b"");
+    if let Err(e) = stream.write_all(&req) {
+        eprintln!("[http_client] write failed: {}", e);
+        return if is_timeout_err(&e) { 1 } else { 2 };
+    }
+    let mut raw: Vec<u8> = Vec::new();
+    let mut chunk = [0u8; 4096];
+    loop {
+        match stream.read(&mut chunk) {
+            Ok(0) => break,
+            Ok(n) => raw.extend_from_slice(&chunk[..n]),
+            Err(e) => {
+                eprintln!("[http_client] read failed: {}", e);
+                return if is_timeout_err(&e) { 1 } else { 2 };
+            }
+        }
+    }
+    match parse_response(&raw) {
+        Some((status, body)) => {
+            println!(
+                "body={}",
+                String::from_utf8_lossy(&body)
+            );
+            if status == 200 {
+                println!("CLIENT_OK status=200");
+                0
+            } else {
+                println!("CLIENT_BAD_STATUS status={}", status);
+                2
+            }
+        }
+        None => {
+            println!("CLIENT_INVALID_RESPONSE");
+            2
+        }
+    }
+}
+
+#[partial]
+#[unconfined]
+fn main() -> u8 {
+    let args: Vec<String> = std::env::args().collect();
+    if args.len() > 1 && args[1].as_str() == "smoke" {
+        if args.len() != 5 {
+            eprintln!("usage: http_client smoke <port> <seed> <count>");
+            return 3;
+        }
+        let port = match parse_port(&args[2]) {
+            Some(p) => p,
+            None => return 3,
+        };
+        let seed = match parse_u64(&args[3]) {
+            Some(v) => v,
+            None => return 3,
+        };
+        let count = match parse_u64(&args[4]) {
+            Some(v) => v,
+            None => return 3,
+        };
+        return run_smoke(port, seed, count);
+    }
+    if args.len() < 2 || args.len() > 3 {
+        eprintln!("usage: http_client <port> [path] | http_client smoke <port> <seed> <count>");
+        return 3;
+    }
+    let port = match parse_port(&args[1]) {
+        Some(p) => p,
+        None => {
+            eprintln!("[http_client] bad port argument: {}", args[1]);
+            return 3;
+        }
+    };
+    let path: Vec<u8> = if args.len() > 2 {
+        args[2].as_bytes().to_vec()
+    } else {
+        b"/hello".to_vec()
+    };
+    single(port, &path)
+}

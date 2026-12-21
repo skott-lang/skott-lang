@@ -371,6 +371,28 @@ check "csvsum has no String arguments.next() (static pin)" 0 $ok
 grep -q 'next_bytes()' "$ROOT/bench-samples/csvsum/main.rt" && grep -q 'from_utf8' "$ROOT/bench-samples/csvsum/main.rt"
 check "csvsum uses next_bytes + UTF-8 check (static pin)" 0 $?
 
+# 13. E09-S03 http-transport: the gate wires a private bazel root
+#     build of the std-net server+client and ONE sandbox invocation
+#     on r141; the stdnet probe runner hides $HOME and propagates
+#     probe exit codes (the E09-S01 backlog fixes). Static pins;
+#     live evidence is docs/gates/M7-http-transport.md.
+grep -q 'http-transport) DIR=http-transport' "$ROOT/scripts/r38-gate.sh"
+check "r38-gate.sh has http-transport mode (E09-S03, static pin)" 0 $?
+grep -q 'SKOTT_HTTP_TRANSPORT_BAZEL_ROOT' "$ROOT/scripts/r38-gate.sh" && grep -q 'e09s03/bazel-root' "$ROOT/scripts/r38-gate.sh"
+check "http-transport builds under a private bazel root (static pin)" 0 $?
+grep -q 'copy_fresh "$SRC/rattle/bazel-bin/$crate/$name" "$GATE/http-transport-out/$name"' "$ROOT/scripts/r38-gate.sh"
+check "http-transport stages binaries via copy_fresh (static pin)" 0 $?
+grep -q 'RESULT http-transport-smoke pass' "$ROOT/scripts/r38-gate.sh" && grep -q 'run-sandbox.sh $W' "$ROOT/scripts/r38-gate.sh"
+check "http-transport requires the one-invocation r141 run (static pin)" 0 $?
+grep -q -- '--tmpfs "$HOME"' "$ROOT/docs/gates/m7-stdnet-probes/run-sandbox.sh" && grep -q 'exit "$fail"' "$ROOT/docs/gates/m7-stdnet-probes/run-sandbox.sh"
+check "stdnet run-sandbox hides HOME + propagates exit (backlog fix, static pin)" 0 $?
+grep -q -- '--tmpfs "$HOME"' "$ROOT/rt-libs/http/transport/run-sandbox.sh" && grep -q 'SANDBOX_EXIT' "$ROOT/rt-libs/http/transport/run-sandbox.sh"
+check "transport run-sandbox hides HOME + propagates exit (static pin)" 0 $?
+[ -f "$ROOT/rt-libs/http/transport/server/src/main.rt" ] && [ -f "$ROOT/rt-libs/http/transport/client/src/main.rt" ] && [ -f "$ROOT/rt-libs/http/transport/run-in-sandbox.sh" ] && ok=0 || ok=1
+check "transport server+client+harness sources present" 0 $ok
+if grep -q 'proved = False' "$ROOT/rt-libs/http/transport/server/BUILD.bazel" "$ROOT/rt-libs/http/transport/client/BUILD.bazel"; then ok=1; else ok=0; fi
+check "transport BUILD files carry no unproved marker (AC3, static pin)" 0 $ok
+
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
 exit "$fails"
