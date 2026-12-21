@@ -44,6 +44,16 @@ export interface HttpLlmProviderConfig {
   fetchFn?: typeof fetch;
 }
 
+/**
+ * Redact every occurrence of the call-time API key from a string
+ * bound for a log line or a thrown message (AC2). An empty/absent
+ * key redacts nothing; the key itself never survives into output.
+ */
+export function redactApiKey(text: string, apiKey: string | undefined): string {
+  if (apiKey === undefined || apiKey.length === 0) return text;
+  return text.split(apiKey).join("[redacted]");
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
@@ -221,6 +231,10 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
           );
         }
       }
+      const scrub = (text: string): string => redactApiKey(text, apiKey);
+      const scrubError = (error: unknown): string =>
+        scrub(error instanceof Error ? error.message : String(error));
+      const safeUrl = scrub(url);
       const headers: Record<string, string> = { "content-type": "application/json" };
       if (apiKey !== undefined) headers.authorization = `Bearer ${apiKey}`;
       const timeoutSignal = AbortSignal.timeout(timeoutMs);
@@ -257,22 +271,31 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
           }),
         });
       } catch (error) {
-        console.error("[jeeves.provider] escalation endpoint unreachable", error);
-        throw new LlmProviderUnavailableError(`escalation provider unreachable at ${url}`);
+        // Log the scrubbed message only, never the raw error object:
+        // a transport error must not be able to carry the key (AC2).
+        console.error(
+          `[jeeves.provider] escalation endpoint unreachable at ${safeUrl}: ${scrubError(error)}`,
+        );
+        throw new LlmProviderUnavailableError(`escalation provider unreachable at ${safeUrl}`);
       }
       let text: string;
       try {
         text = await response.text();
       } catch (error) {
-        console.error("[jeeves.provider] reading escalation reply failed", error);
-        throw new LlmProviderUnavailableError(`escalation provider reply unreadable at ${url}`);
+        console.error(
+          `[jeeves.provider] reading escalation reply failed at ${safeUrl}: ${scrubError(error)}`,
+        );
+        throw new LlmProviderUnavailableError(`escalation provider reply unreadable at ${safeUrl}`);
       }
       if (!response.ok) {
+        // Status only: the reply body is never surfaced — a provider
+        // echoing the request (or the key) in a 401 body must not
+        // leak it into a message or log (AC2).
         console.error(
-          `[jeeves.provider] escalation endpoint returned HTTP ${response.status} at ${url}`,
+          `[jeeves.provider] escalation endpoint returned HTTP ${response.status} at ${safeUrl}`,
         );
         throw new LlmProviderUnavailableError(
-          `escalation provider returned HTTP ${response.status} at ${url}`,
+          `escalation provider returned HTTP ${response.status} at ${safeUrl}`,
         );
       }
       let body: unknown = null;
@@ -280,8 +303,7 @@ export function createHttpLlmProvider(config: HttpLlmProviderConfig): LlmProvide
         body = JSON.parse(text) as unknown;
       } catch (error) {
         console.error(
-          "[jeeves.provider] escalation reply is not JSON",
-          error instanceof Error ? error.message : "parse error",
+          `[jeeves.provider] escalation reply is not JSON at ${safeUrl}: ${scrubError(error)}`,
         );
         throw new LlmProviderUnavailableError("escalation provider reply is not JSON");
       }

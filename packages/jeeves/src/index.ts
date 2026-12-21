@@ -42,6 +42,7 @@ export {
 
 export {
   escalationPreviewLine,
+  estimateTokensBytes4,
   estimateTokensChars4,
   type EscalateDecision,
 } from "./escalation.ts";
@@ -60,6 +61,7 @@ export {
   createHttpLlmProvider,
   LlmProviderUnavailableError,
   parseLlmUsage,
+  redactApiKey,
   type HttpLlmProviderConfig,
 } from "./provider.ts";
 
