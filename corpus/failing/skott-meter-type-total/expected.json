@@ -1,0 +1,14 @@
+{
+  "code": "RATTLE-TYPE-BORROW",
+  "file": "meter_ring_buffer.skott",
+  "line": 44,
+  "column": 71,
+  "columnUnit": "codepoint",
+  "origin": "skott",
+  "rtLine": 33,
+  "editLine": 44,
+  "tokenLine": 44,
+  "tokenStartCol": 9,
+  "tokenEndLine": 44,
+  "tokenEndCol": 80
+}

@@ -134,8 +134,130 @@ export function spanText(text: string, span: Span): string {
 }
 
 export type MappedRtSpan =
-  | { origin: "skott"; span: Span; segment: SourceMapSegment }
+  | {
+      origin: "skott";
+      span: Span;
+      segment: SourceMapSegment;
+      /**
+       * Set when the span was redirected to a contract clause via the
+       * proof-goal line (see {@link mapDiagnostic} options): `span` is
+       * then the contract link's `srcSpan`, and `segment` is the
+       * smallest segment enclosing the link's generated start.
+       */
+      contractLink?: ContractLink;
+      /**
+       * True when a proof goal was supplied but no contract clause
+       * could be pinpointed from it (proposition matched zero or
+       * several `genSpan` texts): `span` is then the ordinary segment
+       * mapping (the function head). Callers surface this so the user
+       * can see the clause was not pinpointed, instead of a guess.
+       */
+      goalUnmatched?: boolean;
+    }
   | { origin: "rt"; span: Span; snippet: string };
+
+/** Options for {@link mapDiagnostic}'s proof-goal redirect. */
+export interface MapDiagnosticOptions {
+  /**
+   * `Diagnostic.goal.text` (`goal <name>, line <n> : …`) for proof
+   * diagnostics. The compiler points such a diagnostic's span at the
+   * function head, while the goal line names a generated line inside
+   * the function; the failing contract clause is the `contractLinks`
+   * entry for that function.
+   */
+  goalText?: string | undefined;
+}
+
+function goalLineOf(goalText: string): number | null {
+  const m = /\bline\s+(\d+)\s*:/.exec(goalText);
+  if (!m) return null;
+  const n = Number.parseInt(m[1] ?? "", 10);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+function linkSize(link: ContractLink): [number, number] {
+  return [
+    link.genSpan.endLine - link.genSpan.startLine,
+    link.genSpan.endCol - link.genSpan.startCol,
+  ];
+}
+
+function normalizeWs(text: string): string {
+  return text.replace(/\s+/g, " ").trim();
+}
+
+/** The proposition inside `goal … : ⟦…⟧ …`, whitespace-normalised. */
+function goalPropositionOf(goalText: string): string | null {
+  const m = /\u27e6([\s\S]*?)\u27e7/.exec(goalText);
+  if (!m) return null;
+  const prop = normalizeWs(m[1] ?? "");
+  return prop.length > 0 ? prop : null;
+}
+
+const IDENT_CHAR = /[0-9A-Za-z_]/;
+
+/**
+ * Boundary-aware containment: `result ≡ 3` must not match inside
+ * `result ≡ 30`. Both texts are whitespace-normalised first.
+ */
+function propositionIn(genText: string, prop: string): boolean {
+  let from = 0;
+  for (;;) {
+    const i = genText.indexOf(prop, from);
+    if (i < 0) return false;
+    const before = i > 0 ? genText[i - 1]! : "";
+    const after = genText[i + prop.length] ?? "";
+    if (!IDENT_CHAR.test(before) && !IDENT_CHAR.test(after)) return true;
+    from = i + 1;
+  }
+}
+
+/**
+ * Pick the contract clause a proof goal belongs to, never by position:
+ * (1) the link whose `genSpan` contains the goal line wins (smallest
+ * such span); (2) otherwise the goal's proposition text must match
+ * exactly one candidate link's lowered `genSpan` text (whitespace-
+ * normalised) — the candidate links of the diagnostic's function
+ * (generated at/after the head span, ending at/before the goal line
+ * when one is known). Zero or several matches pinpoint nothing.
+ */
+function contractLinkForGoal(
+  map: SourceMapV1,
+  rtSpan: Span,
+  goalText: string,
+  goalLine: number | null,
+  rtText: string | undefined,
+): ContractLink | null {
+  const links = Array.isArray(map.contractLinks) ? map.contractLinks : [];
+  if (goalLine !== null) {
+    const containing = links.filter(
+      (l) => l.genSpan.startLine <= goalLine && goalLine <= l.genSpan.endLine,
+    );
+    if (containing.length > 0) {
+      let best = containing[0]!;
+      for (const l of containing.slice(1)) {
+        if (
+          linkSize(l)[0] < linkSize(best)[0] ||
+          (linkSize(l)[0] === linkSize(best)[0] && linkSize(l)[1] < linkSize(best)[1])
+        )
+          best = l;
+      }
+      return best;
+    }
+  }
+  if (rtText === undefined) return null;
+  const prop = goalPropositionOf(goalText);
+  if (prop === null) return null;
+  const candidates = links.filter(
+    (l) =>
+      l.genSpan.startLine >= rtSpan.startLine &&
+      (goalLine === null || l.genSpan.endLine <= goalLine),
+  );
+  const matches = candidates.filter((l) =>
+    propositionIn(normalizeWs(spanText(rtText, l.genSpan)), prop),
+  );
+  return matches.length === 1 ? matches[0]! : null;
+}
 
 function posCmp(aLine: number, aCol: number, bLine: number, bCol: number): number {
   if (aLine !== bLine) return aLine - bLine;
@@ -150,7 +272,12 @@ function posCmp(aLine: number, aCol: number, bLine: number, bCol: number): numbe
  * (start == end) is enclosed when it lies in `[genStart, genEnd)`;
  * a non-empty span must lie within `[genStart, genEnd]`.
  */
-export function mapDiagnostic(map: SourceMapV1, rtSpan: Span, rtText?: string): MappedRtSpan {
+export function mapDiagnostic(
+  map: SourceMapV1,
+  rtSpan: Span,
+  rtText?: string,
+  options?: MapDiagnosticOptions,
+): MappedRtSpan {
   if (map === null || typeof map !== "object" || !Array.isArray(map.segments)) {
     throw new TypeError("mapDiagnostic: map must be a SourceMapV1 with a segments array");
   }
@@ -166,6 +293,9 @@ export function mapDiagnostic(map: SourceMapV1, rtSpan: Span, rtText?: string): 
   }
   if (spanEndBeforeStart(rtSpan)) {
     throw new RangeError("mapDiagnostic: rtSpan end precedes its start");
+  }
+  if (options?.goalText !== undefined && typeof options.goalText !== "string") {
+    throw new TypeError("mapDiagnostic: options.goalText must be a string");
   }
   const isPoint = rtSpan.startLine === rtSpan.endLine && rtSpan.startCol === rtSpan.endCol;
   let best: SourceMapSegment | null = null;
@@ -192,6 +322,44 @@ export function mapDiagnostic(map: SourceMapV1, rtSpan: Span, rtText?: string): 
       bestSize = size;
     }
   }
+  // Proof-goal redirect: a proof diagnostic's span is the function
+  // head, which would send the user to the wrong line. When a goal
+  // line is supplied, the primary .skott span is the failing contract
+  // clause (its `srcSpan`); the smallest segment enclosing the link's
+  // generated start accompanies it, and the original head span stays
+  // available to callers via the diagnostic's `rt` field.
+  const goalText = options?.goalText;
+  const goalLine = goalText !== undefined ? goalLineOf(goalText) : null;
+  let goalUnmatched = false;
+  if (goalText !== undefined) {
+    const link = contractLinkForGoal(map, rtSpan, goalText, goalLine, rtText);
+    if (link !== null) {
+      let seg: SourceMapSegment | null = null;
+      let segSize: [number, number] | null = null;
+      for (const s of map.segments) {
+        const encloses =
+          posCmp(link.genSpan.startLine, link.genSpan.startCol, s.genLine, s.genCol) >= 0 &&
+          posCmp(link.genSpan.startLine, link.genSpan.startCol, s.genEndLine, s.genEndCol) < 0;
+        if (!encloses) continue;
+        const size: [number, number] = [s.genEndLine - s.genLine, s.genEndCol - s.genCol];
+        if (
+          seg === null ||
+          segSize === null ||
+          size[0] < segSize[0] ||
+          (size[0] === segSize[0] && size[1] < segSize[1])
+        ) {
+          seg = s;
+          segSize = size;
+        }
+      }
+      if (seg !== null) {
+        return { origin: "skott", span: { ...link.srcSpan }, segment: seg, contractLink: link };
+      }
+    }
+    // A goal was supplied but no clause was pinpointed: fall through
+    // to the ordinary segment mapping and mark it, never guess.
+    goalUnmatched = true;
+  }
   if (best !== null) {
     return {
       origin: "skott",
@@ -202,6 +370,7 @@ export function mapDiagnostic(map: SourceMapV1, rtSpan: Span, rtText?: string): 
         endCol: best.srcEndCol,
       },
       segment: best,
+      ...(goalUnmatched ? { goalUnmatched: true } : {}),
     };
   }
   return {

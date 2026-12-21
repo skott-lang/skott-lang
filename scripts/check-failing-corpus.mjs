@@ -10,7 +10,12 @@ import { readdirSync, readFileSync, existsSync } from "node:fs";
 import { join } from "node:path";
 
 const root = process.argv[2] ?? new URL("..", import.meta.url).pathname;
-const CLASS_CODES = ["RATTLE-PARSE", "RATTLE-TYPE-BORROW", "RATTLE-PROOF-OBLIGATION", "RATTLE-BUILD-LINK"];
+const CLASS_CODES = [
+  "RATTLE-PARSE",
+  "RATTLE-TYPE-BORROW",
+  "RATTLE-PROOF-OBLIGATION",
+  "RATTLE-BUILD-LINK",
+];
 
 function scan(dir) {
   if (!existsSync(dir)) return [];
@@ -20,6 +25,12 @@ function scan(dir) {
       const caseDir = join(dir, e.name);
       const expected = JSON.parse(readFileSync(join(caseDir, "expected.json"), "utf8"));
       const edit = JSON.parse(readFileSync(join(caseDir, "edit.json"), "utf8"));
+      // E02-S09: injected .skott cases (skott-<id>, expected.origin
+      // "skott", object edit.json) joined corpus/failing/; they are
+      // reported separately and never counted toward the M0 quotas.
+      if (expected.origin === "skott") {
+        return { name: e.name, program: edit.file ?? "(skott)", skott: true, ...expected };
+      }
       const program = edit[0].file.split("/")[3]; // rattle/tests/first_programs/<prog>/src/main.rt
       return { name: e.name, program, ...expected };
     });
@@ -27,7 +38,10 @@ function scan(dir) {
 
 let failed = false;
 function report(label, dir, { minTotal, minPerClass, minPerProgram }) {
-  const cases = scan(dir);
+  const all = scan(dir);
+  const cases = all.filter((c) => !c.skott);
+  const skottCount = all.length - cases.length;
+  if (skottCount > 0) console.log(`${label}: skott-injected=${skottCount} (reported separately)`);
   const byClass = new Map();
   const byProgram = new Map();
   for (const c of cases) {
@@ -49,10 +63,14 @@ function report(label, dir, { minTotal, minPerClass, minPerProgram }) {
 }
 
 const dev = report("corpus/failing (dev)", join(root, "corpus/failing"), {
-  minTotal: 30, minPerClass: 5, minPerProgram: 3,
+  minTotal: 30,
+  minPerClass: 5,
+  minPerProgram: 3,
 });
 const heldout = report("corpus/failing-heldout", join(root, "corpus/failing-heldout"), {
-  minTotal: 10, minPerClass: 0, minPerProgram: 0,
+  minTotal: 10,
+  minPerClass: 0,
+  minPerProgram: 0,
 });
 console.log(`dev=${dev} heldout=${heldout}`);
 if (failed) {

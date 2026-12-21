@@ -1,0 +1,14 @@
+{
+  "code": "RATTLE-TYPE-BORROW",
+  "file": "todo.skott",
+  "line": 52,
+  "column": 77,
+  "columnUnit": "codepoint",
+  "origin": "skott",
+  "rtLine": 48,
+  "editLine": 52,
+  "tokenLine": 52,
+  "tokenStartCol": 66,
+  "tokenEndLine": 52,
+  "tokenEndCol": 77
+}

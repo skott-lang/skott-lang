@@ -1,0 +1,14 @@
+{
+  "code": "RATTLE-PARSE",
+  "file": "todo.skott",
+  "line": 79,
+  "column": 17,
+  "columnUnit": "codepoint",
+  "origin": "skott",
+  "rtLine": 71,
+  "editLine": 79,
+  "tokenLine": 79,
+  "tokenStartCol": 1,
+  "tokenEndLine": 80,
+  "tokenEndCol": 12
+}

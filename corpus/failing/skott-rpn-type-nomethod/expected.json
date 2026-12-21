@@ -1,0 +1,14 @@
+{
+  "code": "RATTLE-TYPE-BORROW",
+  "file": "rpn.skott",
+  "line": 32,
+  "column": 19,
+  "columnUnit": "codepoint",
+  "origin": "skott",
+  "rtLine": 23,
+  "editLine": 32,
+  "tokenLine": 32,
+  "tokenStartCol": 13,
+  "tokenEndLine": 32,
+  "tokenEndCol": 34
+}

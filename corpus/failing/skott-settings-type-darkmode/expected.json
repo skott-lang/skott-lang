@@ -1,0 +1,14 @@
+{
+  "code": "RATTLE-TYPE-BORROW",
+  "file": "settings_parser.skott",
+  "line": 54,
+  "column": 49,
+  "columnUnit": "codepoint",
+  "origin": "skott",
+  "rtLine": 45,
+  "editLine": 54,
+  "tokenLine": 54,
+  "tokenStartCol": 28,
+  "tokenEndLine": 54,
+  "tokenEndCol": 53
+}

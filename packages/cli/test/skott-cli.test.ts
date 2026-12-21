@@ -24,8 +24,10 @@ import {
   CliEventSchema,
   CliResultSchema,
   DiagnosticSchema,
+  SCHEMA_VERSION,
   mapDiagnostic,
   SourceMapV1Schema,
+  type Diagnostic,
 } from "../../protocol/src/index.ts";
 import {
   seedBinaryPathOf,
@@ -44,6 +46,7 @@ import { transpile } from "../../transpiler/src/index.ts";
 import { coreCheck, coreSetup } from "../src/core.ts";
 import { collectProjectSources, main, readSources } from "../src/index.ts";
 import { readCompilerPin } from "../src/pin.ts";
+import { mapAdapterDiagnostic, type PreparedSources } from "../src/transpile.ts";
 import { PROGRESS_INTERVAL_MS, startProgressReporter } from "../src/progress.ts";
 
 const REV = "3237c1496bb7566637d2bacf51c67d8c984d4e56";
@@ -476,6 +479,54 @@ function expectedMappedPos(): { line: number; col: number } {
   if (mapped.origin !== "skott") throw new Error("unreachable");
   return { line: mapped.span.startLine, col: mapped.span.startCol };
 }
+
+test("E02-S09 r2: mapAdapterDiagnostic redirects a proof diagnostic to the failing contract clause", () => {
+  const { rt, map } = transpile(GOOD_SKOTT, { file: "main.skott", edition: "0.1" });
+  const prepared: PreparedSources = {
+    compilerSources: [],
+    maps: new Map([["src/main.rt", { map, rtText: rt, skottPath: "main.skott" }]]),
+    diagnostics: [],
+    failed: false,
+  };
+  const diag: Diagnostic = {
+    schemaVersion: SCHEMA_VERSION,
+    id: "rattle-test-proof",
+    severity: "error",
+    phase: "proof",
+    code: "RATTLE-PROOF-OBLIGATION",
+    message: "`inc` has goals that its tactic doesn't prove",
+    file: "src/main.rt",
+    span: { startLine: 2, startCol: 1, endLine: 2, endCol: 2 },
+    origin: "rt",
+    goal: { text: "goal returns, line 5 : \u27e6result \u2261 x.now + 1\u27e7 where result = x" },
+    raw: "error: `inc` has goals that its tactic doesn't prove",
+    compiler: { repo: "https://github.com/anthropics/rattle", rev: REV },
+  };
+  const mapped = mapAdapterDiagnostic(diag, prepared, "src/main.rt");
+  assert.equal(mapped.file, "main.skott");
+  assert.equal(mapped.origin, "skott");
+  // GOOD_SKOTT ensures clause is line 3 (col 3); without the goal-text
+  // branch the fn-head span (rt 2:1) would map to .skott line 1.
+  assert.deepEqual(mapped.span, { startLine: 3, startCol: 3, endLine: 3, endCol: 31 });
+  assert.deepEqual(mapped.rt?.span, diag.span, "original fn-head span kept under rt");
+  // No goal on the diagnostic: previous segment behaviour is unchanged.
+  const { goal: _goal, ...noGoal } = diag;
+  const plain = mapAdapterDiagnostic(noGoal, prepared, "src/main.rt");
+  assert.equal(plain.span.startLine, 1);
+  assert.equal(plain.hint, undefined);
+  // Unmatchable proposition: function head shown, and the hint says
+  // the clause was not pinpointed (no positional guess).
+  const unmatched = mapAdapterDiagnostic(
+    {
+      ...diag,
+      goal: { text: "goal returns, line 5 : \u27e6result \u2261 999\u27e7 where result = x" },
+    },
+    prepared,
+    "src/main.rt",
+  );
+  assert.equal(unmatched.span.startLine, 1);
+  assert.match(unmatched.hint ?? "", /not pinpointed/);
+});
 
 test("AC3/AC5 error: a failing check prints the diagnostic in .skott file:line:col (mapDiagnostic), exit 1", async () => {
   resetUnsafeConfirmationForTests();

@@ -1,6 +1,8 @@
 #!/usr/bin/env node
 /**
- * Generate corpus/failing-skott/ (E03-S09): deterministic defect injection
+ * Generate corpus/failing/skott-<id>/ (E03-S09; moved into
+ * corpus/failing/ by E02-S09 AC3 so `ls corpus/failing | wc -l`
+ * counts the injected set): deterministic defect injection
  * into .skott sources (dev programs + contract twins), transpiled locally,
  * built on r38 as user `skott` against the pinned compiler tree, raw
  * compiler text captured verbatim into committed fixtures. Tests then run
@@ -459,14 +461,23 @@ function main() {
       rtLine = span.line;
       const utf16 = toUtf16Col(snippetLine(out.rt, span.line), span.col, COLUMN_UNIT);
       rtCol = utf16;
+      // Proof diagnostics point at the function head; the goal line in
+      // the block redirects the map to the failing contract clause
+      // (E02-S09 round 2), so expected.json then carries that clause's
+      // .skott line/column, like every other class carries its defect.
+      const goalText = /^\s+goal\s+.*$/m.exec(block)?.[0];
       const mapped = mapDiagnostic(
         out.map,
         { startLine: span.line, startCol: utf16, endLine: span.line, endCol: utf16 + 1 },
         out.rt,
+        { goalText },
       );
-      skottLine = mapped.origin === "skott" ? mapped.span.startLine : null;
+      if (mapped.origin === "skott") {
+        skottLine = mapped.span.startLine;
+        if (mapped.contractLink !== undefined) rtCol = mapped.span.startCol;
+      }
     }
-    const caseDir = join(ROOT, "corpus/failing-skott", id);
+    const caseDir = join(ROOT, "corpus/failing", `skott-${id}`);
     mkdirSync(caseDir, { recursive: true });
     writeFileSync(
       join(caseDir, "edit.json"),
@@ -485,6 +496,16 @@ function main() {
       join(caseDir, "defect.md"),
       `# ${id}\n\nInjected ${cls} defect into ${sourceRel} line ${editLine}: replace ${JSON.stringify(oldText)} with ${JSON.stringify(newText)}.\n\nBuild: bazel build //tests/skott_e03s09/${id}:${target} on r38 as skott, compiler rev ${REV} (transpiled locally by @skott-lang/transpiler).\n`,
     );
+    // Injected-token range (E02-S09 AC2): columns (UTF-16, end
+    // exclusive) occupied by the replacement text in the mutated
+    // source, derived from edit.json's old/new texts.
+    const mutUpto = mutated.slice(0, editIdx);
+    const tokenLine = mutUpto.split("\n").length;
+    const tokenStartCol = editIdx - (mutUpto.lastIndexOf("\n") + 1) + 1;
+    const endAbs = editIdx + newText.length;
+    const endUpto = mutated.slice(0, endAbs);
+    const tokenEndLine = endUpto.split("\n").length;
+    const tokenEndCol = endAbs - (endUpto.lastIndexOf("\n") + 1) + 1;
     writeFileSync(
       join(caseDir, "expected.json"),
       `${JSON.stringify(
@@ -497,6 +518,10 @@ function main() {
           origin: "skott",
           rtLine,
           editLine,
+          tokenLine,
+          tokenStartCol,
+          tokenEndLine,
+          tokenEndCol,
         },
         null,
         2,

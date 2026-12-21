@@ -18,7 +18,9 @@ tests run offline.
   held-out 10/10, dev 30/30, goal 9/9. Parser changes below were derived
   from the dev corpus and the new r38 captures only; the held-out set was
   re-run once after the changes (10/10) and not tuned against.
-- `corpus/failing-skott/` — 24 new injected `.skott` errors (deterministic
+- `corpus/failing/skott-<id>/` — 24 new injected `.skott` errors (deterministic
+  (moved from `corpus/failing-skott/` by E02-S09 AC3; partition by
+  `expected.origin === "skott"`)
   fixed table in the generator; no RNG): 5 parse (verbatim `rt {}` blocks
   rejected by the rattle front end), 12 type/borrow, 6 proof (contract
   twins c01–c06, proved builds), 1 link (spanless). Each case stores
@@ -27,7 +29,11 @@ tests run offline.
   through the protocol source map (`mapDiagnostic`) — never parser output.
   AC1 coordinates: `.rt` file+line for the 30+10 M0 cases, `.skott`
   file+line after `mapDiagnostic` for the 24 injected cases (the one
-  spanless link case is code-only, same convention as M0).
+  spanless link case is code-only, same convention as M0). E02-S09
+  later added `tokenLine/tokenStartCol/tokenEndLine/tokenEndCol`
+  (UTF-16, end-exclusive range of the replacement text) to each
+  injected `expected.json` and re-derived six `.skott` lines whose
+  multi-line-chunk source-map segments were corrected in the emitter.
 
 ## Rates (`pnpm --filter compiler-adapter test`)
 
@@ -46,8 +52,8 @@ tests run offline.
   AC6 observation). Goal extraction already reads the `goal …` lines in
   these blocks.
 - Type/borrow markers added from captures: `has no method \`x\` in scope`,
-  `has no visible field \`x\``, `this call takes N arguments, but has M`,
-  `does not implement …`.
+`has no visible field \`x\``, `this call takes N arguments, but has M`,
+`does not implement …`.
 - AC3 hints: `packages/compiler-adapter/src/parsers/hints.ts` is a
   per-class table; every classified diagnostic's `hint` is that table's
   entry (the column-conversion fallback prepends its factual note). A

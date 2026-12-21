@@ -1521,43 +1521,127 @@ export function emit(ast: FileAst, sourceText?: string): TranspileResult {
       });
       continue;
     }
+    // Multi-line chunks (a whole for/match/switch statement carrying its
+    // nested body lines) cannot be located on the chunk's first source
+    // line alone: tokens are searched forward from a monotonic cursor
+    // (exact, then case-insensitive, then underscore/case-normalised for
+    // renamed identifiers), falling back to the chunk line when a token
+    // is synthesised (e.g. `self` for `this`). Single-line chunks keep
+    // the original per-line cursor search byte-for-byte.
+    const multiLine = parts.length > 1 && sourceLines.length > 0;
+    let fwdLine = c.src;
+    let fwdCol0 = cursorBySrcLine.get(c.src) ?? 0;
+    const normOf = (s: string): string => s.replaceAll("_", "").toLowerCase();
+    const findForward = (tokV: string): { line: number; col0: number; endCol0: number } | null => {
+      const isIdent = /^[A-Za-z_][A-Za-z0-9_]*$/.test(tokV);
+      const tokNorm = isIdent ? normOf(tokV) : "";
+      const maxLine = Math.min(sourceLines.length, fwdLine + 500);
+      const isIdChar = (ch: string): boolean => /[A-Za-z0-9_]/.test(ch);
+      // Identifier tokens must match on word boundaries, never inside a
+      // longer identifier (`in` inside `settings` derails the cursor).
+      const bounded = (text: string, idx: number, len: number): boolean =>
+        !isIdent ||
+        ((idx === 0 || !isIdChar(text[idx - 1]!)) &&
+          (idx + len >= text.length || !isIdChar(text[idx + len]!)));
+      for (let ln = fwdLine; ln <= maxLine; ln++) {
+        const text = sourceLines[ln - 1] ?? "";
+        const from = ln === fwdLine ? fwdCol0 : 0;
+        let exact = text.indexOf(tokV, from);
+        while (exact >= 0 && !bounded(text, exact, tokV.length))
+          exact = text.indexOf(tokV, exact + 1);
+        if (exact >= 0) return { line: ln, col0: exact, endCol0: exact + tokV.length };
+        if (!isIdent) continue;
+        let ci = text.toLowerCase().indexOf(tokV.toLowerCase(), from);
+        while (ci >= 0 && !bounded(text, ci, tokV.length))
+          ci = text.toLowerCase().indexOf(tokV.toLowerCase(), ci + 1);
+        if (ci >= 0) return { line: ln, col0: ci, endCol0: ci + tokV.length };
+        if (tokNorm.length === 0) continue; // e.g. the `_` wildcard token
+        // Normalised (PascalCase -> snake_case renames): map normalised
+        // indices back to original columns via a per-line index table.
+        let norm = "";
+        const idxMap: number[] = [];
+        for (let i = 0; i < text.length; i++) {
+          const ch = text[i]!;
+          if (ch === "_") continue;
+          idxMap.push(i);
+          norm += ch.toLowerCase();
+        }
+        // `from` is an original-text index; convert to normalised space
+        // (count of non-underscore chars before it on this line).
+        let fromNorm = 0;
+        if (ln === fwdLine) {
+          for (let i = 0; i < Math.min(from, text.length); i++) if (text[i] !== "_") fromNorm++;
+        }
+        let ni = norm.indexOf(tokNorm, fromNorm);
+        while (ni >= 0) {
+          const prevCh = ni > 0 ? norm[ni - 1]! : "";
+          const nextCh = ni + tokNorm.length < norm.length ? norm[ni + tokNorm.length]! : "";
+          if (!/[a-z0-9]/.test(prevCh) && !/[a-z0-9]/.test(nextCh)) break;
+          ni = norm.indexOf(tokNorm, ni + 1);
+        }
+        if (ni >= 0) {
+          const start0 = idxMap[ni]!;
+          const endIdx = idxMap[ni + tokNorm.length - 1]!;
+          return { line: ln, col0: start0, endCol0: endIdx + 1 };
+        }
+      }
+      return null;
+    };
     for (const part of parts) {
       lines.push(part);
       const genLine = lines.length;
-      lineMap[genLine] = c.src;
       const srcContent = sourceLines[c.src - 1] ?? "";
       let cursor = cursorBySrcLine.get(c.src) ?? 0;
       const toks = lexGenerated(part);
+      let partSrcLine: number | null = null;
       for (const tok of toks) {
         const genCol = tok.col;
         const genEndCol = genCol + tok.v.length;
+        let srcLine = c.src;
         let srcCol = -1;
-        if (srcContent.length > 0) {
-          const idx = srcContent.indexOf(tok.v, cursor);
-          if (idx >= 0) {
-            srcCol = idx + 1;
-            cursor = idx + tok.v.length;
+        let srcEndCol = -1;
+        if (multiLine) {
+          const hit = findForward(tok.v);
+          if (hit !== null) {
+            srcLine = hit.line;
+            srcCol = hit.col0 + 1;
+            srcEndCol = hit.endCol0 + 1;
+            fwdLine = hit.line;
+            fwdCol0 = hit.endCol0;
+            if (partSrcLine === null) partSrcLine = hit.line;
+          } else {
+            srcCol = Math.min(genCol, (sourceLines[c.src - 1] ?? "").length + 1);
+            srcEndCol = Math.max(srcCol, Math.min(srcCol + tok.v.length, srcContent.length + 1));
           }
+        } else {
+          if (srcContent.length > 0) {
+            const idx = srcContent.indexOf(tok.v, cursor);
+            if (idx >= 0) {
+              srcCol = idx + 1;
+              cursor = idx + tok.v.length;
+            }
+          }
+          if (srcCol < 0) {
+            srcCol = Math.min(genCol, srcContent.length + 1);
+          }
+          srcEndCol =
+            srcContent.length > 0
+              ? Math.max(srcCol, Math.min(srcCol + tok.v.length, srcContent.length + 1))
+              : srcCol + tok.v.length;
         }
-        if (srcCol < 0) {
-          srcCol = Math.min(genCol, srcContent.length + 1);
-        }
-        const srcEndCol =
-          srcContent.length > 0
-            ? Math.max(srcCol, Math.min(srcCol + tok.v.length, srcContent.length + 1))
-            : srcCol + tok.v.length;
         segments.push({
           genLine,
           genCol,
           genEndLine: genLine,
           genEndCol,
-          srcLine: c.src,
+          srcLine,
           srcCol,
-          srcEndLine: c.src,
+          srcEndLine: srcLine,
           srcEndCol,
         });
       }
-      cursorBySrcLine.set(c.src, cursor);
+      lineMap[genLine] = partSrcLine ?? c.src;
+      if (!multiLine) cursorBySrcLine.set(c.src, cursor);
     }
     // Chunk-range segment (only when it strictly contains token segments,
     // e.g. a whole contract clause): a clause-wide diagnostic span then
@@ -1580,7 +1664,56 @@ export function emit(ast: FileAst, sourceText?: string): TranspileResult {
           s.genEndLine < genSpan0.endLine ||
           (s.genEndLine === genSpan0.endLine && s.genEndCol < genSpan0.endCol),
       );
-      if (chunkSegs.length > 0 && strictlyContains) {
+      if (chunkSegs.length > 0 && strictlyContains && c.contract === undefined && multiLine) {
+        // Multi-line statement chunk: one chunk-range segment PER
+        // generated line, sourced from that line's token segments, so a
+        // diagnostic on a body line maps to the body line's source span
+        // rather than the enclosing construct's first line. Inserted
+        // before each generated line's first token segment (sorted).
+        const rebuilt: typeof chunkSegs = [];
+        let i = 0;
+        while (i < chunkSegs.length) {
+          const gl = chunkSegs[i]!.genLine;
+          const lineSegs: typeof chunkSegs = [];
+          while (i < chunkSegs.length && chunkSegs[i]!.genLine === gl) {
+            lineSegs.push(chunkSegs[i]!);
+            i++;
+          }
+          const partText = parts[gl - firstGenLine] ?? "";
+          const firstNonWs = partText.search(/\S/);
+          if (lineSegs.length > 1 && firstNonWs >= 0) {
+            // Min/max over the line's token source spans: emission order
+            // is not always source order, and the segment span must
+            // never invert (end before start).
+            let minSeg = lineSegs[0]!;
+            let maxSeg = lineSegs[0]!;
+            for (const s of lineSegs) {
+              if (
+                s.srcLine < minSeg.srcLine ||
+                (s.srcLine === minSeg.srcLine && s.srcCol < minSeg.srcCol)
+              )
+                minSeg = s;
+              if (
+                s.srcEndLine > maxSeg.srcEndLine ||
+                (s.srcEndLine === maxSeg.srcEndLine && s.srcEndCol > maxSeg.srcEndCol)
+              )
+                maxSeg = s;
+            }
+            rebuilt.push({
+              genLine: gl,
+              genCol: firstNonWs + 1,
+              genEndLine: gl,
+              genEndCol: partText.length + 1,
+              srcLine: minSeg.srcLine,
+              srcCol: minSeg.srcCol,
+              srcEndLine: maxSeg.srcEndLine,
+              srcEndCol: maxSeg.srcEndCol,
+            });
+          }
+          rebuilt.push(...lineSegs);
+        }
+        segments.splice(chunkSegStart, chunkSegs.length, ...rebuilt);
+      } else if (chunkSegs.length > 0 && strictlyContains) {
         const srcSpan0 = c.contract
           ? c.contract.srcSpan
           : {

@@ -457,6 +457,56 @@ test("parser captures contract clause spans; truncated clause still rejects", ()
   );
 });
 
+test("E02-S09 multi-line chunk tokens map to their own source line, not the enclosing construct's", () => {
+  // A switch arm inside a for loop: the whole for statement is one
+  // multi-line emitter chunk. Before the E02-S09 fix every token of
+  // the chunk was located on the for header line, so a diagnostic on
+  // the arm mapped to the header. The `true` token must map to the
+  // arm's own line/column.
+  const src = [
+    "fn Main(): i64 {",
+    "    let mut total: i64 = 0;",
+    "    for x in [1, 2] {",
+    "        switch (x) {",
+    "            1 => total = total + true,",
+    "            _ => total = total + 2,",
+    "        }",
+    "    }",
+    "    total",
+    "}",
+  ].join("\n");
+  const armLine = 5;
+  const { rt, map, diagnostics } = transpile(src, OPTS("multi.skott"));
+  assert.deepEqual(
+    diagnostics.filter((d) => d.severity === "error").map((d) => d.code),
+    [],
+  );
+  SourceMapV1Schema.parse(map); // every segment well-formed (no NaN/inverted)
+  const trueTok = rt
+    .split("\n")
+    .flatMap((lineText, i) =>
+      [...lineText.matchAll(/true/g)].map((m) => ({ line: i + 1, col: (m.index ?? 0) + 1 })),
+    )[0]!;
+  const got = mapDiagnostic(
+    map,
+    {
+      startLine: trueTok.line,
+      startCol: trueTok.col,
+      endLine: trueTok.line,
+      endCol: trueTok.col + 4,
+    },
+    rt,
+  );
+  assert.equal(got.origin, "skott");
+  assert.equal(got.span.startLine, armLine, "arm token must map to the arm line");
+  const armText = src.split("\n")[armLine - 1]!;
+  assert.ok(
+    got.span.startCol >= 1 && got.span.startCol <= armText.length,
+    `mapped col ${got.span.startCol} outside arm line`,
+  );
+  assert.equal(spanText(src, got.span), "true");
+});
+
 test("AC4 no .rt is written when transpilation fails (cli exit 1, output absent)", () => {
   const dir = mkdtempSync(join(tmpdir(), "skott-t900-"));
   const bad = join(dir, "bad.skott");

@@ -22,7 +22,8 @@
     "build": "tsc -p tsconfig.json",
     "bundle": "node scripts/bundle.mjs",
     "build:sea": "node scripts/build-sea.mjs",
-    "test": "node --test test/*.test.ts"
+    "test": "node --test test/*.test.ts",
+    "test:spk5": "node --test test/spk5.test.ts"
   },
   "dependencies": {
     "@skott-lang/bench": "workspace:*",
