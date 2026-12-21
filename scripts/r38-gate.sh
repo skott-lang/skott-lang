@@ -31,6 +31,32 @@
 # The 3 probes (args/stdin/file) print the primitive verdict lines
 # that docs/gates/M4-io-probe.md records.
 #
+# `incremental` (E05-S01/SPK11) times proved incremental rebuilds of
+# the 5 bench-samples on r38 (the build host). Protocol per rep: a
+# FRESH bazel output root warmed by an untimed UNPATCHED proved
+# build only, sharing one on-disk action cache across reps (the warm
+# cache for toolchain/deps). Then revert to the original source,
+# re-apply the one-line edit.patch, and insert a unique nonce inside
+# the patched line's first string literal (a real semantic change to
+# the edited line itself, so the input hash is new on every attempt
+# and cannot be a cache hit or a stripped comment). Time the proved
+# rebuild with bash `time` (wall) plus `--execution_log_json_file`:
+# each TIMING row records prove_actions/prove_executed/
+# prove_cache_hit parsed from the execution log (RattleBodies +
+# RattleTheorem actions for the crate, by `cacheHit`); a row whose
+# prove actions were cache hits is INVALID and re-timed with a fresh
+# nonce (up to 3 attempts, every attempt logged). CPU-seconds are
+# the bazel SERVER pid's /proc/<pid>/stat delta (utime+stime+
+# cutime+cstime ticks / CLK_TCK — server plus its waited child
+# actions), not the client's. Load is /proc/loadavg before each
+# timed build. 3 reps per sample; a bazel 'Socket closed' death
+# triggers `bazel shutdown` on that rep's output root + one timed
+# retry (retry=1, never a dropped slow run). Prints TIMING rows, a
+# per-sample MEDIAN, and a VERDICT vs the 180 s bar; exit 0 iff all
+# 15 timed builds pass with executed prove actions, exactly 5
+# samples are compared, and the median of the 5 per-sample medians
+# (valid rows only) is under 180 s.
+#
 # `so-build` (E07-S01/SPK9 step 0) runs scripts/build-so.sh on r38
 # (sandboxed via policy-sandbox runSandboxed; recipe details there),
 # then dlopens the .so with a C loader on the run host r141 (and,
@@ -79,10 +105,6 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 BENCH_HOST_DOC="${SKOTT_BENCH_HOST_DOC:-$ROOT/docs/bench-host.md}"
 if [ ! -f "$BENCH_HOST_DOC" ]; then
   echo "r38-gate: docs/bench-host.md absent ($BENCH_HOST_DOC); benchmark host decision not recorded — E05-S01+ blocked (exit 3)" >&2
-  exit 3
-fi
-if [ "$SET" = incremental ]; then
-  echo "r38-gate: incremental proved-build timings are E05-S01 (not implemented in this script yet); host decision recorded in $BENCH_HOST_DOC" >&2
   exit 3
 fi
 HOST="${SKOTT_R38_HOST:-192.168.1.40}"
@@ -306,8 +328,10 @@ if [ "$SET" = json ]; then
     "skott@$HOST:$GATE_DIR/json-sync/build-so.sh" || { echo "r38-gate: rsync build-so.sh failed" >&2; exit 3; }
 fi
 
-# E05-S10: sync bench-samples/ (probes + 5 sample CLIs) for the samples set.
-if [ "$SET" = samples ]; then
+# E05-S10/E05-S01: sync bench-samples/ (probes + 5 sample CLIs) for
+# the samples set and the incremental timing set (which reuses the
+# same crate layout).
+if [ "$SET" = samples ] || [ "$SET" = incremental ]; then
   $SSH "mkdir -p $GATE_DIR/samples-sync" || { echo "r38-gate: cannot create remote samples dir" >&2; exit 3; }
   rsync -a --delete "$ROOT/bench-samples/" \
     "skott@$HOST:$GATE_DIR/samples-sync/" || { echo "r38-gate: rsync bench-samples failed" >&2; exit 3; }
@@ -432,6 +456,236 @@ EOF
   echo "SUMMARY stdnet done probes=$stdnet_count (binaries in $GATE/stdnet-out)"
   if [ "$stdnet_count" = "0" ]; then echo "RESULT\tstdnet\tFAIL\tzero probes compared (fail closed)"; echo "GATE FAIL"; exit 1; fi
   exit 0
+fi
+
+# --- incremental set (E05-S01/SPK11): proved incremental rebuild timings ---
+# Same crate layout as the samples set. Per rep (file-header note):
+# fresh output root + shared disk cache; warm build builds the
+# UNPATCHED source only; each timed attempt reverts to the original,
+# re-applies edit.patch, inserts a unique nonce into the patched
+# line's first string literal, and times the proved rebuild under
+# `nice -n 15 taskset -c 0-23` with --execution_log_json_file.
+# Wall = bash `time`; CPU-seconds = server pid stat delta (utime+
+# stime+cutime+cstime)/CLK_TCK across the timed attempt; load =
+# /proc/loadavg before the attempt. Prove-action execution is
+# parsed from the execution log per attempt; cache-hit prove
+# actions make the attempt INVALID (logged, re-timed with a fresh
+# nonce, max 3 attempts). A 'Socket closed' death runs `bazel
+# shutdown` on the rep's root and retries once, timed (retry=1;
+# failed attempt wall logged as RETRY, never dropped). Exit 0 iff
+# exactly 5 samples x 3 reps all pass with executed prove actions
+# and the median of the 5 per-sample medians is < 180 s.
+if [ "$DIR" = incremental ]; then
+  REPS=3; BAR_S=180
+  HOSTID="$(hostname)"
+  DISK="$GATE/inc-disk-cache"; mkdir -p "$DISK" "$GATE/inc-roots" "$WORK/out"
+  median_of() { printf '%s\n' "$@" | sort -n | awk '{a[NR]=$1} END { if (NR==0) print ""; else if (NR%2) printf "%.3f", a[(NR+1)/2]; else printf "%.3f", (a[NR/2]+a[NR/2+1])/2 }'; }
+  build_target() { # $1 target $2 log; uses $BZINC/$ROOTREP (the rep's fresh root); retry once after socket death (warm builds)
+    if $BZINC "$1" >"$2" 2>&1 </dev/null; then return 0; fi
+    if grep -qE 'Socket closed|terminated abruptly' "$2" 2>/dev/null; then
+      $BAZEL --output_user_root=$ROOTREP shutdown >/dev/null 2>&1 || true
+      $BZINC "$1" >"$2" 2>&1 </dev/null
+    else
+      return 1
+    fi
+  }
+  # Helpers written once per run (remote): nonce inserter, server-stat cpu reader, execution-log parser.
+  cat > "$WORK/out/inc_nonce.py" <<'PYEOF'
+import sys
+orig_p, patched_p, nonce = sys.argv[1], sys.argv[2], sys.argv[3]
+orig = open(orig_p).read().splitlines(keepends=True)
+patched = open(patched_p).read().splitlines(keepends=True)
+if len(orig) != len(patched):
+    sys.exit("line counts differ; patch is not a substitution")
+for i, (a, b) in enumerate(zip(orig, patched)):
+    if a != b:
+        j = b.find('"')
+        if j < 0:
+            sys.exit("no string literal on patched line")
+        k = j + 1
+        while k < len(b):
+            if b[k] == "\\":
+                k += 2
+                continue
+            if b[k] == '"':
+                break
+            k += 1
+        if k >= len(b):
+            sys.exit("unterminated string literal")
+        patched[i] = b[:k] + nonce + b[k:]
+        open(patched_p, "w").write("".join(patched))
+        print(b.strip())
+        sys.exit(0)
+sys.exit("no differing line (patch did not change the file)")
+PYEOF
+  cat > "$WORK/out/inc_cputicks.py" <<'PYEOF'
+import sys
+s = open(f"/proc/{sys.argv[1]}/stat").read()
+rest = s.rsplit(")", 1)[1].split()  # rest[0]=field3; utime=14,stime=15,cutime=16,cstime=17
+print(int(rest[11]) + int(rest[12]) + int(rest[13]) + int(rest[14]))
+PYEOF
+  cat > "$WORK/out/inc_execproof.py" <<'PYEOF'
+import json, sys
+path, frag = sys.argv[1], sys.argv[2]
+txt = open(path).read()
+dec = json.JSONDecoder()
+objs, i = [], 0
+while i < len(txt):
+    while i < len(txt) and txt[i] not in "[{":
+        i += 1
+    if i >= len(txt):
+        break
+    try:
+        o, j = dec.raw_decode(txt[i:])
+    except Exception:
+        sys.exit(1)  # parse failure: never pass on a partial count
+    objs.append(o)
+    i += j
+entries = []
+for o in objs:
+    if isinstance(o, list):
+        entries.extend(x for x in o if isinstance(x, dict))
+    elif isinstance(o, dict):
+        entries.append(o)
+total = executed = cachehit = 0
+for e in entries:
+    if e.get("mnemonic") not in ("RattleBodies", "RattleTheorem"):
+        continue
+    args = e.get("commandArgs") or []
+    if not any(frag in str(a) for a in args):
+        continue
+    total += 1
+    if e.get("cacheHit") is False:
+        executed += 1
+    elif e.get("cacheHit") is True:
+        cachehit += 1
+print(f"{total} {executed} {cachehit}")
+PYEOF
+  HZ="$(getconf CLK_TCK 2>/dev/null || echo 100)"
+  server_cpu_delta() { # $1 pid $2 ticks_before $3 ticks_after -> cpu seconds or NA; sets SCPU
+    if [ -z "$1" ] || [ -z "$2" ] || [ -z "$3" ]; then SCPU=NA; return; fi
+    SCPU="$(awk -v a="$3" -v b="$2" -v hz="$HZ" 'BEGIN { d=a-b; printf "%.3f", (d < 0 || hz <= 0) ? -1 : d/hz }')"
+    [ "$SCPU" = "-1.000" ] && SCPU=NA || true
+  }
+  timed_build() { # $1 target $2 log $3 timelog; uses $EXELOG; sets TWRC TWALL TCPU TRETRY; retry is timed and flagged
+    local target="$1" log="$2" tl="$3" first_wall="" spid="" t0="" t1=""
+    TRETRY=0; TCPU=NA
+    TIMEFORMAT='%R %U %S'
+    spid="$($BAZEL --output_user_root=$ROOTREP info server_pid 2>/dev/null)"
+    t0="$(python3 "$WORK/out/inc_cputicks.py" "$spid" 2>/dev/null)"
+    { time $BZINC --execution_log_json_file=$EXELOG "$target" >"$log" 2>&1 </dev/null; } 2>"$tl"; TWRC=$?
+    read -r TWALL _u _s < "$tl" || true
+    t1="$(python3 "$WORK/out/inc_cputicks.py" "$spid" 2>/dev/null)"
+    server_cpu_delta "$spid" "$t0" "$t1"; TCPU="$SCPU"
+    if [ "$TWRC" != 0 ] && grep -qE 'Socket closed|terminated abruptly' "$log" 2>/dev/null; then
+      first_wall="$TWALL"
+      $BAZEL --output_user_root=$ROOTREP shutdown >/dev/null 2>&1 || true
+      TRETRY=1
+      spid="$($BAZEL --output_user_root=$ROOTREP info server_pid 2>/dev/null)"
+      t0="$(python3 "$WORK/out/inc_cputicks.py" "$spid" 2>/dev/null)"
+      { time $BZINC --execution_log_json_file=$EXELOG "$target" >"$log" 2>&1 </dev/null; } 2>"$tl"; TWRC=$?
+      read -r TWALL _u _s < "$tl" || true
+      t1="$(python3 "$WORK/out/inc_cputicks.py" "$spid" 2>/dev/null)"
+      server_cpu_delta "$spid" "$t0" "$t1"; TCPU="$SCPU"
+      printf 'RETRY\tfirst_attempt_wall_s=%s\tafter=bazel-shutdown\n' "$first_wall"
+    fi
+    [ -n "$TWALL" ] || TWRC=1  # empty wall (unparseable time output) is fail-build, never 0
+  }
+  fail=0; sample_count=0; timing_rows=0; medians=""; loadmax=0
+  for src_dir in "$GATE/samples-sync"/*/; do
+    [ -d "$src_dir" ] || continue
+    name="$(basename "$src_dir")"
+    [ "$name" = probe ] && continue
+    [ -f "$src_dir/main.rt" ] || continue
+    [ -f "$src_dir/edit.patch" ] || { printf 'RESULT\t%s\tfail\tedit.patch missing\n' "$name"; fail=1; continue; }
+    sample_count=$((sample_count+1))
+    crate="tests/skott_samples/$name"
+    rm -rf "$crate"; mkdir -p "$crate/src"
+    cp "$src_dir/main.rt" "$crate/src/main.rt"
+    [ -d "$src_dir/specs" ] && cp -r "$src_dir/specs" "$crate/specs"
+    [ -d "$src_dir/proofs" ] && cp -r "$src_dir/proofs" "$crate/proofs"
+    cat > "$crate/BUILD.bazel" <<EOF
+load("//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(name = "$name", deps = ["//library/std"])
+
+rattle_binary(name = "${name}_unproved", proved = False, deps = ["//library/std"])
+EOF
+    walls=""
+    for rep in 1 2 3; do
+      # Per-rep fresh output root + shared disk cache: the timed
+      # patched build below is the first build of the edited content
+      # in this root (a genuine re-prove), with toolchain/deps warm
+      # via the disk cache. Never share one root across reps: the
+      # identical re-applied edit would hit the action cache.
+      ROOTREP="$GATE/inc-roots/${name}-${rep}-$$"; mkdir -p "$ROOTREP"  # pid-unique: never reused, never rm'd (bazel outputs are read-only; roots are retained for postmortem)
+      BZINC="nice -n 15 taskset -c 0-23 $BAZEL --output_user_root=$ROOTREP build --disk_cache=$DISK"
+      cp "$src_dir/main.rt" "$crate/src/main.rt"
+      # Warm this rep's root: untimed unpatched proved build.
+      if ! build_target "//$crate:$name" "$WORK/out/inc_${name}.rep${rep}.warm.log"; then
+        err="$(grep -m1 -E 'ERROR:|error:' "$WORK/out/inc_${name}.rep${rep}.warm.log" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+        printf 'TIMING\tname=%s\trep=%s\tatt=0\thost=%s\twall_s=\tcpu_s=\tcpu_method=server-stat\tload1m=\tload5m=\tload15m=\tretry=0\tcache=fresh-root+diskcache\tedit=none\tprove_actions=\tprove_executed=\tprove_cache_hit=\tresult=fail-warm %s\n' "$name" "$rep" "$HOSTID" "$err"
+        timing_rows=$((timing_rows+1)); fail=1
+        $BAZEL --output_user_root=$ROOTREP shutdown >/dev/null 2>&1 || true
+        continue
+      fi
+      # Timed attempts: each starts from the original, applies
+      # edit.patch, and inserts a unique nonce into the patched
+      # line's first string literal (new input hash every attempt).
+      # An attempt counts only if the build passes, the server-stat
+      # CPU delta was captured, and the execution log proves every
+      # RattleBodies/RattleTheorem action for this crate EXECUTED
+      # (cacheHit=false). Invalid attempts are logged (never
+      # dropped) and re-timed with a fresh nonce, max 3 attempts.
+      for att in 1 2 3; do
+        cp "$src_dir/main.rt" "$crate/src/main.rt"
+        if ! patch -p1 -d "$crate" < "$src_dir/edit.patch" >"$WORK/out/inc_${name}.patch.log" 2>&1; then
+          printf 'TIMING\tname=%s\trep=%s\tatt=%s\thost=%s\twall_s=\tcpu_s=\tcpu_method=server-stat\tload1m=\tload5m=\tload15m=\tretry=0\tcache=fresh-root+diskcache\tedit=edit-patch+string-nonce\tprove_actions=\tprove_executed=\tprove_cache_hit=\tresult=fail-patch\n' "$name" "$rep" "$att" "$HOSTID"
+          timing_rows=$((timing_rows+1)); fail=1; break
+        fi
+        nonce="~~spk11-${name}-r${rep}a${att}-$$"
+        if ! python3 "$WORK/out/inc_nonce.py" "$src_dir/main.rt" "$crate/src/main.rt" "$nonce" >"$WORK/out/inc_${name}.rep${rep}.a${att}.nonce.log" 2>&1; then
+          nerr="$(head -1 "$WORK/out/inc_${name}.rep${rep}.a${att}.nonce.log" | cut -c1-120)"
+          printf 'TIMING\tname=%s\trep=%s\tatt=%s\thost=%s\twall_s=\tcpu_s=\tcpu_method=server-stat\tload1m=\tload5m=\tload15m=\tretry=0\tcache=fresh-root+diskcache\tedit=edit-patch+string-nonce\tprove_actions=\tprove_executed=\tprove_cache_hit=\tresult=fail-nonce %s\n' "$name" "$rep" "$att" "$HOSTID" "$nerr"
+          timing_rows=$((timing_rows+1)); fail=1; break
+        fi
+        read -r l1 l5 l15 _rest < /proc/loadavg
+        loadmax="$(awk -v a="$loadmax" -v b="$l1" 'BEGIN { print (b > a) ? b : a }')"
+        EXELOG="$WORK/out/inc_${name}.rep${rep}.a${att}.exec.json"
+        timed_build "//$crate:$name" "$WORK/out/inc_${name}.rep${rep}.a${att}.log" "$WORK/out/inc_${name}.rep${rep}.a${att}.time"
+        pactions=""; pexe=""; pch=""
+        read -r pactions pexe pch < <(python3 "$WORK/out/inc_execproof.py" "$EXELOG" "tests/skott_samples/${name}/" 2>/dev/null) || true
+        reason=""
+        [ "$TWRC" = 0 ] || reason=fail-build
+        if [ -z "$reason" ] && [ "$TCPU" = NA ]; then reason=fail-cpu; fi
+        if [ -z "$reason" ]; then
+          if [ -z "${pactions:-}" ] || [ "$pactions" = 0 ] || [ "$pexe" != "$pactions" ]; then
+            if [ "${pch:-0}" != 0 ]; then reason=fail-cachehit; elif [ -n "${pactions:-}" ] && [ "$pactions" != 0 ]; then reason=fail-unproven; else reason=fail-unproven; fi
+          fi
+        fi
+        if [ -z "$reason" ]; then
+          printf 'TIMING\tname=%s\trep=%s\tatt=%s\thost=%s\twall_s=%s\tcpu_s=%s\tcpu_method=server-stat\tload1m=%s\tload5m=%s\tload15m=%s\tretry=%s\tcache=fresh-root+diskcache\tedit=edit-patch+string-nonce\tprove_actions=%s\tprove_executed=%s\tprove_cache_hit=%s\tnonce=%s\tresult=pass\n' "$name" "$rep" "$att" "$HOSTID" "$TWALL" "$TCPU" "$l1" "$l5" "$l15" "$TRETRY" "$pactions" "$pexe" "$pch" "$nonce"
+          timing_rows=$((timing_rows+1)); walls="$walls $TWALL"; break
+        fi
+        printf 'INVALID\tname=%s\trep=%s\tatt=%s\twall_s=%s\tcpu_s=%s\tprove_actions=%s\tprove_executed=%s\tprove_cache_hit=%s\treason=%s\tnonce=%s\n' "$name" "$rep" "$att" "$TWALL" "$TCPU" "${pactions:-}" "${pexe:-}" "${pch:-}" "$reason" "$nonce"
+        if [ "$att" = 3 ]; then
+          printf 'TIMING\tname=%s\trep=%s\tatt=%s\thost=%s\twall_s=%s\tcpu_s=%s\tcpu_method=server-stat\tload1m=%s\tload5m=%s\tload15m=%s\tretry=%s\tcache=fresh-root+diskcache\tedit=edit-patch+string-nonce\tprove_actions=%s\tprove_executed=%s\tprove_cache_hit=%s\tnonce=%s\tresult=%s\n' "$name" "$rep" "$att" "$HOSTID" "$TWALL" "$TCPU" "$l1" "$l5" "$l15" "$TRETRY" "${pactions:-}" "${pexe:-}" "${pch:-}" "$nonce" "$reason"
+          timing_rows=$((timing_rows+1)); fail=1
+        fi
+      done
+      $BAZEL --output_user_root=$ROOTREP shutdown >/dev/null 2>&1 || true
+    done
+    med="$(median_of $walls)"
+    printf 'MEDIAN\tname=%s\twall_s=%s\treps=%s\n' "$name" "$med" "$REPS"
+    [ -n "$med" ] && medians="$medians $med"
+  done
+  overall="$(median_of $medians)"
+  printf 'VERDICT\tsamples=%s\ttiming_rows=%s\tmedian_wall_s=%s\tbar_s=%s\tload1m_max=%s\tcpu_method=server-stat\n' "$sample_count" "$timing_rows" "$overall" "$BAR_S" "$loadmax"
+  under="$(awk -v m="${overall:-999999}" -v b="$BAR_S" 'BEGIN { print (m < b) ? 1 : 0 }')"
+  if [ "$sample_count" = 5 ] && [ "$timing_rows" = 15 ] && [ "$fail" = 0 ] && [ "$under" = 1 ]; then
+    echo "SUMMARY incremental median_wall_s=$overall under_bar_s=$BAR_S"; echo "GATE PASS"; exit 0
+  fi
+  echo "SUMMARY incremental FAIL samples=$sample_count timing_rows=$timing_rows median_wall_s=${overall:-none} bar_s=$BAR_S fail=$fail"; echo "GATE FAIL"; exit 1
 fi
 
 # --- samples set (E05-S10): I/O probes + 5 sample CLIs under bench-samples ---

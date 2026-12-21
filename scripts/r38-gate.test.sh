@@ -237,12 +237,35 @@ grep -q 'libfuzzer-structure-aware-uninstrumented' "$ROOT/scripts/r38-gate.sh" &
 check "fuzz evidence honest label + cov floor in check-docs" 0 $?
 
 # 9. E05-S03 AC2a: benchmark host decision gate. While docs/bench-host.md
-#    is absent the gate exits 3 before any ssh; `incremental` (E05-S01)
-#    additionally refuses until its timings land. Usage still exits 2.
+#    is absent the gate exits 3 before any ssh (including `incremental`,
+#    E05-S01); with the doc present the incremental leg exists and
+#    prints TIMING/MEDIAN/VERDICT rows (the long r38 run itself is the
+#    manual gate, not this stub test). Usage still exits 2.
 SKOTT_BENCH_HOST_DOC="$TMP/absent-bench-host.md" "$ROOT/scripts/r38-gate.sh" corpus-dev >/dev/null 2>&1
 check "bench-host absent: corpus-dev exits 3 (AC2a)" 3 $?
-SKOTT_BENCH_HOST_DOC="$ROOT/docs/bench-host.md" "$ROOT/scripts/r38-gate.sh" incremental >/dev/null 2>&1
-check "incremental with host doc: exits 3 (E05-S01 not implemented)" 3 $?
+SKOTT_BENCH_HOST_DOC="$TMP/absent-bench-host.md" "$ROOT/scripts/r38-gate.sh" incremental >/dev/null 2>&1
+check "bench-host absent: incremental exits 3 before ssh (AC2a)" 3 $?
+grep -q 'TIMING' "$ROOT/scripts/r38-gate.sh" && grep -q 'MEDIAN' "$ROOT/scripts/r38-gate.sh" && grep -q 'VERDICT' "$ROOT/scripts/r38-gate.sh" && grep -q 'bazel-root shutdown' "$ROOT/scripts/r38-gate.sh" && grep -q 'inc-disk-cache' "$ROOT/scripts/r38-gate.sh" && grep -q 'output_user_root=$ROOTREP' "$ROOT/scripts/r38-gate.sh" && grep -q 'execution_log_json_file' "$ROOT/scripts/r38-gate.sh" && grep -q 'inc_execproof.py' "$ROOT/scripts/r38-gate.sh" && grep -q 'inc_nonce.py' "$ROOT/scripts/r38-gate.sh" && grep -q 'server_pid' "$ROOT/scripts/r38-gate.sh" && grep -q 'prove_cache_hit' "$ROOT/scripts/r38-gate.sh" && grep -q 'cpu_method=server-stat' "$ROOT/scripts/r38-gate.sh"
+check "incremental leg: TIMING/MEDIAN/VERDICT + shutdown + exec-log proof + nonce + server-stat cpu present" 0 $?
+grep -q 'fail-cachehit' "$ROOT/scripts/r38-gate.sh" && grep -q 'INVALID' "$ROOT/scripts/r38-gate.sh"
+check "incremental leg: cache-hit attempts INVALID + re-timed with fresh nonce" 0 $?
+# E05-S01 cap round: inc_execproof must exit non-zero on ANY parse
+# failure (a log truncated after only executed actions must never
+# pass on partial counts), and empty TWALL is fail-build, not 0.
+# Behavioral unit check: extract the helper from the heredoc in
+# r38-gate.sh and feed it synthetic execution logs.
+awk '/cat > .*inc_execproof\.py/{f=1;next} /^PYEOF$/{if(f) exit} f' "$ROOT/scripts/r38-gate.sh" > "$TMP/inc_execproof.py"
+ep_entry='{"mnemonic":"RattleTheorem","commandArgs":["tests/skott_samples/argsum/src/main.rt"],"cacheHit":false}'
+printf '%s\n%s\n%s\n' "$ep_entry" "$ep_entry" "$ep_entry" > "$TMP/ep-valid.log"
+printf '%s\n%s\n%s\n{"mnemonic":"RattleBodies","commandArgs":["tests/skott_samples/argsum/"],"cacheHit":fa' "$ep_entry" "$ep_entry" "$ep_entry" > "$TMP/ep-truncated.log"
+ep_out="$(python3 "$TMP/inc_execproof.py" "$TMP/ep-valid.log" 'tests/skott_samples/argsum/' 2>/dev/null)"; ep_rc=$?
+[ "$ep_rc" = 0 ] && [ "$ep_out" = "3 3 0" ]; check "inc_execproof valid log: rc0 counts 3 3 0" 0 $?
+python3 "$TMP/inc_execproof.py" "$TMP/ep-truncated.log" 'tests/skott_samples/argsum/' >/dev/null 2>&1
+rc=$?; [ "$rc" != 0 ]; check "inc_execproof truncated log exits nonzero (no partial-count pass)" 0 $?
+grep -q 'except Exception:' "$ROOT/scripts/r38-gate.sh" && grep -A1 'except Exception:' "$ROOT/scripts/r38-gate.sh" | grep -q 'sys.exit(1)'
+check "inc_execproof parse failure exits 1 (static pin)" 0 $?
+grep -q 'TWALL.*TWRC=1' "$ROOT/scripts/r38-gate.sh" && ! grep -q 'TWALL=0' "$ROOT/scripts/r38-gate.sh"
+check "empty TWALL is fail-build (TWRC=1), never 0 (static pin)" 0 $?
 grep -qi 'decision date' "$ROOT/docs/bench-host.md" && grep -qi 'nutoanan' "$ROOT/docs/bench-host.md"
 check "bench-host.md records decision date + decider" 0 $?
 SKOTT_BENCH_HOST_DOC="$TMP/absent-bench-host.md" "$ROOT/scripts/r38-gate.sh" >/dev/null 2>&1
