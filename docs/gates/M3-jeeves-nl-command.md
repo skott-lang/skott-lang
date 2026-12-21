@@ -138,7 +138,13 @@ Closure of AC1/AC3 is a MAIN decision, parked here explicitly:
 record an accept-experimental override, or commission a new
 pre-registered configuration cycle (one held-out run, >= 18/20,
 0 violations, then live AC3 re-verification incl. exit equality
-on failing programs before any stable promotion).
+on failing programs before any stable promotion). Pending at
+promotion (cap r2 LOW, class-guarded by `ask-duty.test.ts`):
+the `jeevesNlCommandLabel` seam currently bypasses model
+binding when set — no production caller sets it (census: src
+hits only in ask.ts resolution + index.ts forwarding, tests
+only) — bind it to the pinned model or remove it before any
+stable flip.
 
 ## What would change the verdict
 
