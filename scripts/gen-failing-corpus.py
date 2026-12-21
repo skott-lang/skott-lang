@@ -290,10 +290,13 @@ def check_class(cls, block):
             re.match(r"expected `[^`]+`, found ", message)
             or "doesn't implement" in message
             or "has no method" in message
+            or "no field" in message
+            or "visible field" in message
             or "can't be indexed" in message
             or "is not in scope" in message
             or "nothing named" in message
             or "not in scope" in message
+            or re.match(r"this (function|call) takes \d+ arguments", message)
         )
     return False
 

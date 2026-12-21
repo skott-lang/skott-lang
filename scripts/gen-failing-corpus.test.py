@@ -55,6 +55,8 @@ import json as _json
 import pathlib as _pl
 for _set in ("failing", "failing-heldout"):
     for _case in sorted((_pl.Path(__file__).resolve().parent.parent / "corpus" / _set).iterdir()):
+        if not _case.is_dir():
+            continue  # e.g. failing-heldout/FREEZE.sha256 manifest
         if _json.loads((_case / "expected.json").read_text())["code"] == "RATTLE-TYPE-BORROW":
             assert mod.check_class("type", (_case / "compiler.txt").read_text()), f"committed type case {_case.name} must pass tightened check_class"
 
