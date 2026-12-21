@@ -73,6 +73,19 @@ test("alias: mut fn/static fn with (this) rejected SKOTT-T114", () => {
   expectAlias("impl R { static fn New(this): i64 { 0 } }", "SKOTT-T114", 1);
 });
 
+test("alias: non-first receiver spellings rejected SKOTT-T110 with span", () => {
+  expectAlias("fn f(x: i64, this): i64 { 0 }", "SKOTT-T110", 1);
+  expectAlias("fn f(x: i64, in this): i64 { 0 }", "SKOTT-T110", 1);
+  expectAlias("impl R { own fn Get(x: i64, this): i64 { 0 } }", "SKOTT-T110", 1);
+  expectAlias("impl R { fn Get(x: i64, ref this): i64 { 0 } }", "SKOTT-T113", 1);
+});
+
+test("alias: free own fn / mut fn / explicit receiver rejected (no method context)", () => {
+  expectAlias("own fn Get(this): i64 { 0 }", "SKOTT-T111", 1);
+  expectAlias("fn Get(in this): i64 { 0 }", "SKOTT-T110", 1);
+  expectAlias("mut fn Inc(): i64 { 0 }", "SKOTT-T114", 1);
+});
+
 test("alias: the one owned form own fn Name(this, ...) is accepted", () => {
   const code = rt("record R { F: i64 }\nimpl R { own fn Get(this): i64 { this.F } }");
   assert.match(code, /fn get\(self\) -> i64/);

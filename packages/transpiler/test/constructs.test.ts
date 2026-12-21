@@ -3,6 +3,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { transpile, SUPPORTED_EDITION } from "../src/index.ts";
+import { emit } from "../src/emitter.ts";
+import { parseSource } from "../src/parser.ts";
+import type { FileAst } from "../src/ast.ts";
 
 const rt = (src: string): string =>
   transpile(src, { file: "constructs.skott", edition: SUPPORTED_EDITION }).rt;
@@ -142,4 +145,116 @@ test("construct: sole-argument println let inlines only in that shape", () => {
   assert.doesNotMatch(inlined, /let line/);
   const kept = rt('fn main() { let peak = recent.Peak().Expect("x"); println!("peak {}", peak); }');
   assert.match(kept, /let peak = recent\.peak\(\)\.expect\("x"\);/);
+});
+
+test("construct: println let with a second use keeps the let (no dangling ident)", () => {
+  const code = rt(
+    'fn main() { let line: String = row.Iter().Collect<String>(); println!("{}", line); println!("{}", line); }',
+  );
+  assert.match(code, /let line: String =/);
+  assert.equal(code.match(/println!\("\{\}", line\);/g)?.length, 2, code);
+  assert.doesNotMatch(code, /println!\("\{\}", row\./);
+});
+
+test("construct: synthesised alias name colliding with a declared type is skipped", () => {
+  const src = [
+    "type Grid = i64;",
+    "fn Locate(grid: in Vec<Vec<char>>, target: char): i64 { 0 }",
+    "fn Path(grid: in Vec<Vec<char>>): i64 { 0 }",
+    "fn main() { let grid: Vec<Vec<char>> = Vec::New(); }",
+  ].join("\n");
+  const code = rt(src);
+  assert.equal(code.match(/type Grid/g)?.length, 1, code);
+  assert.match(code, /type Grid = i64;/);
+  assert.match(code, /fn locate\(grid: &Vec<Vec<char>>/);
+  assert.doesNotMatch(code, /&Grid/);
+});
+
+test("construct: iterator factory rename colliding with an existing fn is skipped", () => {
+  const src = [
+    "record Collatz { Current: Option<u64> }",
+    "impl Iterator for Collatz {",
+    "  type Item = u64;",
+    "  mut fn Next(): Option<Self::Item> { None }",
+    "}",
+    "fn Collatz(start: u64): i64 { 0 }",
+    "fn CollatzChain(start: u64): Collatz { Collatz { Current: Some(start) } }",
+    "fn main() { let c = CollatzChain(12); }",
+  ].join("\n");
+  const code = rt(src);
+  assert.equal(code.match(/fn collatz\(/g)?.length, 1, code);
+  assert.match(code, /fn collatz_chain\(start: u64\) -> Collatz/);
+  assert.match(code, /= collatz_chain\(12\);/);
+});
+
+test("construct: single-letter const repeat length keeps declared spelling", () => {
+  const code = rt("const N: usize = 3;\nfn f(): [i64; N] { [7; N] }");
+  assert.match(code, /const N: usize = 3;/);
+  assert.ok(code.includes("[7; N]"), code);
+});
+
+test("construct: where clause unterminated at EOF throws", () => {
+  assert.throws(
+    () => parseSource("record M<T> { V: T }\nimpl<T> M<T> where T: Copy"),
+    /unterminated 'where' clause/,
+  );
+});
+
+test("construct: array repeat with != 1 element throws", () => {
+  assert.throws(() => parseSource("fn f(): [i64; 3] { [1, 2; 3] }"), /exactly one element/);
+});
+
+test("construct: println inline lex failure falls back to keeping the let", () => {
+  // Hand-built AST: the let value emits text the lexer rejects (an
+  // unterminated string), so the inline splice must fall back to ordinary
+  // emission with the let kept.
+  const ast: FileAst = {
+    items: [
+      {
+        k: "fn",
+        attrs: [],
+        isPub: false,
+        isTotal: false,
+        name: "Main",
+        generics: null,
+        params: [],
+        receiver: null,
+        receiverLifetime: null,
+        ret: null,
+        whereClause: null,
+        contracts: [],
+        body: [
+          {
+            k: "let",
+            mutable: false,
+            pattern: { k: "ident", name: "bad", mutable: false, line: 1 },
+            ty: { k: "named", path: ["String"], args: [], line: 1 },
+            value: { k: "lit", v: '"abc', tokKind: "str", line: 1 },
+            elseBody: null,
+            line: 1,
+          },
+          {
+            k: "expr",
+            expr: {
+              k: "macro",
+              name: "println",
+              delims: ["(", ")"],
+              tokens: [
+                { t: "str", v: '"{}"', line: 1, col: 1 },
+                { t: "punct", v: ",", line: 1, col: 5 },
+                { t: "id", v: "bad", line: 1, col: 7 },
+              ],
+              line: 1,
+            },
+            semi: true,
+            line: 1,
+          },
+        ],
+        line: 1,
+      },
+    ],
+  };
+  const code = emit(ast).code;
+  assert.match(code, /let bad: String = "abc;/);
+  assert.match(code, /println!\("\{\}", bad\);/);
 });

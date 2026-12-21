@@ -62,6 +62,20 @@ test("table: rows == productions and committed doc is current", () => {
   );
 });
 
+test("table: gen-table --check exits 1 when the doc is missing", () => {
+  const res = spawnSync("node", ["scripts/gen-table.ts", "--check"], {
+    cwd: join(repoRoot, "packages", "transpiler"),
+    encoding: "utf8",
+    timeout: 60_000,
+    env: {
+      ...process.env,
+      SKOTT_GRAMMAR_COVERAGE_PATH: join(repoRoot, "docs", "__missing-grammar-coverage__.md"),
+    },
+  });
+  assert.equal(res.status, 1, `expected exit 1, got ${res.status}: ${res.stdout}`);
+  assert.match(res.stderr, /is missing/);
+});
+
 test("table: gen-table --check agrees (CI regenerate + diff)", () => {
   const res = spawnSync("node", ["scripts/gen-table.ts", "--check"], {
     cwd: join(repoRoot, "packages", "transpiler"),

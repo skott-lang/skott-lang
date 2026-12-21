@@ -83,9 +83,9 @@ console.log(
 
 for (const o of outcomes) {
   test(`held-out: ${o.name} ${o.equal ? "PASS" : "DIFF"} vs original`, () => {
-    // Presence is the assertion here (the program ran against its original
-    // above); equality is gated collectively by the baseline test below.
-    assert.ok(o.detail.length > 0);
+    // Per-program honesty: assert token equality itself (the baseline test
+    // below remains the collective floor on top of it).
+    assert.ok(o.equal, `held-out ${o.name} is not token-equal to its original: ${o.detail}`);
   });
 }
 

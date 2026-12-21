@@ -200,6 +200,14 @@ function bodyMutatesThis(body: Stmt[]): boolean {
 class Emitter {
   enumVariants = new Map<string, Set<string>>();
   typeNames = new Set<string>();
+  /** Declared const names: never snake-cased in any emit position. */
+  constNames = new Set<string>();
+  /** Declared fn names in emitted (snake_case) form, for rename freshness. */
+  declaredFnNames = new Set<string>();
+  /** Alias names already claimed by synthesis in this file. */
+  claimedTypeNames = new Set<string>();
+  /** Factory rename targets already claimed in this file. */
+  claimedFnNames = new Set<string>();
   /** Numeric consts inlined at array-length uses (declaration dropped). */
   inlinedConsts = new Map<string, string>();
   droppedConsts = new Set<unknown>();
@@ -219,9 +227,16 @@ class Emitter {
       if (it.k === "enum") {
         this.typeNames.add(it.name);
         this.enumVariants.set(it.name, new Set(it.variants.map((v) => v.name)));
-      } else if (it.k === "record") {
+      } else if (it.k === "record" || it.k === "alias" || it.k === "trait") {
         this.typeNames.add(it.name);
-      } else if (it.k === "mod" && it.items) {
+      } else if (it.k === "assocType") {
+        this.typeNames.add(it.name);
+      } else if (it.k === "const") {
+        this.constNames.add(it.name);
+      } else if (it.k === "fn") {
+        this.declaredFnNames.add(snake(it.name));
+      }
+      if (it.k === "mod" && it.items) {
         this.collect(it.items);
       } else if (it.k === "impl" || it.k === "trait") {
         this.collect(it.items);
@@ -306,6 +321,11 @@ class Emitter {
       const builds =
         last?.k === "expr" && last.expr.k === "structLit" && last.expr.path[0] === typeName;
       if (!builds) continue;
+      // Name-freshness chokepoint: never rename onto a name another
+      // declaration already emits (or an earlier rename claimed).
+      const to = snake(typeName);
+      if (this.declaredFnNames.has(to) || this.claimedFnNames.has(to)) continue;
+      this.claimedFnNames.add(to);
       this.factoryRenames.set(it.name, {
         to: snake(typeName),
         retText: `impl Iterator<Item = ${this.typeStr(itemTy)}>`,
@@ -435,6 +455,10 @@ class Emitter {
         .split("_")
         .map((part) => part.charAt(0).toUpperCase() + part.slice(1))
         .join("");
+      // Name-freshness chokepoint: never synthesise an alias whose name
+      // a declaration in this file already owns (wrong-type rewrite).
+      if (this.typeNames.has(aliasName) || this.claimedTypeNames.has(aliasName)) continue;
+      this.claimedTypeNames.add(aliasName);
       const tyText = this.typeStr(first.ty);
       this.typeAliases.set(key, aliasName);
       const inserts = this.aliasInserts.get(first.top) ?? [];
@@ -533,7 +557,9 @@ class Emitter {
         const gen = it.generics ? `<${it.generics}>` : "";
         if (it.tupleFields) {
           out.push({
-            text: `${pad}${pub}struct ${it.name}${gen}(${it.tupleFields.map((f) => this.typeStr(f)).join(", ")});`,
+            text: `${pad}${pub}struct ${it.name}${gen}(${it.tupleFields
+              .map((f) => this.typeStr(f))
+              .join(", ")});`,
             src: it.line,
           });
           return out;
@@ -674,7 +700,9 @@ class Emitter {
     const ret = factory ? ` -> ${factory.retText}` : fn.ret ? ` -> ${this.typeStr(fn.ret)}` : "";
     const whereText = fn.whereClause ? ` where ${fn.whereClause}` : "";
     out.push({
-      text: `${pad}${pub}fn ${factory ? factory.to : snake(fn.name)}${gen}(${params.join(", ")})${ret}${whereText}`,
+      text: `${pad}${pub}fn ${factory ? factory.to : snake(fn.name)}${gen}(${params.join(
+        ", ",
+      )})${ret}${whereText}`,
       src: fn.line,
     });
     for (const c of fn.contracts) {
@@ -728,7 +756,18 @@ class Emitter {
           macro.tokens[1]!.v === "," &&
           macro.tokens[2]!.t === "id" &&
           macro.tokens[2]!.v === varName;
-        if (mentions === 0 && !hasClosure && soleArg) {
+        // Dead-binding proof: the binding must have NO use anywhere in
+        // the remaining statements (ident nodes, macro tokens, or a
+        // shadowing pattern) — otherwise deleting the let dangles it.
+        let laterUses = 0;
+        walkNode(list.slice(i + 2), (o) => {
+          if (o.k === "ident" && o.name === varName) laterUses++;
+          if (o.k === "macro" && Array.isArray(o.tokens)) {
+            for (const t of o.tokens as { t: string; v: string }[])
+              if (t.t === "id" && t.v === varName) laterUses++;
+          }
+        });
+        if (mentions === 0 && !hasClosure && soleArg && laterUses === 0) {
           try {
             const valueToks = lex(this.exprStr(s.value, ind)).filter((t) => t.t !== "eof");
             const newToks = macro.tokens.flatMap((t) =>
@@ -743,7 +782,8 @@ class Emitter {
             });
             i++; // consume the println statement too
             continue;
-          } catch {
+          } catch (err) {
+            console.error("[emitter.stmts] println let-inline lex failed; keeping the let", err);
             // Fall through to ordinary emission below.
           }
         }
@@ -822,6 +862,7 @@ class Emitter {
       case "ident": {
         const stdVariants = Object.values(STD_ENUMS).flat();
         const name =
+          !this.constNames.has(p.name) &&
           capitalised(p.name) &&
           !isAllCaps(p.name) &&
           !this.typeNames.has(p.name) &&
@@ -885,6 +926,7 @@ class Emitter {
   calleeStr(e: Expr, ind: number): string {
     if (e.k === "ident") {
       if (e.name === "this") return "self";
+      if (this.constNames.has(e.name)) return e.name;
       const factory = this.factoryRenames.get(e.name);
       if (factory) return factory.to;
       const stdVariants = Object.values(STD_ENUMS).flat();
@@ -912,6 +954,7 @@ class Emitter {
       const prev = arr[i - 1];
       const next = arr[i + 1];
       if (tok.v === "this") return "self";
+      if (this.constNames.has(tok.v)) return tok.v;
       if (tok.v === "in" && prev?.v !== "." && prev?.v !== "::") return "&";
       if (tok.v === "ref" && prev?.v !== "." && prev?.v !== "::") return "&mut";
       if (prev?.v === ".") return fieldName(tok.v);
@@ -971,6 +1014,7 @@ class Emitter {
         return e.v;
       case "ident": {
         if (e.name === "this") return "self";
+        if (this.constNames.has(e.name)) return e.name;
         const factory = this.factoryRenames.get(e.name);
         if (factory) return factory.to;
         // A bare capitalised identifier in expression position is a free
@@ -1013,11 +1057,15 @@ class Emitter {
         if (spec && e.callee.k === "ident" && e.callee.name === "old" && e.args.length === 1) {
           return `${this.exprStr(e.args[0]!, ind, true)}.old`;
         }
-        return `${this.calleeStr(e.callee, ind)}(${e.args.map((a) => this.exprStr(a, ind, spec)).join(", ")})`;
+        return `${this.calleeStr(e.callee, ind)}(${e.args
+          .map((a) => this.exprStr(a, ind, spec))
+          .join(", ")})`;
       }
       case "methodCall": {
         const tf = e.turbofish ? `::<${e.turbofish}>` : "";
-        return `${this.exprStr(e.obj, ind, spec)}.${fieldName(e.name)}${tf}(${e.args.map((a) => this.exprStr(a, ind, spec)).join(", ")})`;
+        return `${this.exprStr(e.obj, ind, spec)}.${fieldName(e.name)}${tf}(${e.args
+          .map((a) => this.exprStr(a, ind, spec))
+          .join(", ")})`;
       }
       case "field":
         return `${this.exprStr(e.obj, ind, spec)}.${fieldName(e.name)}`;
@@ -1038,7 +1086,9 @@ class Emitter {
           ? `[${this.exprStr(e.elems[0]!, ind, spec)}; ${this.exprStr(e.repeatLen, ind, spec)}]`
           : `[${e.elems.map((x) => this.exprStr(x, ind, spec)).join(", ")}]`;
       case "range":
-        return `${e.lo ? this.exprStr(e.lo, ind, spec) : ""}..${e.inclusive ? "=" : ""}${e.hi ? this.exprStr(e.hi, ind, spec) : ""}`;
+        return `${e.lo ? this.exprStr(e.lo, ind, spec) : ""}..${e.inclusive ? "=" : ""}${
+          e.hi ? this.exprStr(e.hi, ind, spec) : ""
+        }`;
       case "structLit": {
         if (e.fields.length === 0) return e.path.join("::");
         const pathStr = e.path.join("::");
@@ -1082,7 +1132,10 @@ class Emitter {
       case "block":
         return `{\n${this.blockChunks(e.stmts, ind + 1)}\n${pad}}`;
       case "if": {
-        let s = `if ${this.exprStr(e.cond, ind, spec)} {\n${this.blockChunks(e.thenBody, ind + 1)}\n${pad}}`;
+        let s = `if ${this.exprStr(e.cond, ind, spec)} {\n${this.blockChunks(
+          e.thenBody,
+          ind + 1,
+        )}\n${pad}}`;
         if (e.elseBody) {
           s += Array.isArray(e.elseBody)
             ? ` else {\n${this.blockChunks(e.elseBody, ind + 1)}\n${pad}}`
@@ -1091,7 +1144,11 @@ class Emitter {
         return s;
       }
       case "ifLet": {
-        let s = `if let ${this.patternStr(e.pattern)} = ${this.exprStr(e.value, ind, spec)} {\n${this.blockChunks(e.thenBody, ind + 1)}\n${pad}}`;
+        let s = `if let ${this.patternStr(e.pattern)} = ${this.exprStr(
+          e.value,
+          ind,
+          spec,
+        )} {\n${this.blockChunks(e.thenBody, ind + 1)}\n${pad}}`;
         if (e.elseBody) {
           s += Array.isArray(e.elseBody)
             ? ` else {\n${this.blockChunks(e.elseBody, ind + 1)}\n${pad}}`
@@ -1100,13 +1157,24 @@ class Emitter {
         return s;
       }
       case "while":
-        return `while ${this.exprStr(e.cond, ind, spec)} {\n${this.blockChunks(e.body, ind + 1)}\n${pad}}`;
+        return `while ${this.exprStr(e.cond, ind, spec)} {\n${this.blockChunks(
+          e.body,
+          ind + 1,
+        )}\n${pad}}`;
       case "whileLet":
-        return `while let ${this.patternStr(e.pattern)} = ${this.exprStr(e.value, ind, spec)} {\n${this.blockChunks(e.body, ind + 1)}\n${pad}}`;
+        return `while let ${this.patternStr(e.pattern)} = ${this.exprStr(
+          e.value,
+          ind,
+          spec,
+        )} {\n${this.blockChunks(e.body, ind + 1)}\n${pad}}`;
       case "loop":
         return `loop {\n${this.blockChunks(e.body, ind + 1)}\n${pad}}`;
       case "for":
-        return `for ${this.patternStr(e.pattern)} in ${this.exprStr(e.iter, ind, spec)} {\n${this.blockChunks(e.body, ind + 1)}\n${pad}}`;
+        return `for ${this.patternStr(e.pattern)} in ${this.exprStr(
+          e.iter,
+          ind,
+          spec,
+        )} {\n${this.blockChunks(e.body, ind + 1)}\n${pad}}`;
       case "match": {
         const armPad = this.ind(ind + 1);
         const lines = e.arms.map((arm) => {
