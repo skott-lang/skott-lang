@@ -20,6 +20,11 @@ import { createSkottMcpServer, type SkottMcpDeps } from "../src/server.ts";
 
 const HERE = join(fileURLToPath(new URL(".", import.meta.url)));
 const REPO_ROOT = join(HERE, "..", "..", "..");
+/** Injected `.skott` failing cases live in `corpus/failing/skott-<id>/` (E02-S09). */
+const FAILING_DIR = join(REPO_ROOT, "corpus", "failing");
+function failingSkottCaseDir(caseId: string): string {
+  return join(FAILING_DIR, `skott-${caseId}`);
+}
 const REV = "3237c1496bb7566637d2bacf51c67d8c984d4e56";
 const INFO = { skottVersion: "0.1.0", schemaVersion: 1 as const, compilerRev: REV, edition: "0.1" };
 
@@ -196,11 +201,15 @@ test("AC2: result shape {structuredContent, content:[text]}; 2 of 4 calls are Er
 });
 
 test("AC3: failing check returns Diagnostic[] in .skott coordinates with raw carried as data (r38 capture corpus)", async () => {
-  const caseDir = join(REPO_ROOT, "corpus", "failing-skott", "c05-proof-inc");
+  const caseDir = failingSkottCaseDir("c05-proof-inc");
+  // expected.line is the failing ensures CLAUSE line (E02-S09), not the
+  // function head the raw `.rt` diagnostic points at (expected.rtLine).
   const expected = JSON.parse(readFileSync(join(caseDir, "expected.json"), "utf8")) as {
     code: string;
     file: string;
     line: number;
+    column: number;
+    rtLine: number;
   };
   const edit = JSON.parse(readFileSync(join(caseDir, "edit.json"), "utf8")) as {
     source: string;
@@ -216,7 +225,9 @@ test("AC3: failing check returns Diagnostic[] in .skott coordinates with raw car
   try {
     // Test-double runner: real transpile (prepareSources) + real r38
     // compiler capture parsed by the adapter parser, mapped back
-    // through mapAdapterDiagnostic exactly as the CLI runner does.
+    // through mapAdapterDiagnostic — the same function the MCP check
+    // runner uses, which passes diagnostic.goal.text into
+    // mapDiagnostic so proof diagnostics land on the failing clause.
     const checkRunner: SkottMcpDeps["check"] = async () => {
       const prepared = prepareSources([{ path: "main.skott", content: src }], {
         root,
@@ -246,7 +257,9 @@ test("AC3: failing check returns Diagnostic[] in .skott coordinates with raw car
         `expected ${expected.code} among ${out.diagnostics.map((d) => d.code)}`,
       );
       assert.equal(proof.file, expected.file);
-      assert.equal(proof.span.startLine, expected.line);
+      assert.equal(proof.span.startLine, expected.line, "lands on the ensures clause line");
+      assert.equal(proof.span.startCol, expected.column);
+      assert.equal(proof.rt?.span.startLine, expected.rtLine, "raw .rt span kept at the fn head");
       assert.equal(proof.origin, "skott");
       assert.ok(proof.raw.length > 0, "raw carried inside data");
       assert.ok(proof.raw.includes("inc") || proof.raw.includes("goal"), "raw is compiler text");
