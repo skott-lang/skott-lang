@@ -2,6 +2,10 @@
 // P5 Blog + changelog (E06-S09), one catch-all route: `/blog/`, `/blog/changelog/`
 // and `/blog/<slug>/` share this file so the whole P5 surface exists only while
 // at least 1 post is published (AC3: 0 posts -> no /blog/ route at all, no stub).
+// AC3 is a production-build contract (its Verify builds twice): a production
+// build at 0 posts emits no /blog/ output. The dev server alone renders the
+// index/changelog empty states at 0 posts so the route can be exercised
+// locally before the launch post lands; that branch never reaches dist.
 // Content comes from the `blog`/`changelog` collections via the data seam;
 // markup/classes are the frozen route-spec §5 recipes (PostCard, ArticleSurface).
 import { render } from 'astro:content';
@@ -26,7 +30,16 @@ type RouteProps =
 
 export async function getStaticPaths() {
   const posts = await getPublishedPosts();
-  if (posts.length === 0) return [];
+  if (posts.length === 0) {
+    // Production build: omit /blog/ entirely (AC3). Dev server only: render
+    // the empty index/changelog states (see header) — `astro build` sets
+    // DEV=false, so no dev-only output can reach dist.
+    if (!import.meta.env.DEV) return [];
+    return [
+      { params: { slug: undefined }, props: { kind: 'index', posts } },
+      { params: { slug: 'changelog' }, props: { kind: 'changelog', entries: await getPublishedChangelog() } },
+    ];
+  }
   const paths: { params: { slug: string | undefined }; props: RouteProps }[] = [
     { params: { slug: undefined }, props: { kind: 'index', posts } },
     { params: { slug: 'changelog' }, props: { kind: 'changelog', entries: await getPublishedChangelog() } },
@@ -70,11 +83,17 @@ const PostContent = postRendered?.Content;
           </div>
         </PageHeader>
 
-        <ul data-plain class="flex flex-col gap-5">
-          {props.posts.map((post) => (
-            <li><PostCard title={post.data.title} date={isoDate(post.data.date)} badge={post.data.type} excerpt={post.data.description} href={withBase(`/blog/${post.id}/`)} /></li>
-          ))}
-        </ul>
+        {props.posts.length === 0 ? (
+          <GlassPanel>
+            <p class="text-body text-ink-200">No posts published yet.</p>
+          </GlassPanel>
+        ) : (
+          <ul data-plain class="flex flex-col gap-5">
+            {props.posts.map((post) => (
+              <li><PostCard title={post.data.title} date={isoDate(post.data.date)} badge={post.data.type} excerpt={post.data.description} href={withBase(`/blog/${post.id}/`)} /></li>
+            ))}
+          </ul>
+        )}
       </div>
     </div>
   </Base>
@@ -91,6 +110,11 @@ const PostContent = postRendered?.Content;
           </div>
         </PageHeader>
 
+        {changelogRendered.length === 0 && (
+          <GlassPanel>
+            <p class="text-body text-ink-200">No releases yet.</p>
+          </GlassPanel>
+        )}
         {changelogRendered.map(({ entry, Content }) => (
           <GlassPanel>
             <section aria-labelledby={`cl-${entry.data.version}`}>

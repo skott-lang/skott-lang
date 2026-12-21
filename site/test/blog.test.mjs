@@ -7,7 +7,8 @@
 // AC3: 0 published posts -> no /blog/ route; >=1 post -> route exists (and
 //      drafts stay out). Builds twice in a temp copy; the real tree is never
 //      dirtied. The launch post itself belongs to the launch story, so the
-//      temp builds use fixture posts only.
+//      temp builds use fixture posts only. (Dev parity, test below: the dev
+//      server renders empty states at 0 posts; production builds omit.)
 // AC4: a negative-benchmark post is required only when a docs/gates/ file
 //      says the benchmark verdict is MISS on both. Verdict formats read:
 //      an explicit "MISS on both" statement, or >=2 MISS verdict lines in a
@@ -73,6 +74,19 @@ test('AC1: built rss.xml parses and item count equals published post count', { s
   if (posts.length === 0) {
     assert.ok(!existsSync(join(dist, 'blog', 'index.html')), 'AC3: 0 published posts but dist/blog/index.html exists');
   }
+});
+
+test('AC3 dev parity: empty states are dev-only; production omission branch stays', () => {
+  // The page gate serves the dev server, where /blog/ returned 404 at 0 posts
+  // (CONSOLE/NETWORK FAIL) even though AC3 correctly omits the route from
+  // production builds. The catch-all now renders empty index/changelog
+  // states only when import.meta.env.DEV (false in `astro build`); deleting
+  // either branch breaks this test. Live dev behaviour is asserted by the
+  // ui-floor selfcheck on /blog/, production omission by the temp builds.
+  const route = readFileSync(join(siteRoot, 'src', 'pages', 'blog', '[...slug].astro'), 'utf8');
+  assert.ok(route.includes('if (!import.meta.env.DEV) return [];'), 'AC3: production build must still omit /blog/ at 0 posts');
+  assert.ok(route.includes('No posts published yet.'), 'dev empty state for the index missing');
+  assert.ok(route.includes('No releases yet.'), 'dev empty state for the changelog missing');
 });
 
 test('blog-slugs: reserved slug and changelog version guards fail closed naming the file', () => {
