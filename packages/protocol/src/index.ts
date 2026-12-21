@@ -1,5 +1,8 @@
 import { z } from "zod";
 
+/** Re-exported so composition roots (mcp) build union tool-output schemas from the one pinned zod without a second copy. */
+export { z };
+
 /**
  * Frozen wire schemas (SCHEMA_VERSION 1). `protocol` depends on zod only and
  * imports nothing else in this repo; every other package may import it.
@@ -1271,6 +1274,85 @@ export const AuditProofOutputSchema = z.strictObject({
   unchecked: z.array(AuditFindingKindSchema),
 });
 export type AuditProofOutput = z.infer<typeof AuditProofOutputSchema>;
+
+/**
+ * MCP handshake (E03-S07 AC1): the `initialize` result carries these
+ * fields at top level (plus `protocolVersion`/`serverInfo` per the MCP
+ * spec). `capabilities` is the standard MCP server-capabilities object.
+ */
+export const McpHandshakeSchema = z.strictObject({
+  skottVersion: z.string().min(1),
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  compilerRev: z.string().min(1),
+  edition: z.string().min(1),
+  capabilities: z.record(z.string(), z.unknown()),
+});
+export type McpHandshake = z.infer<typeof McpHandshakeSchema>;
+
+/** `skott_check {paths?, mode?, wait?}` (E03-S07): `wait:false` returns `{jobId, progress}` for a detached job (E03-S04). */
+export const CheckModeSchema = z.enum(["unproved", "proved", "both"]);
+export type CheckMode = z.infer<typeof CheckModeSchema>;
+
+export const CheckInputSchema = z.strictObject({
+  paths: z.array(z.string().min(1)).optional(),
+  mode: CheckModeSchema.optional(),
+  wait: z.boolean().optional(),
+});
+export type CheckInput = z.infer<typeof CheckInputSchema>;
+
+/** One compiler column of a check row, as reported to MCP clients. */
+export const CheckColumnOutputSchema = z.strictObject({
+  ok: z.boolean(),
+  exitCode: z.number().int().nullable(),
+  diagnostics: z.array(DiagnosticSchema),
+});
+export type CheckColumnOutput = z.infer<typeof CheckColumnOutputSchema>;
+
+export const CheckRowOutputSchema = z.strictObject({
+  source: z.string().min(1),
+  verdict: z.enum(["accepted", "rejected"]),
+  unproved: CheckColumnOutputSchema.optional(),
+  proved: CheckColumnOutputSchema.optional(),
+});
+export type CheckRowOutput = z.infer<typeof CheckRowOutputSchema>;
+
+/**
+ * `skott_check` output (E03-S07 AC3/AC4): `diagnostics` are flattened
+ * `Diagnostic[]` in `.skott` coordinates (original `.rt` span/raw kept
+ * per diagnostic); `state: "empty"` mirrors the CLI no-sources state;
+ * a detached (`wait:false`) run returns `jobId` + `progress`.
+ */
+export const CheckOutputSchema = z.strictObject({
+  diagnostics: z.array(DiagnosticSchema),
+  artifacts: z.array(z.string()),
+  accepted: z.boolean().optional(),
+  exit: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+  rows: z.array(CheckRowOutputSchema).optional(),
+  jobId: z.string().min(1).optional(),
+  progress: JobProgressSchema.optional(),
+  state: z.enum(["empty"]).optional(),
+});
+export type CheckOutput = z.infer<typeof CheckOutputSchema>;
+
+/** `skott_build {paths?, mode?, wait?}` (E03-S07): builds checked sources; `artifacts` are bazel targets. */
+export const BuildInputSchema = z.strictObject({
+  paths: z.array(z.string().min(1)).optional(),
+  mode: CheckModeSchema.optional(),
+  wait: z.boolean().optional(),
+});
+export type BuildInput = z.infer<typeof BuildInputSchema>;
+
+export const BuildOutputSchema = z.strictObject({
+  diagnostics: z.array(DiagnosticSchema),
+  artifacts: z.array(z.string()),
+  ok: z.boolean(),
+  exit: z.union([z.literal(0), z.literal(1), z.literal(2), z.literal(3), z.literal(4)]).optional(),
+  targets: z.array(z.string()).optional(),
+  jobId: z.string().min(1).optional(),
+  progress: JobProgressSchema.optional(),
+  state: z.enum(["empty"]).optional(),
+});
+export type BuildOutput = z.infer<typeof BuildOutputSchema>;
 
 /** `skott_explain_syntax {topic}` (AC5): generated from docs/grammar-coverage.md. */
 export const ExplainSyntaxInputSchema = z.strictObject({

@@ -283,19 +283,30 @@ async function tableRows(): Promise<TableRow[]> {
     return main(["doctor", "--unsafe-no-sandbox"], { cwd: root, gate: fakeGate(), ...c });
   });
 
-  // mcp — not built until E03-S07: defined code + plain line today;
-  // the 0/1 cells activate when S07 replaces this row.
-  rows.push({
-    command: "mcp",
-    code: 0,
-    scenario: "success",
-    na: "not available until E03-S07 replaces the not-available-yet row",
+  // mcp (E03-S07): the stdio server owns stdout; exit 0 = clean EOF,
+  // exit 3 = server/env failure. Tool-level failures ride ErrorObject
+  // inside frames, never process exit 1.
+  add("mcp", 0, "success: stdio runner seam exits 0 at EOF", async () => {
+    const root = project();
+    const c = capture();
+    let sawInfo: unknown;
+    const code = await main(["mcp"], {
+      cwd: root,
+      gate: fakeGate(),
+      ...c,
+      mcpStdio: async (deps) => {
+        sawInfo = deps.info;
+        return 0;
+      },
+    });
+    assert.equal((sawInfo as { compilerRev?: string })?.compilerRev, REV);
+    return code;
   });
   rows.push({
     command: "mcp",
     code: 1,
     scenario: "proof failed",
-    na: "not available until E03-S07; MCP tool errors ride ErrorObject, not exit 1",
+    na: "MCP tool errors ride ErrorObject in frames, not process exit 1 (E03-S07 AC2)",
   });
   add("mcp", 2, "usage: unknown flag", async () =>
     main(["mcp", "--bogus"], {
@@ -305,11 +316,26 @@ async function tableRows(): Promise<TableRow[]> {
       writeErr: () => {},
     }),
   );
-  add("mcp", 3, "not available yet (E03-S07)", async () => {
+  add("mcp", 3, "env missing: stdio runner seam returns 3", async () => {
     const root = project();
     const c = capture();
-    const code = await main(["mcp"], { cwd: root, gate: fakeGate(), ...c });
-    assert.match(c.err.join("\n"), /not available yet/);
+    return main(["mcp"], {
+      cwd: root,
+      gate: fakeGate(),
+      ...c,
+      mcpStdio: async () => 3,
+    });
+  });
+  add("mcp", 3, "env missing: --remote lands in E03-S08", async () => {
+    const root = project();
+    const c = capture();
+    const code = await main(["mcp", "--remote", "skott@192.168.1.40"], {
+      cwd: root,
+      gate: fakeGate(),
+      ...c,
+      mcpStdio: async () => 0,
+    });
+    assert.match(c.err.join("\n"), /E03-S08/);
     return code;
   });
   add("mcp", 4, "policy refused: --unsafe-no-sandbox never covers mcp", async () => {
