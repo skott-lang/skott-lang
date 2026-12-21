@@ -356,6 +356,37 @@ export const PRODUCTIONS: readonly Production[] = [
     notes:
       "Shared receiver with a named lifetime, emitted as `&'a self`; kept because the lifetime is load-bearing. The unadorned `(in this)` also passes through as &self.",
   },
+  {
+    name: "parseRtBlock",
+    fn: "parseRtBlock",
+    status: "passthrough",
+    syntax: "rt { ... }",
+    notes:
+      "Escape hatch (E02-S04 AC2): body emitted verbatim into .rt, mapped as ONE SourceMapV1 segment. Valid at item level (top level and inside mod blocks).",
+  },
+  {
+    name: "parseRtImport",
+    fn: "parseRtImport",
+    status: "passthrough",
+    syntax: 'using "file.rt";',
+    notes:
+      "Escape hatch (E02-S04 AC2): a quoted .rt path is accepted as an import, emitted as an `rt-import` comment; the .rt file itself is copied by the project driver, never transpiled. A non-.rt quoted path is a parse error.",
+  },
+  {
+    name: "namespace:file-scoped",
+    fn: "parseItem",
+    status: "lowered",
+    syntax: "namespace X;",
+    notes:
+      "E02-S04 AC3: the rest of the file nests inside an emitted `mod x { ... }` wrapper (empty `mod x {}` when nothing follows); never dropped silently. `namespace X { ... }` emits the same wrapper directly.",
+  },
+  {
+    name: "alias:break-value",
+    fn: "parseStmt",
+    status: "rejected",
+    syntax: "break <value>; / continue <value>;",
+    notes: "SKOTT-T001 with span (E02-S04 AC1); use a let binding and bare `break;` / `continue;`.",
+  },
 ];
 
 const ASSIGN_OPS = new Set(["=", "+=", "-=", "*=", "/=", "%=", "<<=", ">>="]);
@@ -364,9 +395,32 @@ export class Parser {
   toks: Token[];
   pos = 0;
   structLitAllowed = true;
+  /** Raw source (for verbatim `rt { ... }` bodies). */
+  src: string;
+  lineStarts: number[];
 
   constructor(src: string) {
+    this.src = src;
     this.toks = lex(src);
+    this.lineStarts = [0];
+    for (let i = 0; i < src.length; i++) if (src[i] === "\n") this.lineStarts.push(i + 1);
+  }
+
+  /** 0-based offset of a 1-based (line, col) position. */
+  offsetOf(line: number, col: number): number {
+    return (this.lineStarts[line - 1] ?? 0) + col - 1;
+  }
+
+  /** 1-based (line, col) of a 0-based offset. */
+  posOf(offset: number): { line: number; col: number } {
+    let lo = 0;
+    let hi = this.lineStarts.length - 1;
+    while (lo < hi) {
+      const mid = Math.floor((lo + hi + 1) / 2);
+      if ((this.lineStarts[mid] ?? 0) <= offset) lo = mid;
+      else hi = mid - 1;
+    }
+    return { line: lo + 1, col: offset - (this.lineStarts[lo] ?? 0) + 1 };
   }
 
   peek(offset = 0): Token {
@@ -463,8 +517,92 @@ export class Parser {
     while (!this.atEof()) {
       const item = this.parseItem(false);
       if (item) items.push(item);
+      // File-scoped `namespace X;`: everything after it nests inside
+      // the emitted `mod x { ... }` wrapper (never dropped silently).
+      if (item?.k === "mod" && item.fileScoped === true) {
+        item.items = [];
+        while (!this.atEof()) {
+          const rest = this.parseItem(false);
+          if (rest) item.items.push(rest);
+        }
+        break;
+      }
     }
     return { items };
+  }
+
+  /** `rt { ... }` escape hatch: body captured verbatim from raw source. */
+  parseRtBlock(line: number): Item {
+    this.next(); // 'rt'
+    const open = this.expect("{");
+    const bodyStart = this.offsetOf(open.line, open.col) + 1;
+    let depth = 1;
+    let i = bodyStart;
+    let inStr = false;
+    let inLineComment = false;
+    let inBlockComment = false;
+    while (i < this.src.length && depth > 0) {
+      const c = this.src[i]!;
+      const n = this.src[i + 1] ?? "";
+      if (inLineComment) {
+        if (c === "\n") inLineComment = false;
+      } else if (inBlockComment) {
+        if (c === "*" && n === "/") {
+          inBlockComment = false;
+          i++;
+        }
+      } else if (inStr) {
+        if (c === "\\") i++;
+        else if (c === '"') inStr = false;
+      } else if (c === '"') inStr = true;
+      else if (c === "/" && n === "/") {
+        inLineComment = true;
+        i++;
+      } else if (c === "/" && n === "*") {
+        inBlockComment = true;
+        i++;
+      } else if (c === "{") depth++;
+      else if (c === "}") depth--;
+      i++;
+    }
+    if (depth !== 0) {
+      throw new ParseError("unterminated rt { ... } escape block", line, {
+        col: open.col,
+        endCol: open.col + 1,
+      });
+    }
+    const closeIdx = i - 1; // offset of the matching '}'
+    const body = this.src.slice(bodyStart, closeIdx);
+    // Advance the token cursor past the matching '}' token.
+    while (!this.atEof() && this.offsetOf(this.peek().line, this.peek().col) <= closeIdx) {
+      this.next();
+    }
+    const s = this.posOf(bodyStart);
+    const e = this.posOf(closeIdx);
+    return {
+      k: "rtBlock",
+      body,
+      line,
+      srcSpan: { startLine: s.line, startCol: s.col, endLine: e.line, endCol: e.col },
+    };
+  }
+
+  /** `using "file.rt";` — a `.rt` file import (passthrough, no transpile). */
+  parseRtImport(line: number): Item {
+    this.next(); // 'using'
+    const tok = this.next();
+    const raw = tok.v;
+    const inner =
+      raw.length >= 2 && raw.startsWith('"') && raw.endsWith('"') ? raw.slice(1, -1) : raw;
+    if (tok.t !== "str" || inner === "" || !inner.endsWith(".rt")) {
+      throw new ParseError(
+        `rt import must be a quoted .rt path, e.g. using "file.rt"; (got ${raw})`,
+        tok.line,
+        { col: tok.col, endCol: tok.col + Math.max(1, raw.length) },
+      );
+    }
+    this.expect(";");
+    return { k: "rtImport", path: inner, line };
   }
 
   parseAttrs(): { attrs: string[]; inner: string | null } {
@@ -493,12 +631,21 @@ export class Parser {
     let isPub = false;
     if (this.eatKw("pub")) isPub = true;
 
-    // namespace X;  (file-scoped: recorded, emits nothing) | namespace X { ... }
+    // namespace X;  (file-scoped: parseFile nests the rest inside `mod x {}`)
+    // | namespace X { ... }
     if (this.isKw("namespace")) {
       this.next();
       const name = this.expectIdent("namespace name");
       if (this.eat(";")) {
-        return { k: "mod", attrs, isPub, name: name.v, items: null, line: start.line };
+        return {
+          k: "mod",
+          attrs,
+          isPub,
+          name: name.v,
+          items: null,
+          line: start.line,
+          fileScoped: true,
+        };
       }
       this.expect("{");
       const items = this.parseItemList();
@@ -521,6 +668,12 @@ export class Parser {
         this.peek(),
         "Rust spelling 'use' is a rejected alias; write 'using' instead",
       );
+    }
+    if (this.isKw("rt") && this.peek(1).v === "{") {
+      return this.parseRtBlock(start.line);
+    }
+    if (this.isKw("using") && this.peek(1).t === "str") {
+      return this.parseRtImport(start.line);
     }
     if (this.isKw("using")) {
       this.next();
@@ -1216,8 +1369,12 @@ export class Parser {
       let label: string | null = null;
       if (this.peek().t === "life") label = this.next().v;
       if (!this.is(";")) {
-        // break/continue with a value expression is outside the spike subset.
-        throw new ParseError("'break <value>' is outside the Skott spike subset", kw.line);
+        // break/continue with a value expression is outside the subset.
+        throw aliasError(
+          "SKOTT-T001",
+          kw,
+          "'break <value>' is outside the Skott spike subset; use a let binding and 'break;' instead",
+        );
       }
       this.expect(";");
       return kw.v === "break"

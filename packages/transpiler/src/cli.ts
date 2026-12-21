@@ -32,10 +32,30 @@ function main(argv: string[]): number {
     return 2;
   }
   const src = readFileSync(input, "utf8");
-  const { code, mapJson } = transpileToFiles(src, input);
-  writeFileSync(output, code);
-  writeFileSync(mapPath ?? output + ".map.json", mapJson);
-  return 0;
+  // E02-S04 AC1: a classified rejection is a diagnostic, not a crash:
+  // print `file:line:col CODE message` per diagnostic and exit 1,
+  // writing nothing. Warnings (AC4) go to stderr; files still write.
+  try {
+    const result = transpile(src, { file: input, edition: SUPPORTED_EDITION });
+    let failed = false;
+    for (const d of result.diagnostics) {
+      const line = `${d.file}:${d.span.startLine}:${d.span.startCol} ${d.code} ${d.message}`;
+      if (d.severity === "error") {
+        failed = true;
+        console.error(line);
+      } else {
+        console.error(`warning: ${line}`);
+      }
+    }
+    if (failed) return 1;
+    const { code, mapJson } = transpileToFiles(src, input);
+    writeFileSync(output, code);
+    writeFileSync(mapPath ?? output + ".map.json", mapJson);
+    return 0;
+  } catch (err) {
+    console.error("[skottc]", err);
+    return 1;
+  }
 }
 
 const invokedDirectly =

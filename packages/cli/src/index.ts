@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** `skott` CLI entry point: argv -> core services (actor "cli" defaulted by the parser only). */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, type Dirent } from "node:fs";
 import { release as osRelease } from "node:os";
 import { basename, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -389,9 +389,54 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   }
 }
 
+/**
+ * E02-S04 AC5: does the project tree contain any `.skott` file?
+ * Bounded walk (depth-capped, skips VCS/deps/output dirs); a read
+ * failure is logged and treated as "not empty" (fail open to the
+ * normal check path, never a silent empty claim).
+ */
+function projectHasSkottFiles(root: string): boolean {
+  const skip = new Set(["node_modules", ".git", ".skott", "dist"]);
+  const walk = (dir: string, depth: number): boolean => {
+    if (depth > 6) return false;
+    let entries: Dirent[];
+    try {
+      entries = readdirSync(dir, { withFileTypes: true });
+    } catch (error) {
+      console.error(`[cli.check] scanning ${dir} for .skott files failed`, error);
+      return true; // unknown: do not claim the empty state
+    }
+    for (const e of entries) {
+      if (e.isFile() && e.name.endsWith(".skott")) return true;
+      if (e.isDirectory() && !skip.has(e.name) && walk(join(dir, e.name), depth + 1)) return true;
+    }
+    return false;
+  };
+  return walk(root, 0);
+}
+
 async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
   const root = seams.cwd ?? process.cwd();
+  // E02-S04 AC5: no `.skott` files and no explicit paths -> the
+  // "empty" state: hint `skott init`, exit 0, before any
+  // remote/compiler gate (there is nothing to check).
+  if (parsed.command === "check" && parsed.paths.length === 0 && !projectHasSkottFiles(root)) {
+    const hint =
+      "skott check: no .skott files found (state: empty) — run `skott init` to create a project";
+    if (parsed.json) {
+      writeErr(hint);
+      emitJsonEvent(seams.writeOut ?? console.log, {
+        event: "check-empty",
+        command: "check",
+        state: "empty",
+        hint: "run `skott init` to create a project",
+      });
+    } else {
+      (seams.writeOut ?? console.log)(hint);
+    }
+    return EXIT_CODES.ok;
+  }
   const env = seams.env ?? process.env;
   const gate = seams.gate ?? defaultGateSeams();
   // E03-S05 remote mode (AC1/AC5): `[remote].host`, `--remote`, or

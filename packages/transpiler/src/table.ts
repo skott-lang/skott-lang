@@ -18,7 +18,7 @@ export function renderGrammarTable(): string {
     `Productions: ${PRODUCTIONS.length} (one row per registry entry; alias spellings are surface-grammar productions in their own rows).`,
     "",
     "Status: `lowered` = Skott spelling lowers to the Rattle form; `passthrough` =",
-    "accepted and emitted as written; `rejected` = raises a `SKOTT-T1xx` diagnostic",
+    "accepted and emitted as written; `rejected` = raises a `SKOTT-Txxx` diagnostic",
     "with a span (alias policy, E02-S03 AC2).",
     "",
     "| Production | Status | Syntax | Notes |",

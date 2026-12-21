@@ -115,7 +115,27 @@ export type Item =
       line: number;
     }
   | { k: "use"; text: string; line: number }
-  | { k: "mod"; attrs: string[]; isPub: boolean; name: string; items: Item[] | null; line: number }
+  | {
+      k: "rtImport";
+      path: string;
+      line: number;
+    }
+  | {
+      k: "rtBlock";
+      body: string;
+      line: number;
+      srcSpan: { startLine: number; startCol: number; endLine: number; endCol: number };
+    }
+  | {
+      k: "mod";
+      attrs: string[];
+      isPub: boolean;
+      name: string;
+      items: Item[] | null;
+      line: number;
+      /** `namespace X;` file-scoped form (rest of file nests inside). */
+      fileScoped?: boolean | undefined;
+    }
   | { k: "innerAttr"; text: string; line: number };
 
 export interface Variant {

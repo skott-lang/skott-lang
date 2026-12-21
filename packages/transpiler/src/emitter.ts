@@ -70,6 +70,17 @@ interface Chunk {
         srcSpan: SourceSpan;
       }
     | undefined;
+  /** Verbatim `rt { ... }` chunk (E02-S04 AC2): exactly ONE segment. */
+  rtSpan?: SourceSpan | undefined;
+}
+
+/** Non-fatal emitter warning (E02-S04 AC4 macro format-string capture). */
+export interface EmitWarning {
+  code: string;
+  message: string;
+  line: number;
+  col: number;
+  endCol: number;
 }
 
 /** Raised when a source contract has no emitted link (AC4, SKOTT-T900). */
@@ -321,6 +332,8 @@ class Emitter {
   factoryRenames = new Map<string, { to: string; retText: string }>();
   /** Closures destructured by their enclosing let: node -> binding. */
   closureBindings = new Map<unknown, { index: number; arity: number; name: string }>();
+  /** SKOTT-T2xx warnings collected while emitting (E02-S04 AC4). */
+  warnings: EmitWarning[] = [];
 
   collect(items: Item[]): void {
     for (const it of items) {
@@ -636,8 +649,21 @@ class Emitter {
         );
         return [{ text: `${pad}use ${head.join("::")};`, src: it.line }];
       }
+      case "rtBlock":
+        return [{ text: it.body, src: it.line, rtSpan: it.srcSpan }];
+      case "rtImport":
+        return [{ text: `${pad}// rt-import "${it.path}"`, src: it.line }];
       case "mod": {
         if (it.items === null) {
+          if (it.fileScoped === true) {
+            // E02-S04 AC3: never dropped silently — an empty wrapper.
+            const out = this.attrs(it.attrs, ind, it.line);
+            out.push({
+              text: `${pad}${it.isPub ? "pub " : ""}mod ${snake(it.name)} {}`,
+              src: it.line,
+            });
+            return out;
+          }
           return [
             {
               text: `${pad}// namespace ${it.name}; (file-scoped; dropped by the spike emitter)`,
@@ -1058,6 +1084,26 @@ class Emitter {
   }
 
   macroStr(e: Extract<Expr, { k: "macro" }>): string {
+    // E02-S04 AC4: a format string capturing a capitalised binding
+    // (`"{Title}"`) warns SKOTT-T201 — the token rewrite snake-cases
+    // the binding outside strings but cannot rewrite inside them, so
+    // the emitted capture name may no longer match the binding.
+    for (const tok of e.tokens) {
+      if (tok.t !== "str") continue;
+      for (const m of tok.v.matchAll(/\{([A-Za-z_][A-Za-z0-9_]*)(?::[^}]*)?\}/g)) {
+        const name = m[1] ?? "";
+        if (capitalised(name) && !isAllCaps(name)) {
+          const startCol = tok.col + (m.index ?? 0);
+          this.warnings.push({
+            code: "SKOTT-T201",
+            message: `macro format string captures capitalised binding '${name}'; the name is not rewritten inside the string — use a lowercase binding or a positional argument`,
+            line: tok.line,
+            col: startCol,
+            endCol: startCol + (m[0]?.length ?? 1),
+          });
+        }
+      }
+    }
     const toks = e.tokens.map((tok, i, arr) => {
       if (tok.t !== "id") return tok.v;
       const prev = arr[i - 1];
@@ -1336,6 +1382,7 @@ export interface TranspileResult {
   lineMap: Record<number, number>;
   segments: EmitSegment[];
   contractLinks: EmitContractLink[];
+  warnings: EmitWarning[];
 }
 
 /**
@@ -1349,7 +1396,8 @@ export interface TranspileResult {
  * chunks joined as before — the map is a side output only.
  */
 export function emit(ast: FileAst, sourceText?: string): TranspileResult {
-  const chunks = new Emitter().emitFile(ast);
+  const emitter = new Emitter();
+  const chunks = emitter.emitFile(ast);
   const sourceLines = sourceText === undefined ? [] : sourceText.split("\n");
   const lines: string[] = [];
   const lineMap: Record<number, number> = {};
@@ -1380,6 +1428,24 @@ export function emit(ast: FileAst, sourceText?: string): TranspileResult {
     const chunkSegStart = segments.length;
     const parts = c.text.split("\n");
     const firstGenLine = lines.length + 1;
+    if (c.rtSpan !== undefined) {
+      // E02-S04 AC2: the whole verbatim body is ONE segment.
+      for (const part of parts) {
+        lines.push(part);
+        lineMap[lines.length] = c.src;
+      }
+      segments.push({
+        genLine: firstGenLine,
+        genCol: 1,
+        genEndLine: firstGenLine + parts.length - 1,
+        genEndCol: (parts[parts.length - 1] ?? "").length + 1,
+        srcLine: c.rtSpan.startLine,
+        srcCol: c.rtSpan.startCol,
+        srcEndLine: c.rtSpan.endLine,
+        srcEndCol: c.rtSpan.endCol,
+      });
+      continue;
+    }
     for (const part of parts) {
       lines.push(part);
       const genLine = lines.length;
@@ -1478,5 +1544,11 @@ export function emit(ast: FileAst, sourceText?: string): TranspileResult {
       });
     }
   }
-  return { code: lines.join("\n") + "\n", lineMap, segments, contractLinks };
+  return {
+    code: lines.join("\n") + "\n",
+    lineMap,
+    segments,
+    contractLinks,
+    warnings: emitter.warnings,
+  };
 }

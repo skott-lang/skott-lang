@@ -46,7 +46,7 @@ test("table: every PRODUCTIONS entry names a real parse function", () => {
       `${p.name}: bad status ${p.status}`,
     );
     if (p.status === "rejected")
-      assert.match(p.notes, /SKOTT-T1\d\d/, `${p.name}: rejected row must name its code`);
+      assert.match(p.notes, /SKOTT-T\d\d\d/, `${p.name}: rejected row must name its code`);
   }
 });
 

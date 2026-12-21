@@ -4,10 +4,10 @@ Generated from the `PRODUCTIONS` registry in `packages/transpiler/src/parser.ts`
 by `pnpm --filter transpiler gen-table`. Do not edit by hand: CI regenerates
 and diffs this file, so a stale table fails the build.
 
-Productions: 40 (one row per registry entry; alias spellings are surface-grammar productions in their own rows).
+Productions: 44 (one row per registry entry; alias spellings are surface-grammar productions in their own rows).
 
 Status: `lowered` = Skott spelling lowers to the Rattle form; `passthrough` =
-accepted and emitted as written; `rejected` = raises a `SKOTT-T1xx` diagnostic
+accepted and emitted as written; `rejected` = raises a `SKOTT-Txxx` diagnostic
 with a span (alias policy, E02-S03 AC2).
 
 | Production | Status | Syntax | Notes |
@@ -52,3 +52,7 @@ with a span (alias policy, E02-S03 AC2).
 | `alias:receiver-ref-this` | rejected | `(ref this)` | SKOTT-T113 with span; write `mut fn Name(...)`. |
 | `alias:receiver-mut-static-this` | rejected | `mut fn f(this) / static fn f(this) / free mut fn` | SKOTT-T114 with span; `mut fn`/`static fn` take no receiver parameter, and `mut fn` outside an impl/trait is rejected (no self to borrow). |
 | `alias:receiver-in-this` | passthrough | `(in 'a this)` | Shared receiver with a named lifetime, emitted as `&'a self`; kept because the lifetime is load-bearing. The unadorned `(in this)` also passes through as &self. |
+| `parseRtBlock` | passthrough | `rt { ... }` | Escape hatch (E02-S04 AC2): body emitted verbatim into .rt, mapped as ONE SourceMapV1 segment. Valid at item level (top level and inside mod blocks). |
+| `parseRtImport` | passthrough | `using "file.rt";` | Escape hatch (E02-S04 AC2): a quoted .rt path is accepted as an import, emitted as an `rt-import` comment; the .rt file itself is copied by the project driver, never transpiled. A non-.rt quoted path is a parse error. |
+| `namespace:file-scoped` | lowered | `namespace X;` | E02-S04 AC3: the rest of the file nests inside an emitted `mod x { ... }` wrapper (empty `mod x {}` when nothing follows); never dropped silently. `namespace X { ... }` emits the same wrapper directly. |
+| `alias:break-value` | rejected | `break <value>; / continue <value>;` | SKOTT-T001 with span (E02-S04 AC1); use a let binding and bare `break;` / `continue;`. |
