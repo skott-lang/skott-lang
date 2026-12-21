@@ -13,8 +13,8 @@ server in the test suite, not against a live runtime.
 
 | Runtime | Runtime version | backend | `oneOf` accepted | `minItems` accepted | regex (`pattern`) accepted |
 | --- | --- | --- | --- | --- | --- |
-| Ollama | PENDING live run (runtimes not installed) | PENDING live run (runtimes not installed) | PENDING live run (runtimes not installed) | PENDING live run (runtimes not installed) | PENDING live run (runtimes not installed) |
-| llama.cpp server | PENDING live run (runtimes not installed) | PENDING live run (runtimes not installed) | PENDING live run (runtimes not installed) | PENDING live run (runtimes not installed) | PENDING live run (runtimes not installed) |
+| Ollama | 0.40.25 (Mac, see docs/jeeves-runtimes.md) | Metal (`MTL0: Apple M1 Max`) | PENDING live run | PENDING live run | PENDING live run |
+| llama.cpp server | 1.2.0-dev (build 13572, commit 38551e82b) (Mac + r141, see docs/jeeves-runtimes.md) | Metal on Mac (`MTL0`); Vulkan on r141 (`Vulkan0: NVIDIA GeForce RTX 2080 Super`) | PENDING live run | PENDING live run | PENDING live run |
 
 Degrade rule: a server that rejects a schema feature gets the flat
 schema (no `oneOf`, `minItems`/`maxItems`, or `pattern`) on the next
@@ -31,9 +31,9 @@ tuple is recorded yet:
 
 | Field | Value |
 | --- | --- |
-| Runtime | PENDING live run (runtimes not installed) |
-| Runtime version | PENDING live run (runtimes not installed) |
-| Backend (Metal / CUDA / CPU) | PENDING live run (runtimes not installed) |
+| Runtime | Ollama and llama.cpp server both present (tuple choice PENDING, E04-S04) |
+| Runtime version | Ollama 0.40.25; llama.cpp 1.2.0-dev (build 13572, commit 38551e82b) |
+| Backend (Metal / CUDA / CPU) | Mac: Metal; r141 llama.cpp: Vulkan (NVIDIA RTX 2080 Super) |
 | Seed | PENDING live run (runtimes not installed) |
 | `num_ctx` | PENDING live run (runtimes not installed) |
 | Model digest (Ollama digest or GGUF sha256, never only a tag) | PENDING live run (runtimes not installed) |
