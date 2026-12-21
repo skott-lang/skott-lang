@@ -223,6 +223,8 @@ export type Expr =
       k: "rtBlock";
       body: string;
       line: number;
+      /** 1-based column of the `rt` keyword (for coded rt-position errors). */
+      col?: number;
       srcSpan: { startLine: number; startCol: number; endLine: number; endCol: number };
     }
   | { k: "block"; stmts: Stmt[]; line: number }

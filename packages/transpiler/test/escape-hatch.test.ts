@@ -13,6 +13,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PRODUCTIONS, ParseError, parseSource } from "../src/parser.ts";
+import { DIAGNOSTIC_CODES } from "../src/diagnostics.ts";
 import { transpile, SUPPORTED_EDITION } from "../src/index.ts";
 import { transpileToFiles } from "../src/cli.ts";
 import { DiagnosticSchema, SourceMapV1Schema, spanText } from "../../protocol/src/index.ts";
@@ -330,6 +331,50 @@ test("AC2 guard: rt{} in unsupported positions is SKOTT-T004 (coded, span, no th
       `${name}: diagnostic carries a span`,
     );
   }
+});
+
+test("AC2 guard: rt{} in contract/array-length/field-access positions is coded SKOTT-T004, never a raw ParseError", () => {
+  const marker = " let guardMarker ≡ 99; ";
+  const cases: [string, string][] = [
+    ["contract-requires", `fn f(x: u32): u32\n  requires rt {${marker}};\n{ x }`],
+    [
+      "contract-ensures-nested",
+      `fn f(x: u32): u32\n  ensures result > 0 && rt {${marker}};\n{ x }`,
+    ],
+    ["contract-requires-paren", `fn f(x: u32): u32\n  requires (rt {${marker}});\n{ x }`],
+    ["array-length-type-param", `fn f(x: [u32; rt {${marker}3 }]) {}`],
+    ["array-length-type-let", `fn main() { let a: [u32; rt{3}] = b; }`],
+    ["field-access", `fn main() { let y = rt {${marker}foo}.bar; }`],
+    ["field-access-paren", `fn main() { let y = (rt { foo }).bar; }`],
+    ["method-access", `fn main() { rt { foo }.bar(); }`],
+  ];
+  for (const [name, src] of cases) {
+    const out = run(src);
+    assert.equal(out.rt, "", `${name}: no output`);
+    assert.equal(out.diagnostics.length, 1, `${name}: exactly one diagnostic`);
+    const d = out.diagnostics[0]!;
+    DiagnosticSchema.parse(d);
+    assert.equal(d.code, DIAGNOSTIC_CODES.RT_POSITION, `${name}: coded T004`);
+    assert.equal(d.severity, "error", `${name}: severity`);
+    assert.equal(d.file, "escape.skott", `${name}: file`);
+    assert.ok(d.span.endCol > d.span.startCol, `${name}: span covers the rt token`);
+    assert.throws(
+      () => parseSource(src),
+      (err: unknown) => err instanceof ParseError && err.code === DIAGNOSTIC_CODES.RT_POSITION,
+      `${name}: parser-level error is the coded T004, not a raw ParseError`,
+    );
+  }
+});
+
+test("AC2 speculation: parenthesised rt{} survives the failed closure-paren speculation; re-parse captures it and the guard holds", () => {
+  // `(rt { ... })` first goes through tryParseClosureParen, which fails
+  // speculatively and restores pos (and, since round 4, capturedRtBlocks);
+  // the paren re-parse then captures the block, so the end-of-parse guard
+  // must pass and the body must be emitted verbatim.
+  const body = " guardMarker ≡ 7 ";
+  const out = run(`fn main(): i64 { let y = (rt {${body}42}); y }`);
+  assert.deepEqual(out.diagnostics, []);
+  assert.ok(out.rt.includes(body), `paren rt body verbatim after speculation restore:\n${out.rt}`);
 });
 
 test("AC3: a second file-scoped namespace is SKOTT-T003 with span (never an empty wrapper)", () => {

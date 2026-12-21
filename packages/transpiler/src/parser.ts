@@ -401,7 +401,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "passthrough",
     syntax: "rt { ... }",
     notes:
-      "Escape hatch (E02-S04 AC2): the lexer masks the body before lexing (brace matching respects strings, char literals and comments), so raw Rattle/AnTT symbols never reach the Skott lexer; body emitted byte-verbatim into .rt, mapped as ONE SourceMapV1 segment; an unterminated block is SKOTT-T002 with span. Supported at item level (top level, mod/impl/trait bodies), as a statement, and as an expression; in any other position (type, pattern, macro tokens, raw captures) it is SKOTT-T004 — a masked body is never silently dropped (parser guard).",
+      "Escape hatch (E02-S04 AC2): the lexer masks the body before lexing (brace matching respects strings, char literals and comments), so raw Rattle/AnTT symbols never reach the Skott lexer; body emitted byte-verbatim into .rt — mapped as ONE SourceMapV1 segment at item and statement level, and inline with token-aligned segments at expression level; an unterminated block is SKOTT-T002 with span. Supported at item level (top level, mod/impl/trait bodies), as a statement, and as an expression; in any other position (type, array-length type, pattern, macro tokens, raw captures, contract requires/ensures expressions, field access on rt{}) it is SKOTT-T004 — a masked body is never silently dropped (parser guard).",
   },
   {
     name: "parseRtImport",
@@ -619,6 +619,35 @@ export class Parser {
         );
       }
     }
+  }
+
+  /** Snapshot of captured rt bodies, taken alongside `pos` before a speculative parse. */
+  snapshotRtCaptures(): Set<number> {
+    return new Set(this.capturedRtBlocks);
+  }
+
+  /** Roll captured rt bodies back with `pos` after a failed speculative parse. */
+  restoreRtCaptures(snapshot: Set<number>): void {
+    this.capturedRtBlocks = new Set(snapshot);
+  }
+
+  /** SKOTT-T004 when an rt{} body appears anywhere inside `node` (contract expressions). */
+  assertNoRtInExpr(node: unknown): void {
+    if (node === null || typeof node !== "object") return;
+    if (Array.isArray(node)) {
+      for (const v of node) this.assertNoRtInExpr(v);
+      return;
+    }
+    const rec = node as Record<string, unknown>;
+    if (rec.k === "rtBlock") {
+      throw this.rtUnsupported({
+        t: "id",
+        v: "rt",
+        line: typeof rec.line === "number" ? rec.line : 1,
+        col: typeof rec.col === "number" ? rec.col : 1,
+      });
+    }
+    for (const v of Object.values(rec)) this.assertNoRtInExpr(v);
   }
 
   parseFile(): FileAst {
@@ -1203,6 +1232,9 @@ export class Parser {
         this.structLitAllowed = false;
         const expr = this.parseExpr();
         this.structLitAllowed = saved;
+        // An rt{} anywhere in a contract expression cannot splice into the
+        // lowered proposition — reject it coded (SKOTT-T004) with its span.
+        this.assertNoRtInExpr(expr);
         // docs/contract-subset.md row 3 (rejected): a bare Bool identifier
         // (or bare true/false) is not a proposition. Grouping parens do
         // not change the clause's top-level shape, so unwrap them first:
@@ -1471,6 +1503,7 @@ export class Parser {
       const inner = this.parseType();
       let len: string | null = null;
       if (this.eat(";")) {
+        if (this.isRtAhead()) throw this.rtUnsupported(this.peek());
         const lenTok = this.peek();
         if (lenTok.t !== "id" && lenTok.t !== "num") {
           throw new ParseError(`expected array length but found '${lenTok.v}'`, lenTok.line);
@@ -1537,6 +1570,9 @@ export class Parser {
     // `rt { ... }` in statement position: verbatim block-level escape.
     if (this.isRtAhead()) {
       const { body, srcSpan } = this.captureRtBody();
+      // Statement form followed by `.F` is field access on rt{} (SKOTT-T004),
+      // same rejection as the expression postfix path.
+      if (this.is(".")) throw this.rtUnsupported(start);
       this.eat(";");
       return { k: "rtBlock", body, line: start.line, srcSpan };
     }
@@ -1748,6 +1784,18 @@ export class Parser {
         continue;
       }
       if (this.is(".")) {
+        // `rt { ... }.F`: the verbatim body is not a field-access receiver
+        // expression — reject coded (SKOTT-T004) instead of splicing.
+        let recv: Expr = expr;
+        while (recv.k === "paren") recv = recv.expr;
+        if (recv.k === "rtBlock") {
+          throw this.rtUnsupported({
+            t: "id",
+            v: "rt",
+            line: recv.line,
+            col: recv.col ?? recv.srcSpan.startCol,
+          });
+        }
         this.next();
         const nameTok = this.next();
         if (nameTok.t !== "id" && nameTok.t !== "num") {
@@ -1764,12 +1812,17 @@ export class Parser {
           // Skott turbofish without `::`: .Collect<String>() -- speculative,
           // only kept when a call argument list follows the generics.
           const save = this.pos;
+          const savedRt = this.snapshotRtCaptures();
           try {
             const tf = this.captureGenerics();
             if (this.is("(")) turbofish = tf;
-            else this.pos = save;
+            else {
+              this.pos = save;
+              this.restoreRtCaptures(savedRt);
+            }
           } catch {
             this.pos = save;
+            this.restoreRtCaptures(savedRt);
           }
         }
         if (this.is("(")) {
@@ -1805,6 +1858,7 @@ export class Parser {
 
   tryParseClosureParen(): Expr | null {
     const save = this.pos;
+    const savedRt = this.snapshotRtCaptures();
     const line = this.peek().line;
     this.next(); // (
     const params: { name: string; pattern: Pattern }[] = [];
@@ -1824,11 +1878,13 @@ export class Parser {
     }
     if (!ok || !this.is(")")) {
       this.pos = save;
+      this.restoreRtCaptures(savedRt);
       return null;
     }
     this.next();
     if (!this.is("=>")) {
       this.pos = save;
+      this.restoreRtCaptures(savedRt);
       return null;
     }
     this.next();
@@ -1842,7 +1898,7 @@ export class Parser {
     // last-expression-of-block routes all reach here via parseExpr).
     if (this.isRtAhead()) {
       const { body, srcSpan } = this.captureRtBody();
-      return { k: "rtBlock", body, line: t.line, srcSpan };
+      return { k: "rtBlock", body, line: t.line, col: t.col, srcSpan };
     }
     // return / break / continue as expressions (match arms etc.)
     if (this.isKw("return")) {
