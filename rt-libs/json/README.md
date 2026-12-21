@@ -60,7 +60,20 @@ typed accessors:
   as raw inner bytes, escapes undecoded)
 
 The C ABI boundary (`exports/`) additionally exposes
-`skott_json_number_f64` (number as f64; boundary-tested, unproved).
+`skott_json_number_f64` (number as f64; boundary-tested, unproved),
+`skott_json_array_len`, `skott_json_array_item` and
+`skott_json_object_get` (raw spans, same conventions). The frozen
+C header is `include/skott_json.h` (E07-S03): it declares
+`skott_json_validate`, `skott_json_parse`, the accessors
+`skott_json_value_type` / `skott_json_string_span` /
+`skott_json_number_span` / `skott_json_number_f64` /
+`skott_json_array_len` / `skott_json_array_item` /
+`skott_json_object_get`, `skott_json_free_handle`,
+`skott_json_abi_version()` and the error struct
+`{code: u32, offset: u64}`; `test/c_abi_test.c` covers each
+function and `test/check-docs.py` diffs the header error-code
+enum against the table below. Value-kind codes: 0 null, 1 bool,
+2 number, 3 string, 4 array, 5 object, 6 invalid (null handle).
 
 Types: `JsonError { code: u32, offset: u64 }`, where `offset` is
 the byte index of the first error, or `bytes.len()` for

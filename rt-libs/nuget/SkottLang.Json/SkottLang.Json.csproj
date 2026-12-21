@@ -1,0 +1,29 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>SkottLang.Json</RootNamespace>
+    <AssemblyName>SkottLang.Json</AssemblyName>
+
+    <PackageId>SkottLang.Json</PackageId>
+    <Version>0.1.0</Version>
+    <Authors>Skott</Authors>
+    <Description>Verified JSON parse/validate for linux-x64 (glibc) only: core proved, boundary tested (1M calls, fuzz). The joined native library is not covered by a theorem.</Description>
+    <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- Package only: publishing to nuget.org is a later story (E07-S05). -->
+  </PropertyGroup>
+
+  <!-- The native library built on r38 (scripts/build-so.sh shape) is
+       copied next to this project by build-package.sh before packing;
+       it is a build artifact, not committed source. -->
+  <ItemGroup>
+    <None Include="runtimes\linux-x64\native\libskott_json.so"
+          Pack="true"
+          PackagePath="runtimes\linux-x64\native\libskott_json.so" />
+    <None Include="README.md" Pack="true" PackagePath="\" />
+  </ItemGroup>
+
+</Project>

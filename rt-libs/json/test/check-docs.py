@@ -30,6 +30,26 @@ problems = []
 if src_codes != rows:
     problems.append(f"error table mismatch:\n  source={src_codes}\n  readme={rows}")
 
+# E07-S03 AC1: the C header error-code enum must equal the README
+# table (names without the SKOTT_JSON_ prefix, numbers, in order),
+# and the shipped header must contain no callback surface.
+header_path = ROOT / "include" / "skott_json.h"
+header = header_path.read_text() if header_path.is_file() else ""
+# Value-kind codes reuse the same prefix, so scope the extraction
+# to the error enum block.
+_error_block = re.search(r"enum skott_json_error_code \{(.*?)\};", header, re.S)
+error_block = _error_block.group(1) if _error_block else ""
+header_codes = [
+    (name, num)
+    for name, num in re.findall(r"SKOTT_JSON_([A-Z_]+) = (\d+),", error_block)
+]
+if header_codes != rows:
+    problems.append(f"header error table mismatch:\n  header={header_codes}\n  readme={rows}")
+if not header:
+    problems.append("missing include/skott_json.h")
+if "callback" in header.lower():
+    problems.append("shipped header must not mention callback")
+
 needle = "core proved, boundary tested (1M calls, fuzz)"
 if needle not in readme:
     problems.append(f"README missing wording: {needle!r}")

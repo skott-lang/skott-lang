@@ -211,6 +211,78 @@ pub extern "C" fn skott_json_number_f64(handle: *const Document) -> f64 {
     }
 }
 
+fn write_span(start_out: *mut u64, len_out: *mut u64, span: Option<(usize, usize)>) -> u32 {
+    match span {
+        Some((start, end)) => {
+            let len = match end.checked_sub(start) {
+                Some(v) => v,
+                None => return 0,
+            };
+            if !start_out.is_null() {
+                unsafe { *start_out = start as u64 };
+            }
+            if !len_out.is_null() {
+                unsafe { *len_out = len as u64 };
+            }
+            1
+        }
+        None => 0,
+    }
+}
+
+/// Number of top-level array elements (0 if not an array or null handle).
+#[unsafe(no_mangle)]
+pub extern "C" fn skott_json_array_len(handle: *const Document) -> u64 {
+    if handle.is_null() {
+        return 0;
+    }
+    let doc: &Document = unsafe { &*handle };
+    doc.array_len() as u64
+}
+
+/// Raw span of the idx-th top-level array element: writes start/len
+/// and returns 1, or returns 0 if absent.
+#[unsafe(no_mangle)]
+pub extern "C" fn skott_json_array_item(
+    handle: *const Document,
+    idx: u64,
+    start_out: *mut u64,
+    len_out: *mut u64,
+) -> u32 {
+    if handle.is_null() {
+        return 0;
+    }
+    let doc: &Document = unsafe { &*handle };
+    write_span(start_out, len_out, doc.array_item(idx as usize))
+}
+
+/// Raw span of the value for `key` (raw key bytes, escapes
+/// undecoded) in a top-level object: writes start/len and returns
+/// 1, or returns 0 if absent. A null key pointer with a nonzero
+/// length never matches.
+#[unsafe(no_mangle)]
+pub extern "C" fn skott_json_object_get(
+    handle: *const Document,
+    key_ptr: *const u8,
+    key_len: u64,
+    start_out: *mut u64,
+    len_out: *mut u64,
+) -> u32 {
+    if handle.is_null() {
+        return 0;
+    }
+    if key_ptr.is_null() && key_len > 0 {
+        return 0;
+    }
+    let key: &[u8] = if key_len == 0 {
+        &[]
+    } else {
+        unsafe { core::slice::from_raw_parts(key_ptr, key_len as usize) }
+    };
+    let doc: &Document = unsafe { &*handle };
+    write_span(start_out, len_out, doc.object_get(key))
+}
+
 /// The C ABI version of this library.
 #[unsafe(no_mangle)]
 pub extern "C" fn skott_json_abi_version() -> u32 {

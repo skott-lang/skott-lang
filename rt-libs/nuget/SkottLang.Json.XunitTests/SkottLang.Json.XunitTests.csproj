@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <RootNamespace>SkottLang.Json.XunitTests</RootNamespace>
+    <AssemblyName>SkottLang.Json.XunitTests</AssemblyName>
+    <IsPackable>false</IsPackable>
+    <!-- Exact pins (E07-S03): test SDK + xUnit, restored on the run
+         host r141 (recorded in docs/gates/M5-json-cabi.md). -->
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.11.0" />
+    <PackageReference Include="xunit" Version="2.9.2" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="2.8.2" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SkottLang.Json\SkottLang.Json.csproj" />
+  </ItemGroup>
+
+</Project>
