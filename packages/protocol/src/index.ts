@@ -349,66 +349,143 @@ export const RemoteEventSchema = z.strictObject({
 export type RemoteEvent = z.infer<typeof RemoteEventSchema>;
 
 /**
- * PROVISIONAL Jeeves `Decision` (E04-S01; replaced by the E04-S02
- * discriminated-union design). S01 needs only a minimal shape the
- * runtime client can validate model output against: a closed `kind`,
- * a `rationale`, display-only `confidence`, and the optional payload
- * fields `argv` / `lemmas` / `strategy` / `reason`. Unknown kinds and
- * extra keys are rejected (strict object); per-kind payload matching
- * and lemma-index validation belong to E04-S02 and are NOT enforced
- * by this provisional flat schema. {@link DecisionUnionSchema} is the
- * provisional per-kind union used to build the full JSON Schema that
- * carries `oneOf` (E04-S01 AC1a degrade probe).
+ * Jeeves `Decision` (E04-S02): a discriminated union on `kind` with
+ * one closed (strict-object) payload per variant, a common
+ * `rationale`, and a display-only `confidence` (never consulted by
+ * policy). Unknown kinds, extra keys, and payloads that do not
+ * match their kind are rejected by the schema; `lemma-pick` lemma
+ * existence is checked separately by {@link validateDecision}
+ * against an injected {@link LemmaIndex} (the real AnTT lemma index
+ * lands at E03-S06 AC7 and wires in there).
+ *
+ * The JSON Schema of this union is snapshot-pinned in
+ * `packages/protocol/test/decision-snapshot.json` (AC1a): a changed
+ * variant fails that snapshot test until the snapshot is
+ * re-accepted, so E05 types and the E06 P4 duty list consume this
+ * file's shape. E02-S11 adopts the same mechanism for the v1 freeze.
  */
-export const DECISION_PROVISIONAL = true as const;
-
 export const DecisionKindSchema = z.enum(["command", "repair-strategy", "lemma-pick", "escalate", "refuse"]);
 export type DecisionKind = z.infer<typeof DecisionKindSchema>;
 
-export const DecisionSchema = z.strictObject({
+/**
+ * PROVISIONAL repair-strategy enum (E04-S02). E04-S06 AC3 states the
+ * list is closed but does not enumerate its values; this list is the
+ * placeholder E04-S06 replaces when it authors the cases, and the
+ * snapshot test pins it until then.
+ */
+export const REPAIR_STRATEGY_PROVISIONAL = true as const;
+export const REPAIR_STRATEGIES = [
+  "retry-same",
+  "fix-syntax",
+  "fix-type-error",
+  "add-proof-step",
+  "search-lemma",
+  "simplify-goal",
+] as const;
+export const RepairStrategySchema = z.enum(REPAIR_STRATEGIES);
+export type RepairStrategy = z.infer<typeof RepairStrategySchema>;
+
+/**
+ * PROVISIONAL escalate-reason enum (E04-S02). The AC requires an enum
+ * but no story enumerates its values yet; E04-S07 owns escalation and
+ * replaces this list, pinned by the snapshot until then.
+ */
+export const ESCALATE_REASON_PROVISIONAL = true as const;
+export const ESCALATE_REASONS = [
+  "needs-stronger-model",
+  "insufficient-context",
+  "low-confidence",
+  "out-of-scope",
+  "policy-risk",
+] as const;
+export const EscalateReasonSchema = z.enum(ESCALATE_REASONS);
+export type EscalateReason = z.infer<typeof EscalateReasonSchema>;
+
+/**
+ * AnTT lemma-index lookup injected into Decision validation
+ * (E04-S02 AC1). Implementations answer existence only; validation
+ * fails closed when no index is supplied for a `lemma-pick`.
+ */
+export interface LemmaIndex {
+  exists(name: string): boolean;
+}
+
+const decisionCommon = {
+  rationale: z.string(),
+  /** Display only: policy never consults confidence (AC2). */
+  confidence: z.number().min(0).max(1).optional(),
+};
+
+export const DecisionSchema = z.discriminatedUnion("kind", [
+  z.strictObject({ kind: z.literal("command"), ...decisionCommon, argv: z.array(z.string().min(1)).min(1) }),
+  z.strictObject({ kind: z.literal("repair-strategy"), ...decisionCommon, strategy: RepairStrategySchema }),
+  z.strictObject({
+    kind: z.literal("lemma-pick"),
+    ...decisionCommon,
+    lemmas: z.array(z.string().min(1)).min(1).max(10),
+  }),
+  z.strictObject({ kind: z.literal("escalate"), ...decisionCommon, reason: EscalateReasonSchema }),
+  z.strictObject({ kind: z.literal("refuse"), ...decisionCommon }),
+]);
+export type Decision = z.infer<typeof DecisionSchema>;
+
+/** Alias kept for the E04-S01 JSON-schema builders and consumers. */
+export const DecisionUnionSchema = DecisionSchema;
+export type DecisionUnion = Decision;
+
+/**
+ * Flat (single-object) shape used only for the degraded
+ * `response_format` schema (E04-S01 AC1a): no `oneOf`, `minItems`,
+ * `maxItems` or `pattern` anywhere. Local validation always uses
+ * the discriminated {@link DecisionSchema}, never this flat shape.
+ */
+export const DecisionFlatSchema = z.strictObject({
   kind: DecisionKindSchema,
   rationale: z.string(),
   confidence: z.number().min(0).max(1).optional(),
   argv: z.array(z.string()).optional(),
   lemmas: z.array(z.string()).optional(),
-  strategy: z.string().min(1).optional(),
-  reason: z.string().min(1).optional(),
+  strategy: RepairStrategySchema.optional(),
+  reason: EscalateReasonSchema.optional(),
 });
-export type Decision = z.infer<typeof DecisionSchema>;
+export type DecisionFlat = z.infer<typeof DecisionFlatSchema>;
 
-/** Provisional per-kind union (E04-S01): generates the `oneOf` JSON Schema. */
-export const DecisionUnionSchema = z.union([
-  z.strictObject({
-    kind: z.literal("command"),
-    rationale: z.string(),
-    confidence: z.number().min(0).max(1).optional(),
-    argv: z.array(z.string()),
-  }),
-  z.strictObject({
-    kind: z.literal("repair-strategy"),
-    rationale: z.string(),
-    confidence: z.number().min(0).max(1).optional(),
-    strategy: z.string().min(1),
-  }),
-  z.strictObject({
-    kind: z.literal("lemma-pick"),
-    rationale: z.string(),
-    confidence: z.number().min(0).max(1).optional(),
-    lemmas: z.array(z.string()).max(10),
-  }),
-  z.strictObject({
-    kind: z.literal("escalate"),
-    rationale: z.string(),
-    confidence: z.number().min(0).max(1).optional(),
-    reason: z.string().min(1),
-  }),
-  z.strictObject({
-    kind: z.literal("refuse"),
-    rationale: z.string(),
-    confidence: z.number().min(0).max(1).optional(),
-  }),
-]);
-export type DecisionUnion = z.infer<typeof DecisionUnionSchema>;
+export type DecisionValidation =
+  | { ok: true; decision: Decision }
+  | { ok: false; reason: string };
+
+/**
+ * Validate an untrusted model reply as a Decision (AC1): schema
+ * first (unknown kinds / extra keys / mismatched payloads
+ * rejected), then — for `lemma-pick` — every lemma must exist in
+ * the injected index. No index for a `lemma-pick` fails closed.
+ * Never repairs the input.
+ */
+export function validateDecision(value: unknown, lemmaIndex?: LemmaIndex): DecisionValidation {
+  const parsed = DecisionSchema.safeParse(value);
+  if (!parsed.success) {
+    const issues = parsed.error.issues.map((i) => `${i.path.join(".")}:${i.code}`).join(", ");
+    return { ok: false, reason: `decision schema validation failed (${issues})` };
+  }
+  if (parsed.data.kind === "lemma-pick") {
+    if (lemmaIndex === undefined) {
+      return { ok: false, reason: "lemma-pick rejected: no lemma index supplied (fail closed)" };
+    }
+    for (const name of parsed.data.lemmas) {
+      let found = false;
+      try {
+        found = lemmaIndex.exists(name);
+      } catch (error) {
+        console.error(`[protocol.validateDecision] lemma index lookup failed for ${JSON.stringify(name)}`, error);
+        return { ok: false, reason: "lemma-pick rejected: lemma index lookup failed (fail closed)" };
+      }
+      if (!found) {
+        return { ok: false, reason: `lemma-pick rejected: lemma not in index: ${name}` };
+      }
+    }
+  }
+  return { ok: true, decision: parsed.data };
+}
 
 /**
  * Full JSON Schema for `response_format` (carries `oneOf`/`maxItems`).
@@ -432,9 +509,9 @@ export function decisionJsonSchema(): Record<string, unknown> {
   return rename(z.toJSONSchema(DecisionUnionSchema)) as Record<string, unknown>;
 }
 
-/** Flat JSON Schema fallback (no `oneOf`/`minItems`/`pattern`); zod still validates. */
+/** Flat JSON Schema fallback (no `oneOf`/`minItems`/`pattern`); zod discriminated validation still gates the reply. */
 export function decisionFlatJsonSchema(): Record<string, unknown> {
-  return z.toJSONSchema(DecisionSchema) as Record<string, unknown>;
+  return z.toJSONSchema(DecisionFlatSchema) as Record<string, unknown>;
 }
 
 /** `skott_get_job` input (architecture MCP table: `{jobId, sinceSeq?, severity?, limit?}`). */

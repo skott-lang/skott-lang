@@ -1,0 +1,157 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "oneOf": [
+    {
+      "additionalProperties": false,
+      "properties": {
+        "argv": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "minItems": 1,
+          "type": "array"
+        },
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "kind": {
+          "const": "command",
+          "type": "string"
+        },
+        "rationale": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "rationale",
+        "argv"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "kind": {
+          "const": "repair-strategy",
+          "type": "string"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "strategy": {
+          "enum": [
+            "retry-same",
+            "fix-syntax",
+            "fix-type-error",
+            "add-proof-step",
+            "search-lemma",
+            "simplify-goal"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "rationale",
+        "strategy"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "kind": {
+          "const": "lemma-pick",
+          "type": "string"
+        },
+        "lemmas": {
+          "items": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 10,
+          "minItems": 1,
+          "type": "array"
+        },
+        "rationale": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "rationale",
+        "lemmas"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "kind": {
+          "const": "escalate",
+          "type": "string"
+        },
+        "rationale": {
+          "type": "string"
+        },
+        "reason": {
+          "enum": [
+            "needs-stronger-model",
+            "insufficient-context",
+            "low-confidence",
+            "out-of-scope",
+            "policy-risk"
+          ],
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "rationale",
+        "reason"
+      ],
+      "type": "object"
+    },
+    {
+      "additionalProperties": false,
+      "properties": {
+        "confidence": {
+          "maximum": 1,
+          "minimum": 0,
+          "type": "number"
+        },
+        "kind": {
+          "const": "refuse",
+          "type": "string"
+        },
+        "rationale": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "kind",
+        "rationale"
+      ],
+      "type": "object"
+    }
+  ]
+}

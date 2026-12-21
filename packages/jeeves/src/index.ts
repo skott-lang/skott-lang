@@ -15,9 +15,26 @@
  * - A network failure (endpoint unreachable / timeout) throws
  *   {@link JeevesUnavailableError} so callers can show setup help.
  */
-import { DecisionSchema, decisionFlatJsonSchema, decisionJsonSchema, type Decision } from "@skott-lang/protocol";
+import {
+  validateDecision,
+  decisionFlatJsonSchema,
+  decisionJsonSchema,
+  type Decision,
+  type LemmaIndex,
+} from "@skott-lang/protocol";
 
 export const PACKAGE_NAME = "@skott-lang/jeeves" as const;
+
+export {
+  DEFAULT_MAX_STEPS,
+  POLICY_REFUSED_EXIT,
+  runExecutionLoop,
+  type ConfirmFn,
+  type DecisionProvider,
+  type ExecutionLoopOptions,
+  type ExecutionLoopResult,
+  type JeevesExecutor,
+} from "./loop.ts";
 
 export interface JeevesConfig {
   /** Base URL of the OpenAI-compatible endpoint, e.g. `http://127.0.0.1:11434/v1`. */
@@ -28,6 +45,10 @@ export interface JeevesConfig {
   temperature?: number;
   /** Per-request timeout in ms; defaults to 15000. */
   timeoutMs?: number;
+  /** Session-loop step ceiling (E04-S02 AC4); defaults to the loop default. */
+  maxSteps?: number;
+  /** Session-loop token ceiling (E04-S02 AC4); unset = no ceiling. */
+  tokenCeiling?: number;
   /** Optional bearer token (resolved by the caller from an env-var NAME; never logged). */
   apiKey?: string;
 }
@@ -37,6 +58,8 @@ export interface DecideOptions {
   fetchFn?: typeof fetch;
   /** Caller cancellation; when unset, `timeoutMs` applies. */
   signal?: AbortSignal;
+  /** AnTT lemma index for `lemma-pick` validation (E04-S02 AC1); the real index wires in at E03-S06 AC7. */
+  lemmaIndex?: LemmaIndex;
 }
 
 /** Endpoint unreachable / misconfigured: callers print setup help and exit 3. */
@@ -97,7 +120,7 @@ function completionsUrl(endpoint: string): string {
   return url;
 }
 
-function parseDecision(content: unknown): Decision | null {
+function parseDecision(content: unknown, lemmaIndex?: LemmaIndex): Decision | null {
   if (typeof content !== "string") return null;
   let value: unknown;
   try {
@@ -106,16 +129,13 @@ function parseDecision(content: unknown): Decision | null {
     console.error("[jeeves.decide] model reply is not JSON", error instanceof Error ? error.message : "parse error");
     return null;
   }
-  const result = DecisionSchema.safeParse(value);
-  if (!result.success) {
-    // Log issue codes/paths only — never the raw model payload.
-    console.error(
-      "[jeeves.decide] model reply failed Decision validation",
-      result.error.issues.map((i) => `${i.path.join(".")}:${i.code}`).join(", "),
-    );
+  const result = validateDecision(value, lemmaIndex);
+  if (!result.ok) {
+    // Log the validation reason only — never the raw model payload.
+    console.error("[jeeves.decide] model reply failed Decision validation", result.reason);
     return null;
   }
-  return result.data;
+  return result.decision;
 }
 
 function extractContent(body: unknown): unknown {
@@ -211,12 +231,13 @@ export async function decide(ask: string, config: JeevesConfig, opts: DecideOpti
     } catch (error) {
       console.error("[jeeves.decide] endpoint reply is not JSON", error instanceof Error ? error.message : "parse error");
     }
-    const decision = body !== null ? parseDecision(extractContent(body)) : null;
+    const decision = body !== null ? parseDecision(extractContent(body), opts.lemmaIndex) : null;
     if (decision !== null) return decision;
     invalidReplies++;
     if (invalidReplies >= 2) {
-      const refuse: Decision = { kind: "refuse", rationale: REFUSE_RATIONALE };
-      return DecisionSchema.parse(refuse);
+      const checked = validateDecision({ kind: "refuse", rationale: REFUSE_RATIONALE });
+      if (!checked.ok) throw new JeevesUnavailableError("internal refuse decision failed validation");
+      return checked.decision;
     }
     // Exactly one retry, byte-identical request: rejected, not repaired.
   }

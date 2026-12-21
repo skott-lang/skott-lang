@@ -33,6 +33,8 @@ export const CONFIG_KEYS = [
   "jeeves.endpoint",
   "jeeves.model",
   "jeeves.temperature",
+  "jeeves.maxSteps",
+  "jeeves.tokenCeiling",
   "jeeves.apiKeyEnv",
   "escalation.provider",
   "escalation.apiKeyEnv",
@@ -131,7 +133,7 @@ function parseConfigText(text: string): Map<string, string> {
 function renderConfig(values: Map<string, string>): string {
   const sections: [string, string[]][] = [
     ["ssh", ["alias"]],
-    ["jeeves", ["endpoint", "model", "temperature", "apiKeyEnv"]],
+    ["jeeves", ["endpoint", "model", "temperature", "maxSteps", "tokenCeiling", "apiKeyEnv"]],
     ["escalation", ["provider", "apiKeyEnv"]],
     ["host", ["role"]],
   ];
@@ -256,6 +258,11 @@ export function validateConfigSet(key: string, value: string): string | null {
     const n = Number(value);
     if (!Number.isFinite(n) || n < 0 || n > 2) {
       return `config set refused: jeeves.temperature must be a number in [0, 2], got ${JSON.stringify(value)}`;
+    }
+  }
+  if (key === "jeeves.maxSteps" || key === "jeeves.tokenCeiling") {
+    if (!/^\d+$/.test(value) || Number(value) < 1) {
+      return `config set refused: ${key} must be a positive integer, got ${JSON.stringify(value)}`;
     }
   }
   if ((key === "jeeves.model" || key === "escalation.provider") && /\s/.test(value)) {

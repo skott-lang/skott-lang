@@ -7,10 +7,23 @@
  * command that contacts a model endpoint (AC4: every other command
  * makes zero model connections, configured or not).
  *
- * A valid decision is printed, not executed: the execution loop
- * (dry-run preview, allow-list validation) belongs to E04-S02.
+ * A valid decision runs through the E04-S02 execution loop:
+ * preview-first, policy-validated via the single policy-sandbox
+ * argv mapper, confirmed beyond the read tier, and stopped at the
+ * configured maxSteps/tokenCeiling. The loop's executor is injected
+ * by the CLI dispatch (production: re-dispatch through main()).
  */
-import { decide, JeevesUnavailableError, type JeevesConfig } from "@skott-lang/jeeves";
+import {
+  decide,
+  JeevesUnavailableError,
+  runExecutionLoop,
+  type ConfirmFn,
+  type DecisionProvider,
+  type JeevesConfig,
+  type JeevesExecutor,
+} from "@skott-lang/jeeves";
+import { argvToPolicyRequest, type GateSeams } from "@skott-lang/policy-sandbox";
+import type { LemmaIndex } from "@skott-lang/protocol";
 import { readUserConfigDetailed } from "./config.ts";
 import { EXIT_CODES } from "./exit-codes.ts";
 
@@ -45,6 +58,18 @@ export function readJeevesSettings(homeDir: string, env: Record<string, string |
     if (!Number.isFinite(parsed) || parsed < 0 || parsed > 2) missing.push("jeeves.temperature (must be a number in [0, 2])");
     else temperature = parsed;
   }
+  let maxSteps: number | undefined;
+  const rawMaxSteps = values.get("jeeves.maxSteps");
+  if (rawMaxSteps !== undefined) {
+    if (!/^\d+$/.test(rawMaxSteps) || Number(rawMaxSteps) < 1) missing.push("jeeves.maxSteps (must be a positive integer)");
+    else maxSteps = Number(rawMaxSteps);
+  }
+  let tokenCeiling: number | undefined;
+  const rawTokenCeiling = values.get("jeeves.tokenCeiling");
+  if (rawTokenCeiling !== undefined) {
+    if (!/^\d+$/.test(rawTokenCeiling) || Number(rawTokenCeiling) < 1) missing.push("jeeves.tokenCeiling (must be a positive integer)");
+    else tokenCeiling = Number(rawTokenCeiling);
+  }
   if (missing.length > 0) return { status: "missing", missing };
   const apiKeyEnv = values.get("jeeves.apiKeyEnv");
   const apiKey = apiKeyEnv !== undefined && apiKeyEnv.length > 0 ? env[apiKeyEnv] : undefined;
@@ -54,6 +79,8 @@ export function readJeevesSettings(homeDir: string, env: Record<string, string |
       endpoint: endpoint ?? "",
       model: model ?? "",
       temperature,
+      ...(maxSteps !== undefined ? { maxSteps } : {}),
+      ...(tokenCeiling !== undefined ? { tokenCeiling } : {}),
       ...(apiKey !== undefined && apiKey.length > 0 ? { apiKey } : {}),
     },
   };
@@ -81,6 +108,18 @@ export interface AskSeams {
   json?: boolean;
   /** Test seam: defaults to the real jeeves client. */
   decideFn?: typeof decide;
+  /** Session provider override (tests script multi-step plans); default asks the model once. */
+  nextDecision?: DecisionProvider;
+  /** Executor for allowed steps; the CLI dispatch injects main() re-dispatch. */
+  execute?: JeevesExecutor;
+  confirm?: ConfirmFn;
+  gate?: GateSeams;
+  projectRoot?: string;
+  yes?: boolean;
+  dryRun?: boolean;
+  lemmaIndex?: LemmaIndex;
+  maxSteps?: number;
+  tokenCeiling?: number;
 }
 
 /** Returns EXIT_CODES.envMissing (3) for every no-model state. */
@@ -101,15 +140,30 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
   }
   const decideFn = seams.decideFn ?? decide;
   try {
-    const decision = await decideFn(text, read.settings);
-    if (seams.json) {
-      seams.writeOut(JSON.stringify({ event: "jeeves-decision", decision }));
-    } else if (decision.kind === "refuse") {
-      seams.writeOut(`refused: ${decision.rationale}`);
-    } else {
-      seams.writeOut(JSON.stringify(decision));
-    }
-    return EXIT_CODES.ok;
+    const settings = read.settings;
+    const nextDecision: DecisionProvider =
+      seams.nextDecision ??
+      (async (step) => {
+        if (step > 0) return null;
+        return decideFn(text, settings, seams.lemmaIndex !== undefined ? { lemmaIndex: seams.lemmaIndex } : {});
+      });
+    const result = await runExecutionLoop({
+      nextDecision,
+      projectRoot: seams.projectRoot ?? process.cwd(),
+      // The CLI passes the one policy-sandbox mapper accessor explicitly (AC2a).
+      mapper: argvToPolicyRequest,
+      ...(seams.yes === true ? { yes: true } : {}),
+      ...(seams.dryRun === true ? { dryRun: true } : {}),
+      ...(seams.maxSteps !== undefined ? { maxSteps: seams.maxSteps } : settings.maxSteps !== undefined ? { maxSteps: settings.maxSteps } : {}),
+      ...(seams.tokenCeiling !== undefined ? { tokenCeiling: seams.tokenCeiling } : settings.tokenCeiling !== undefined ? { tokenCeiling: settings.tokenCeiling } : {}),
+      ...(seams.execute !== undefined ? { execute: seams.execute } : {}),
+      ...(seams.confirm !== undefined ? { confirm: seams.confirm } : {}),
+      ...(seams.lemmaIndex !== undefined ? { lemmaIndex: seams.lemmaIndex } : {}),
+      ...(seams.gate !== undefined ? { gate: seams.gate } : {}),
+      writeOut: seams.writeOut,
+      writeErr: seams.writeErr,
+    });
+    return result.exit;
   } catch (error) {
     if (error instanceof JeevesUnavailableError) {
       for (const line of noModelLines(`${error.message} — no model answered`)) seams.writeErr(line);

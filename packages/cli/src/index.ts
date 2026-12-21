@@ -19,9 +19,9 @@ import {
   type RunResult,
   type RunSpec,
 } from "@skott-lang/policy-sandbox";
-import { SCHEMA_VERSION } from "@skott-lang/protocol";
-import { USAGE, UsageError, parseArgv, unsafeScopeError, type ParsedArgs } from "./argv.ts";
-import type { decide as jeevesDecideFn } from "@skott-lang/jeeves";
+import { SCHEMA_VERSION, type JobSpec, type LemmaIndex } from "@skott-lang/protocol";
+import { COMMANDS, USAGE, UsageError, parseArgv, unsafeScopeError, type ParsedArgs } from "./argv.ts";
+import type { decide as jeevesDecideFn, DecisionProvider, JeevesExecutor } from "@skott-lang/jeeves";
 import { runAskCommand } from "./ask.ts";
 import { runConfigCommand, resolveHome } from "./config.ts";
 import { coreBuild, coreCheck, coreSetup } from "./core.ts";
@@ -73,6 +73,31 @@ export interface MainSeams {
   runTransport?: RemoteTransportSeams;
   /** Jeeves decide override (tests); default is the real endpoint client. */
   jeevesDecide?: typeof jeevesDecideFn;
+  /** Jeeves loop executor override (tests); default re-dispatches through main(). */
+  jeevesExecute?: JeevesExecutor;
+  /** Jeeves session provider override (tests script multi-step plans). */
+  jeevesNextDecision?: DecisionProvider;
+  /** AnTT lemma index for lemma-pick validation (real index wires in at E03-S06). */
+  jeevesLemmaIndex?: LemmaIndex;
+}
+
+/**
+ * Translate a validated policy request back to CLI argv for executor
+ * re-dispatch. The request already came from the one policy-sandbox
+ * mapper (AC2a) — this is dispatch, not a second argv parser.
+ * Returns null for protocol-only commands with no CLI dispatch
+ * (lookup family): the loop has already previewed them.
+ */
+function cliArgvForRequest(request: { command: string; args?: readonly string[]; payload?: unknown }): string[] | null {
+  const args = [...(request.args ?? [])];
+  if (request.command === "config-get") return ["config", "get", ...args];
+  if (request.command === "config-set") return ["config", "set", ...args];
+  if (request.command === "remote-run") {
+    const spec = request.payload as JobSpec;
+    return ["remote-run", JSON.stringify(spec)];
+  }
+  if ((COMMANDS as readonly string[]).includes(request.command)) return [request.command, ...args];
+  return null;
 }
 
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
@@ -932,6 +957,16 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
         return finish(EXIT_CODES.policyRefused);
       }
       const env = seams.env ?? process.env;
+      const jeevesExecute: JeevesExecutor =
+        seams.jeevesExecute ??
+        (async (request) => {
+          const cliArgv = cliArgvForRequest(request);
+          if (cliArgv === null) {
+            writeErr(`jeeves: no CLI dispatch for ${request.command}; preview only (nothing executed)`);
+            return EXIT_CODES.ok;
+          }
+          return main(cliArgv, seams);
+        });
       return finish(
         await runAskCommand(parsed.ask ?? "", {
           homeDir: resolveHome(env),
@@ -939,7 +974,14 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
           writeOut,
           writeErr,
           json: parsed.json,
+          yes: parsed.yes,
+          dryRun: parsed.dryRun,
+          gate: seams.gate ?? defaultGateSeams(),
+          projectRoot: seams.cwd ?? process.cwd(),
+          execute: jeevesExecute,
           ...(seams.jeevesDecide !== undefined ? { decideFn: seams.jeevesDecide } : {}),
+          ...(seams.jeevesNextDecision !== undefined ? { nextDecision: seams.jeevesNextDecision } : {}),
+          ...(seams.jeevesLemmaIndex !== undefined ? { lemmaIndex: seams.jeevesLemmaIndex } : {}),
         }),
       );
     }

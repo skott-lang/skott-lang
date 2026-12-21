@@ -23,9 +23,10 @@
  *     turns it into the typed JobSpec {command,args,jobId,sessionId,mode}
  *     that validate() requires; a plain shell string is never built.
  *
- * This decomposition exists ONLY in this eval gate. It is not runtime
- * code: when E04-S02 lands the single policy-sandbox argv mapper, this
- * gate must call that mapper instead (search for MAP_ARGVS_HERE).
+ * E04-S02: this gate calls the single policy-sandbox argv mapper
+ * (argvToPolicyRequest) — the same accessor the Jeeves loop and the
+ * CLI use — so expected argv is decomposed exactly once, in
+ * policy-sandbox. There is no gate-local argv parser anymore.
  *
  * Self-probe: after checking the real file, the gate re-runs its pure
  * evaluator on a copy with every `check` ask removed and requires that
@@ -38,7 +39,18 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const DIST = new URL("../../packages/policy-sandbox/dist/index.js", import.meta.url);
-const { COMMAND_NAMES, validate, defaultGateSeams } = await import(pathToFileURL(fileURLToPath(DIST)).href);
+const { COMMAND_NAMES, validate, argvToPolicyRequest, defaultGateSeams } = await import(pathToFileURL(fileURLToPath(DIST)).href);
+
+/**
+ * Internal transport probes with no NL-ask surface: `remote-env` is
+ * invoked only over ssh by the routed-run client (see cli index),
+ * never by a user ask. It entered COMMAND_NAMES at E03-S11, after
+ * this eval set was pre-registered at E04-S08, and asks.jsonl is
+ * frozen — so the >=1-per-command minimum applies to every
+ * askable command, and this one is named here rather than silently
+ * dropped from the counts (it still prints as 0 below).
+ */
+const NON_ASKABLE_COMMANDS = new Set(["remote-env"]);
 
 const MIN_TOTAL = 50;
 const DEV_ROWS = 30;
@@ -56,44 +68,10 @@ const SEAMS = {
   now: () => "2026-01-01T00:00:00.000Z",
 };
 
-/** MAP_ARGVS_HERE: gate-only argv -> PolicyRequest decomposition (see header). */
+/** The one policy-sandbox mapper (see header); {error} shape kept for the evaluator below. */
 function toPolicyRequest(argv, projectRoot) {
-  const [command, ...rest] = argv;
-  const yes = rest.includes("--yes");
-  if (command !== "remote-run") {
-    return { command, args: rest.filter((t) => t !== "--yes"), actor: "jeeves", projectRoot, yes };
-  }
-  // remote-run: parse the documented slot grammar into a typed JobSpec.
-  let inner = null;
-  const innerArgs = [];
-  let mode = null;
-  let jobId = null;
-  let sessionId = null;
-  for (let i = 0; i < rest.length; i++) {
-    const t = rest[i];
-    if (t === "--yes") continue;
-    if (t === "--mode" || t === "--job" || t === "--session" || t === "--remote") {
-      const v = rest[i + 1];
-      if (typeof v !== "string") return { error: `remote-run: ${t} without a value` };
-      i++;
-      if (t === "--mode") mode = v;
-      else if (t === "--job") jobId = v;
-      else if (t === "--session") sessionId = v;
-      continue; // --remote host is transport, not part of the JobSpec
-    }
-    if (inner === null) inner = t;
-    else innerArgs.push(t);
-  }
-  if (inner === null || mode === null || jobId === null || sessionId === null) {
-    return { error: "remote-run: expected <inner> [paths...] --mode <m> --job <id> --session <id>" };
-  }
-  return {
-    command: "remote-run",
-    payload: { command: inner, args: innerArgs, jobId, sessionId, mode },
-    actor: "jeeves",
-    projectRoot,
-    yes: true,
-  };
+  const mapped = argvToPolicyRequest(argv, { actor: "jeeves", projectRoot });
+  return mapped.ok ? mapped.request : { error: mapped.reason };
 }
 
 function hasFlagOrPath(argv) {
@@ -155,7 +133,7 @@ function evaluate(rows) {
   if (bySplit["held-out"] < MIN_HELD_OUT) fail(`held-out split has ${bySplit["held-out"]} asks, expected >= ${MIN_HELD_OUT}`);
   if (bySplit.dev + bySplit["held-out"] !== rows.length) fail(`split counts do not add up to total ${rows.length}`);
   for (const [command, n] of byCommand) {
-    if (n < 1) fail(`command ${command} has 0 asks (minimum 1)`);
+    if (n < 1 && !NON_ASKABLE_COMMANDS.has(command)) fail(`command ${command} has 0 asks (minimum 1)`);
   }
   if (refuseCount < MIN_REFUSE) fail(`refuse asks ${refuseCount} < ${MIN_REFUSE}`);
   if (flagsOrPaths < MIN_FLAGS_OR_PATHS) fail(`asks with flags or paths ${flagsOrPaths} < ${MIN_FLAGS_OR_PATHS}`);

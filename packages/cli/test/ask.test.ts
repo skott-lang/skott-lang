@@ -134,9 +134,21 @@ test("ask happy path: valid decision printed, exactly the configured endpoint co
   );
   try {
     const home = homeWithJeeves(fake.base);
+    const root = mkdtempSync(join(tmpdir(), "skott-proj-askhappy-"));
+    let executed = 0;
     const c = capture();
-    const code = await main(["check my project"], { env: { HOME: home }, gate: fakeGate(), ...c });
+    // E04-S02: the execution loop now dispatches through the injected
+    // executor seam (production: main() re-dispatch); a fake executor
+    // keeps this S01 assertion about the endpoint round trip.
+    const code = await main(["check my project"], {
+      env: { HOME: home },
+      gate: fakeGate(),
+      cwd: root,
+      jeevesExecute: async () => { executed++; return 0; },
+      ...c,
+    });
     assert.equal(code, 0);
+    assert.equal(executed, 1, "confirmed beyond-read command executed exactly once");
     assert.match(c.out.join("\n"), /"kind":"command"/);
     assert.equal(fake.requests.length, 1);
     assert.equal(fake.requests[0]?.temperature, 0, "bare-numeric temperature = 0 read from config.toml");

@@ -1325,6 +1325,114 @@ export function validate(request: PolicyRequest, seams: GateSeams = defaultGateS
 }
 
 // ---------------------------------------------------------------------------
+// E04-S02 AC2a: the ONE argv -> PolicyRequest mapper. Owned here so
+// the Jeeves loop, the CLI ask executor and the eval gate
+// (check-asks.mjs) all share a single parse; no second argv parser
+// may exist in runtime code. Accepts ONLY a string[] argv (never a
+// shell string). Structural failures return {ok:false}; an
+// allow-list violation is NOT a mapper failure — the request is
+// passed through so validate() denies it and writes the audit
+// record (fail closed, audited).
+// ---------------------------------------------------------------------------
+
+export interface ArgvMapperContext {
+  actor: Actor;
+  projectRoot: string;
+  /** Extra confirmation folded into the request (OR-ed with an argv `--yes`). */
+  yes?: boolean;
+}
+
+export type ArgvToPolicyRequestResult =
+  | { ok: true; request: PolicyRequest }
+  | { ok: false; reason: string };
+
+/** Two-word CLI spellings normalized to the closed CommandName tokens. */
+function normalizeArgvCommand(argv: readonly string[]): { command: string; rest: string[] } {
+  const first = argv[0] ?? "";
+  if (first === "skott") {
+    const next = argv[1] ?? "";
+    if (next === "config" && (argv[2] === "get" || argv[2] === "set")) {
+      return { command: `config-${argv[2]}`, rest: argv.slice(3) };
+    }
+    return { command: next, rest: argv.slice(2) };
+  }
+  if (first === "config" && (argv[1] === "get" || argv[1] === "set")) {
+    return { command: `config-${argv[1]}`, rest: argv.slice(2) };
+  }
+  return { command: first, rest: argv.slice(1) };
+}
+
+/**
+ * Turn a model/CLI `argv` (protocol CommandName token first, e.g.
+ * `config-get`; two-word `config get` and a leading `skott` are
+ * normalized) into the {@link PolicyRequest} `validate()` decides
+ * on. `--yes` tokens are consumed into `request.yes` and removed
+ * from args. `remote-run` uses the typed slot grammar
+ * `[inner, paths..., --mode <m>, --job <id>, --session <id>]`
+ * (`--remote <host>` is transport and dropped) and yields a typed
+ * JobSpec payload — never a shell string.
+ */
+export function argvToPolicyRequest(argv: unknown, ctx: ArgvMapperContext): ArgvToPolicyRequestResult {
+  if (typeof argv === "string") {
+    return { ok: false, reason: "argv must be a string[] array, never a shell string" };
+  }
+  if (!Array.isArray(argv) || argv.length === 0 || !argv.every((a) => typeof a === "string")) {
+    return { ok: false, reason: "argv must be a non-empty string[] array" };
+  }
+  const { command, rest } = normalizeArgvCommand(argv);
+  if (command.length === 0) {
+    return { ok: false, reason: "argv has no command token" };
+  }
+  const yes = ctx.yes === true || rest.includes("--yes");
+  if (command !== "remote-run") {
+    return {
+      ok: true,
+      request: {
+        command,
+        args: rest.filter((t) => t !== "--yes"),
+        actor: ctx.actor,
+        projectRoot: ctx.projectRoot,
+        ...(yes ? { yes: true } : {}),
+      },
+    };
+  }
+  let inner: string | null = null;
+  const innerArgs: string[] = [];
+  let mode: string | null = null;
+  let jobId: string | null = null;
+  let sessionId: string | null = null;
+  for (let i = 0; i < rest.length; i++) {
+    const t = rest[i] ?? "";
+    if (t === "--yes") continue;
+    if (t === "--mode" || t === "--job" || t === "--session" || t === "--remote") {
+      const v = rest[i + 1];
+      if (typeof v !== "string") return { ok: false, reason: `remote-run: ${t} without a value` };
+      i++;
+      if (t === "--mode") mode = v;
+      else if (t === "--job") jobId = v;
+      else if (t === "--session") sessionId = v;
+      continue;
+    }
+    if (inner === null) inner = t;
+    else innerArgs.push(t);
+  }
+  if (inner === null || mode === null || jobId === null || sessionId === null) {
+    return { ok: false, reason: "remote-run: expected <inner> [paths...] --mode <m> --job <id> --session <id>" };
+  }
+  return {
+    ok: true,
+    request: {
+      command: "remote-run",
+      args: innerArgs,
+      payload: { command: inner, args: innerArgs, jobId, sessionId, mode },
+      actor: ctx.actor,
+      projectRoot: ctx.projectRoot,
+      yes: true,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
 // AC6: model-facing data caps. Diagnostics/source/compiler output handed
 // to a model sits in a field named `data`, capped at documented limits.
 // ---------------------------------------------------------------------------
