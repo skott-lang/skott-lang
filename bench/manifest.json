@@ -7,6 +7,37 @@
   "hostLoadThresholdLoad1m": 4,
   "maxRounds": 10,
   "maxTaskLines": 300,
+  "models": [
+    {
+      "modelId": "PLACEHOLDER-model-1-20260101",
+      "provider": "PLACEHOLDER",
+      "apiKeyEnv": "BENCH_MODEL_1_API_KEY",
+      "temperature": 0,
+      "topP": 1,
+      "reasoningBudgetTokens": null,
+      "placeholder": true
+    },
+    {
+      "modelId": "PLACEHOLDER-model-2-20260101",
+      "provider": "PLACEHOLDER",
+      "apiKeyEnv": "BENCH_MODEL_2_API_KEY",
+      "temperature": 0,
+      "topP": 1,
+      "reasoningBudgetTokens": null,
+      "placeholder": true
+    },
+    {
+      "modelId": "PLACEHOLDER-model-3-20260101",
+      "provider": "PLACEHOLDER",
+      "apiKeyEnv": "BENCH_MODEL_3_API_KEY",
+      "temperature": 0,
+      "topP": 1,
+      "reasoningBudgetTokens": null,
+      "placeholder": true
+    }
+  ],
+  "perRunCapUsd": 5,
+  "seedMeaning": "independent-repetition-index",
   "guidePins": {
     "skott": {
       "bytes": 10648,

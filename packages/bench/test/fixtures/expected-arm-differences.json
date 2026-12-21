@@ -1,0 +1,65 @@
+{
+  "sharedTools": ["read_file", "write_file"],
+  "arms": {
+    "skott": {
+      "tools": [
+        "read_file",
+        "skott_audit_proof",
+        "skott_build",
+        "skott_check",
+        "skott_explain_syntax",
+        "skott_get_job",
+        "skott_lookup_contract",
+        "skott_lookup_lemma",
+        "skott_pending_proofs",
+        "skott_translate",
+        "write_file"
+      ],
+      "verifierTools": [
+        "skott_audit_proof",
+        "skott_build",
+        "skott_check",
+        "skott_explain_syntax",
+        "skott_get_job",
+        "skott_lookup_contract",
+        "skott_lookup_lemma",
+        "skott_pending_proofs",
+        "skott_translate"
+      ]
+    },
+    "rt": {
+      "tools": [
+        "read_file",
+        "skott_audit_proof",
+        "skott_build",
+        "skott_check",
+        "skott_explain_syntax",
+        "skott_get_job",
+        "skott_lookup_contract",
+        "skott_lookup_lemma",
+        "skott_pending_proofs",
+        "skott_translate",
+        "write_file"
+      ],
+      "verifierTools": [
+        "skott_audit_proof",
+        "skott_build",
+        "skott_check",
+        "skott_explain_syntax",
+        "skott_get_job",
+        "skott_lookup_contract",
+        "skott_lookup_lemma",
+        "skott_pending_proofs",
+        "skott_translate"
+      ]
+    },
+    "rattle-nomcp": {
+      "tools": ["compile_raw", "read_file", "write_file"],
+      "verifierTools": ["compile_raw"]
+    },
+    "verus": {
+      "tools": ["read_file", "verus_check", "write_file"],
+      "verifierTools": ["verus_check"]
+    }
+  }
+}

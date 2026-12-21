@@ -1,0 +1,28 @@
+{
+  "tableDate": "2026-12-21",
+  "currency": "USD",
+  "note": "Committed dated price table (E05-S04 AC6). Rows are PLACEHOLDER until the user chooses the 3 dated model snapshots (E05-S06 pilot): replace each placeholder row with the chosen snapshot id and its published per-1M-token USD rates, and set placeholder models in bench/manifest.json to the same ids. The harness refuses any snapshot with no row here rather than pricing it at zero.",
+  "models": {
+    "PLACEHOLDER-model-1-20260101": {
+      "inputPer1MUsd": 0,
+      "cacheWritePer1MUsd": 0,
+      "cacheReadPer1MUsd": 0,
+      "outputPer1MUsd": 0,
+      "placeholder": true
+    },
+    "PLACEHOLDER-model-2-20260101": {
+      "inputPer1MUsd": 0,
+      "cacheWritePer1MUsd": 0,
+      "cacheReadPer1MUsd": 0,
+      "outputPer1MUsd": 0,
+      "placeholder": true
+    },
+    "PLACEHOLDER-model-3-20260101": {
+      "inputPer1MUsd": 0,
+      "cacheWritePer1MUsd": 0,
+      "cacheReadPer1MUsd": 0,
+      "outputPer1MUsd": 0,
+      "placeholder": true
+    }
+  }
+}
