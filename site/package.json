@@ -10,7 +10,7 @@
     "preview": "astro preview --host 0.0.0.0 --port 4321"
   },
   "dependencies": {
-    "@astrojs/svelte": "7.2.5",
+    "@astrojs/svelte": "9.1.7",
     "@lucide/astro": "1.94.0",
     "@tailwindcss/vite": "4.3.5",
     "astro": "5.18.2",
