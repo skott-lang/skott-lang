@@ -6,6 +6,11 @@ Status: 0.x preview — syntax may change, and everything shown must really work
 
 Requirements: x86-64 + AVX2 Linux required for the compiler; macOS via remote mode
 
+## Grammar coverage
+
+- [Grammar coverage](docs/grammar-coverage.md) — which constructs are lowered,
+  passed through or rejected; the subset is frozen per benchmark release.
+
 ## Project policies
 
 - [Security policy](SECURITY.md)
