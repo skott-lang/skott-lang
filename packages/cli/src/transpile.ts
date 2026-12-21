@@ -167,8 +167,18 @@ export function mapAdapterDiagnostic(
     goalText: diagnostic.goal?.text,
   });
   if (mapped.origin !== "skott") return diagnostic;
+  const hint =
+    mapped.goalUnmatched === true
+      ? [
+          diagnostic.hint,
+          "contract clause not pinpointed from the goal proposition; showing the function head",
+        ]
+          .filter((h) => h !== undefined && h !== "")
+          .join(" ")
+      : diagnostic.hint;
   return {
     ...diagnostic,
+    ...(hint !== undefined ? { hint } : {}),
     file: entry.skottPath,
     span: mapped.span,
     origin: "skott",

@@ -10,7 +10,7 @@ transpile the edited `.skott` with `@skott-lang/transpiler`, run
 `3237c1496bb7566637d2bacf51c67d8c984d4e56`) on the captured
 `compiler.txt`, then `mapDiagnostic` with the `SourceMapV1` (protocol),
 passing the diagnostic's `goal.text` so a proof diagnostic's primary
-`.skott` span is the failing contract clause (round-2 mapping below).
+`.skott` span is the failing contract clause (round-2/3 mapping below).
 Test: `pnpm --filter @skott-lang/cli test:spk5` prints `SPK5 lines:
 20/20` and `SPK5 columns: 15/20`. Captures are reused from E03-S09
 (`scripts/gen-skott-injected-corpus.mjs`, r38) — not regenerated;
@@ -64,7 +64,7 @@ multi-line replacement text starts). No case was re-captured on r38:
 every `compiler.txt` span still matched the current transpiler's
 generated output, so the captures stand as-is.
 
-## Proof-diagnostic mapping (round 2)
+## Proof-diagnostic mapping (rounds 2–3)
 
 A proof diagnostic's compiler span points at the function head
 (`main.rt:2:1`), so mapping that span alone reports the fn line —
@@ -73,9 +73,13 @@ not the line of the defect a user must fix. `mapDiagnostic`
 from E03-S09, e.g. `goal returns, line 5 : ⟦result ≡ x.now + x.now + 1⟧`):
 it parses the goal's `.rt` line and prefers the `contractLinks`
 entry whose `genSpan` contains it; the captured goal lines are the
-function's return lines, which follow the contracts, so when no
-`genSpan` contains the line it takes the nearest preceding
-`ensures` link at/after the diagnostic's head line. The returned
+function's return lines, which follow the contracts, so otherwise
+it matches the goal's proposition text (`⟦…⟧`, whitespace-normalised,
+boundary-aware) against the lowered `genSpan` text of the function's
+links and maps only when exactly one link matches — zero or several
+matches fall back to the function head, marked `goalUnmatched`
+(surfaced in the CLI diagnostic hint as "contract clause not
+pinpointed"), never a positional guess. The returned
 `.skott` span is that clause's `srcSpan` (with `contractLink` set);
 no wire schema changed (the fn-head span remains on the diagnostic
 as its `rt` span). Callers updated: the CLI's `mapAdapterDiagnostic`

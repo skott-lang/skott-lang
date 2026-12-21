@@ -421,6 +421,19 @@ test("E02-S09 r2: mapAdapterDiagnostic redirects a proof diagnostic to the faili
   const { goal: _goal, ...noGoal } = diag;
   const plain = mapAdapterDiagnostic(noGoal, prepared, "src/main.rt");
   assert.equal(plain.span.startLine, 1);
+  assert.equal(plain.hint, undefined);
+  // Unmatchable proposition: function head shown, and the hint says
+  // the clause was not pinpointed (no positional guess).
+  const unmatched = mapAdapterDiagnostic(
+    {
+      ...diag,
+      goal: { text: "goal returns, line 5 : \u27e6result \u2261 999\u27e7 where result = x" },
+    },
+    prepared,
+    "src/main.rt",
+  );
+  assert.equal(unmatched.span.startLine, 1);
+  assert.match(unmatched.hint ?? "", /not pinpointed/);
 });
 
 test("AC3/AC5 error: a failing check prints the diagnostic in .skott file:line:col (mapDiagnostic), exit 1", async () => {
