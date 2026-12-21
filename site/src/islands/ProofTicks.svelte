@@ -21,9 +21,13 @@
   let pinned = $state(false);
   let popEl = $state<HTMLElement | null>(null);
   let closeTimer: ReturnType<typeof setTimeout> | undefined;
+  // One-shot: the tick whose Esc focus-return must not reopen via focusin.
+  let suppressFocusFor: HTMLElement | null = null;
+  let flipped = $state(false);
 
   const POPOVER_ID = "proof-popover";
   const CLOSE_GRACE_MS = 150;
+  const GAP_PX = 10;
 
   function portal(node: HTMLElement) {
     // A glass ancestor's backdrop-filter is a containing block for fixed
@@ -43,8 +47,9 @@
     const w = popEl.offsetWidth;
     const h = popEl.offsetHeight;
     const left = Math.max(12, Math.min(r.left + r.width / 2 - w / 2, window.innerWidth - 12 - w));
-    let top = r.top - 10 - h; // placement: top
-    if (top < 12) top = r.bottom + 10; // flip below when no room above
+    let top = r.top - GAP_PX - h; // placement: top
+    flipped = top < 12;
+    if (flipped) top = r.bottom + GAP_PX; // flip below when no room above
     top = Math.max(12, Math.min(top, window.innerHeight - 12 - h));
     pos = { left, top };
     placed = true;
@@ -99,6 +104,7 @@
   function onMouseOver(e: MouseEvent) {
     const tick = tickFrom(e.target);
     if (tick) {
+      suppressFocusFor = null;
       if (!current || current.el !== tick) open(tick);
       else clearGrace();
       return;
@@ -119,6 +125,10 @@
   function onFocusIn(e: FocusEvent) {
     const tick = tickFrom(e.target);
     if (tick) {
+      if (suppressFocusFor === tick) {
+        suppressFocusFor = null;
+        return;
+      }
       open(tick);
       return;
     }
@@ -147,8 +157,14 @@
   function onKeyDown(e: KeyboardEvent) {
     if (e.key !== "Escape" || !current) return;
     const el = current.el;
+    suppressFocusFor = el;
     close();
     el.focus();
+    // If the tick was already focused, no focusin fires to consume the
+    // flag — drop it on the next microtask so later genuine focus opens.
+    queueMicrotask(() => {
+      if (suppressFocusFor === el) suppressFocusFor = null;
+    });
   }
 
   function onReposition() {
@@ -205,5 +221,9 @@
         >View generated .rt</a
       >
     {/if}
+    <!-- Hover bridge over the 10px tick<->popover gap (WCAG 1.4.13 hoverable):
+         a pointer resting in the gap stays on the popover instead of losing
+         it when the 150ms close grace elapses. -->
+    <span aria-hidden="true" class="absolute inset-x-0 block h-2.5 {flipped ? '-top-2.5' : 'top-full'}"></span>
   </span>
 {/if}

@@ -6,8 +6,9 @@
 // delegated island per page, and the served generated .rt files.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync, readdirSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { fileURLToPath } from 'node:url';
 import {
   CHECKED_WORDING,
@@ -136,6 +137,79 @@ test('AC6: built ProofTicks island chunk carries the Esc/hover/focus branches', 
   const chunks = walk(join(dist, '_astro'), ['.js']).map(read).join('\n');
   for (const needle of ['Escape', 'data-proof-popover', 'data-tick', 'checked by Rattle on the generated .rt', 'View generated .rt']) {
     assert.ok(chunks.includes(needle), `island chunk missing branch string: ${needle}`);
+  }
+  // Hover bridge over the 10px tick<->popover gap, both placements.
+  for (const needle of ['top-full', '-top-2.5']) {
+    assert.ok(chunks.includes(needle), `island chunk missing gap-bridge branch: ${needle}`);
+  }
+});
+
+test('AC2: every live tick on Home and the gallery carries rev7/date (no unstamped ticks)', { skip }, () => {
+  const stamp = 'data-rev7="3f9a2c1"';
+  const home = read(join(dist, 'index.html'));
+  const tickButtons = (html) => [...html.matchAll(/<button[\s\S]*?<\/button>/g)].map((m) => m[0]).filter((b) => b.includes('data-tick'));
+  const homeButtons = tickButtons(home);
+  assert.ok(homeButtons.length >= 5, `home live tick count ${homeButtons.length} (hero + proof-field)`);
+  for (const [i, b] of homeButtons.entries()) {
+    assert.ok(b.includes(stamp), `home tick ${i} missing rev7: ${b.slice(0, 160)}`);
+    assert.ok(b.includes('data-date="2026-12-20"'), `home tick ${i} missing date`);
+  }
+  assert.match(home, /proved with Rattle 3f9a2c1, 2026-12-20/, 'home no-JS lists carry rev/date');
+  // The gallery is dev-only (stripped from production dist by astro.config);
+  // assert it whenever a build kept it, else the dev-daemon DOM drive covers it.
+  const galleryPath = join(dist, 'design-system', 'index.html');
+  if (existsSync(galleryPath)) {
+    const galleryButtons = tickButtons(read(galleryPath));
+    assert.ok(galleryButtons.length >= 5, `gallery live tick count ${galleryButtons.length}`);
+    for (const [i, b] of galleryButtons.entries()) {
+      assert.ok(b.includes(stamp), `gallery tick ${i} missing rev7: ${b.slice(0, 160)}`);
+      assert.ok(b.includes('data-date="2026-12-20"'), `gallery tick ${i} missing date`);
+    }
+  }
+});
+
+test('AC2 endpoint: [id].rt GET serves 200+text for a baked proof and 404s every fail-closed branch', async () => {
+  const route = await import(pathToFileURL(join(siteRoot, 'src/pages/proofs/[id].rt.ts')).href);
+  const call = (id) => route.GET({ params: { id } });
+  // Invalid ids (traversal, uppercase, empty) 404 before any file access.
+  for (const id of ['../twice', 'TWICE', '', 'a/b']) {
+    assert.equal((await call(id)).status, 404, `invalid id ${JSON.stringify(id)} must 404`);
+  }
+  // Valid 200: body equals the committed .rt, content-type is text/plain.
+  const ok = await call('twice');
+  assert.equal(ok.status, 200);
+  assert.match(ok.headers.get('content-type') ?? '', /^text\/plain/);
+  assert.equal(await ok.text(), read(join(repoRoot, 'proofs/twice.rt')));
+  // Unknown id (no BakedProof) 404s.
+  assert.equal((await call('no-such-proof')).status, 404, 'id without a BakedProof must 404');
+  // Temp proofs dir: BakedProof present but .rt missing -> 404; add .rt -> 200;
+  // remove the BakedProof -> 404 again. proofsDir resolves from process.cwd().
+  const tmp = mkdtempSync(join(repoRoot, '.tmp-rt-endpoint-'));
+  const cwdBefore = process.cwd();
+  try {
+    mkdirSync(join(tmp, 'site'), { recursive: true });
+    mkdirSync(join(tmp, 'proofs'), { recursive: true });
+    process.chdir(join(tmp, 'site'));
+    writeFileSync(join(tmp, 'proofs/demo.json'), '{}');
+    assert.equal((await call('demo')).status, 404, 'BakedProof without .rt must 404');
+    writeFileSync(join(tmp, 'proofs/demo.rt'), 'demo rt body\n');
+    const demo = await call('demo');
+    assert.equal(demo.status, 200);
+    assert.equal(await demo.text(), 'demo rt body\n');
+    rmSync(join(tmp, 'proofs/demo.json'));
+    assert.equal((await call('demo')).status, 404, '.rt without a BakedProof must 404');
+    // Null proofs dir (neither candidate exists) -> 404.
+    const empty = mkdtempSync(join(repoRoot, '.tmp-rt-endpoint-empty-'));
+    try {
+      mkdirSync(join(empty, 'site'), { recursive: true });
+      process.chdir(join(empty, 'site'));
+      assert.equal((await call('twice')).status, 404, 'missing proofs dir must 404');
+    } finally {
+      rmSync(empty, { recursive: true, force: true });
+    }
+  } finally {
+    process.chdir(cwdBefore);
+    rmSync(tmp, { recursive: true, force: true });
   }
 });
 
