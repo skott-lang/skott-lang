@@ -1,12 +1,10 @@
 #!/usr/bin/env node
 /**
- * Tests for check-licenses.mjs (E04-S04 AC2). Each case builds a
- * temp dataset dir, runs the real checker as a subprocess, and
- * asserts the exit code — including the reject branches (unlisted
- * file, "not found" licence) that must FAIL without the fix.
- *
+ * Tests for check-licenses.mjs (E04-S06 round 2: corpus pattern —
+ * LICENSES.csv lists each licence-clean SOURCE file by
+ * path+licence+sha256; pairs.jsonl must never be committed).
+ * Subprocess cases assert exit codes incl. reject branches.
  * Run: node jeeves/train/check-licenses.test.mjs
- * Exit 0 = all cases pass.
  */
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -16,8 +14,14 @@ import { fileURLToPath } from "node:url";
 
 const HERE = fileURLToPath(new URL(".", import.meta.url));
 const CHECKER = join(HERE, "check-licenses.mjs");
-const HEADER = "path,licence,source,excluded\n";
+const HEADER = "path,licence,sha256\n";
+const SHA = "a".repeat(64);
+const MANIFEST = JSON.stringify({ pairsSha256: "b".repeat(64), licenceCleanCount: 1 }) + "\n";
 
+function base(d, csv) {
+  writeFileSync(join(d, "LICENSES.csv"), csv);
+  writeFileSync(join(d, "pairs.manifest.json"), MANIFEST);
+}
 function runCase(name, setup, expectExit) {
   const dir = mkdtempSync(join(tmpdir(), "skott-lic-"));
   try {
@@ -33,38 +37,40 @@ function runCase(name, setup, expectExit) {
 }
 
 let allOk = true;
-allOk &= runCase("empty dataset passes (0 rows == 0 files)", (d) => {
-  writeFileSync(join(d, "LICENSES.csv"), HEADER);
+allOk &= runCase("listed source file + manifest passes", (d) => {
+  base(d, `${HEADER}library/x/Lib.antt,Apache-2.0,${SHA}\n`);
 }, 0);
-allOk &= runCase("unlisted data file fails", (d) => {
-  writeFileSync(join(d, "LICENSES.csv"), HEADER);
-  writeFileSync(join(d, "data.jsonl"), "{}\n");
+allOk &= runCase("pairs.jsonl present fails (must not be committed)", (d) => {
+  base(d, `${HEADER}library/x/Lib.antt,Apache-2.0,${SHA}\n`);
+  writeFileSync(join(d, "pairs.jsonl"), "{}\n");
 }, 1);
-allOk &= runCase("listed file with a real licence passes", (d) => {
-  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}data.jsonl,MIT,probe,false\n`);
-  writeFileSync(join(d, "data.jsonl"), "{}\n");
-}, 0);
-allOk &= runCase('"not found" licence fails (must be excluded)', (d) => {
-  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}data.jsonl,not found,probe,false\n`);
-  writeFileSync(join(d, "data.jsonl"), "{}\n");
+allOk &= runCase("bad sha256 fails", (d) => {
+  base(d, `${HEADER}library/x/Lib.antt,Apache-2.0,xyz\n`);
+}, 1);
+allOk &= runCase("placeholder licence fails", (d) => {
+  base(d, `${HEADER}library/x/Lib.antt,not found,${SHA}\n`);
+}, 1);
+allOk &= runCase("non-clean licence fails", (d) => {
+  base(d, `${HEADER}library/x/Lib.antt,GPL-3.0,${SHA}\n`);
+}, 1);
+allOk &= runCase("third_party source fails", (d) => {
+  base(d, `${HEADER}library/x/third_party/V.antt,Apache-2.0,${SHA}\n`);
+}, 1);
+allOk &= runCase("unsorted rows fail", (d) => {
+  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}b/B.antt,MIT,${SHA}\na/A.antt,MIT,${SHA}\n`);
+  writeFileSync(join(d, "pairs.manifest.json"), JSON.stringify({ pairsSha256: "b".repeat(64), licenceCleanCount: 2 }));
+}, 1);
+allOk &= runCase("manifest count mismatch fails", (d) => {
+  base(d, `${HEADER}library/x/Lib.antt,Apache-2.0,${SHA}\nlibrary/y/Lib.antt,MIT,${SHA}\n`);
+}, 1);
+allOk &= runCase("missing manifest fails", (d) => {
+  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}library/x/Lib.antt,Apache-2.0,${SHA}\n`);
 }, 1);
 allOk &= runCase("missing LICENSES.csv fails", () => {}, 1);
-allOk &= runCase("symlink entry fails even when its target is listed", (d) => {
+allOk &= runCase("symlink entry fails", (d) => {
+  base(d, `${HEADER}library/x/Lib.antt,Apache-2.0,${SHA}\n`);
   writeFileSync(join(d, "real.jsonl"), "{}\n");
   symlinkSync(join(d, "real.jsonl"), join(d, "link.jsonl"));
-  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}real.jsonl,MIT,probe,false\n`);
-}, 1);
-allOk &= runCase("licence TBD fails (placeholder)", (d) => {
-  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}data.jsonl,TBD,probe,false\n`);
-  writeFileSync(join(d, "data.jsonl"), "{}\n");
-}, 1);
-allOk &= runCase("licence Unknown fails (placeholder, case-insensitive)", (d) => {
-  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}data.jsonl,Unknown,probe,false\n`);
-  writeFileSync(join(d, "data.jsonl"), "{}\n");
-}, 1);
-allOk &= runCase("licence n/a fails (placeholder)", (d) => {
-  writeFileSync(join(d, "LICENSES.csv"), `${HEADER}data.jsonl,n/a,probe,false\n`);
-  writeFileSync(join(d, "data.jsonl"), "{}\n");
 }, 1);
 
 if (!allOk) {

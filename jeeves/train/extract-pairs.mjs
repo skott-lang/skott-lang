@@ -27,13 +27,22 @@
  * is recorded as `tree` so header-less files stay visible in the
  * inventory instead of silently passing or failing.
  *
+ * Output is deterministic: pair rows are sorted by
+ * (file, declaration, goal, tactic, lemmas) using codepoint
+ * comparison (never locale order), lemma lists are sorted, and
+ * the inventory's tie-breaks are by name — so two runs on the
+ * same pinned tree produce byte-identical pairs.jsonl (the
+ * manifest sha256 in pairs.manifest.json pins this).
+ *
  * Usage:
  *   node jeeves/train/extract-pairs.mjs --root <rattleTree> \
- *     [--out pairs.jsonl] [--inventory inventory.json]
+ *     [--out pairs.jsonl] [--inventory inventory.json] \
+ *     [--licenses-csv LICENSES.csv] [--lemma-index lemma-index.jsonl]
  * Prints the inventory JSON to stdout. Exit 0 on success; 2 on a
  * bad invocation (missing root, unreadable tree) — fail closed,
  * never a partial inventory presented as complete.
  */
+import { createHash } from "node:crypto";
 import { readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -49,16 +58,35 @@ function fail(message) {
 }
 
 function parseArgs(argv) {
-  const out = { root: null, outPath: null, inventoryPath: null };
+  const out = { root: null, outPath: null, inventoryPath: null, licensesCsvPath: null, lemmaIndexPath: null };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--root") out.root = argv[++i] ?? null;
     else if (a === "--out") out.outPath = argv[++i] ?? null;
     else if (a === "--inventory") out.inventoryPath = argv[++i] ?? null;
+    else if (a === "--licenses-csv") out.licensesCsvPath = argv[++i] ?? null;
+    else if (a === "--lemma-index") out.lemmaIndexPath = argv[++i] ?? null;
     else fail(`unknown argument ${JSON.stringify(a)}`);
   }
   if (!out.root) fail("--root <rattleTree> is required");
   return out;
+}
+
+/** Codepoint compare (locale-independent, so hashes reproduce anywhere). */
+export function cmpStr(a, b) {
+  return a < b ? -1 : a > b ? 1 : 0;
+}
+
+/** Deterministic pair order: identical input trees -> identical bytes. */
+export function sortPairs(pairs) {
+  return [...pairs].sort(
+    (x, y) =>
+      cmpStr(x.file, y.file) ||
+      cmpStr(x.declaration ?? "", y.declaration ?? "") ||
+      cmpStr(x.goal ?? "", y.goal ?? "") ||
+      cmpStr(x.tactic, y.tactic) ||
+      cmpStr(x.lemmas.join("\u0000"), y.lemmas.join("\u0000")),
+  );
 }
 
 /** Split a tactic argument list on top-level commas. */
@@ -219,13 +247,15 @@ export function inventory(root) {
       excluded.referenceMounts++;
       continue;
     }
-    let text;
+    let bytes;
     try {
-      text = readFileSync(f.full, "utf8");
+      bytes = readFileSync(f.full);
     } catch (error) {
       console.error(`[extract-pairs] cannot read ${f.full}`, error);
       fail(`unreadable file ${f.rel}`);
     }
+    const text = bytes.toString("utf8");
+    f.sha256 = createHash("sha256").update(bytes).digest("hex");
     if (segments.includes("mathlib") || /^from\s+Mathlib\b/m.test(text)) {
       excluded.mathlib++;
       continue;
@@ -309,7 +339,38 @@ export function inventory(root) {
   const licenceCleanFiles = Object.entries(byLicence)
     .filter(([lic]) => CLEAN_LICENCES.has(lic))
     .reduce((sum, [, n]) => sum + n, 0);
-  const topLemmas = [...lemmaFreq.entries()].sort((a, b) => b[1] - a[1]).slice(0, 20);
+  const topLemmas = [...lemmaFreq.entries()]
+    .sort((a, b) => b[1] - a[1] || cmpStr(a[0], b[0]))
+    .slice(0, 20);
+
+  // Licence-clean SOURCE files (path, licence, sha256) for LICENSES.csv:
+  // the corpus pattern records sources by hash, never their content.
+  const headLicence = new Map();
+  for (const f of kept) {
+    const head = texts.get(f.rel).slice(0, 4000);
+    const spdx = head.match(/SPDX-License-Identifier:\s*(\S+)/);
+    headLicence.set(f.rel, spdx ? spdx[1] : "tree");
+  }
+  const sourceFiles = kept
+    .filter((f) => CLEAN_LICENCES.has(headLicence.get(f.rel)))
+    .map((f) => ({ path: f.rel, licence: headLicence.get(f.rel) === "tree" ? "Apache-2.0" : headLicence.get(f.rel), sha256: f.sha256 }))
+    .sort((a, b) => cmpStr(a.path, b.path));
+
+  // Lemma index for the BM25 baseline (E03 shape: name, statement, file):
+  // one row per declared/imported name, statement = declaration line.
+  const lemmaDocs = new Map();
+  for (const f of kept) {
+    for (const line of texts.get(f.rel).split("\n")) {
+      const dm = line.match(DECLARED_RE);
+      if (dm && !["mod", "data", "record", "where"].includes(dm[1]) && !lemmaDocs.has(dm[1])) {
+        lemmaDocs.set(dm[1], { name: dm[1], statement: line.trim().slice(0, 300), file: f.rel });
+      }
+    }
+  }
+  for (const n of universe) {
+    if (!lemmaDocs.has(n)) lemmaDocs.set(n, { name: n, statement: n, file: "" });
+  }
+  const lemmaIndex = [...lemmaDocs.values()].sort((a, b) => cmpStr(a.name, b.name));
 
   return {
     root,
@@ -325,17 +386,29 @@ export function inventory(root) {
     distinctLemmas: lemmaFreq.size,
     topLemmas: Object.fromEntries(topLemmas),
     pools: poolSummary,
-    pairs,
+    sourceFiles,
+    lemmaIndex,
+    pairs: sortPairs(pairs),
   };
+}
+
+/** LICENSES.csv body: header + one row per licence-clean source file. */
+export function licensesCsv(sourceFiles) {
+  const rows = [...sourceFiles].sort((a, b) => cmpStr(a.path, b.path));
+  return "path,licence,sha256\n" + rows.map((r) => `${r.path},${r.licence},${r.sha256}`).join("\n") + "\n";
 }
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
   const inv = inventory(args.root);
-  const { pairs, ...summary } = inv;
+  const { pairs, sourceFiles, lemmaIndex, ...summary } = inv;
   if (args.outPath) {
     const body = pairs.map((p) => JSON.stringify(p)).join("\n") + "\n";
     writeFileSync(args.outPath, body);
+  }
+  if (args.licensesCsvPath) writeFileSync(args.licensesCsvPath, licensesCsv(sourceFiles));
+  if (args.lemmaIndexPath) {
+    writeFileSync(args.lemmaIndexPath, lemmaIndex.map((r) => JSON.stringify(r)).join("\n") + "\n");
   }
   if (args.inventoryPath) writeFileSync(args.inventoryPath, JSON.stringify(summary, null, 2) + "\n");
   console.log(JSON.stringify(summary, null, 2));

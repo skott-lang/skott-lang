@@ -1,9 +1,9 @@
 # Gate record: SPK2 data inventory (E04-S06 AC0 + AC3a, M3)
 
-Scope of this round: **AC0 (data inventory, extractor, size gate)
-and AC3a (held-out case authoring) only. No training was run.**
-AC1/AC2/AC3b/AC3c/AC4 follow only after MAIN launches training
-(plan at the end of this file).
+Scope: AC0 + AC3a (round 1), then the licence/IP corpus fix and
+the training round (AC1/AC2/AC3/AC3b) in round 2. **No full
+training run was started** (MAIN launches it detached); a 20-step
+smoke on r141 proved the pipeline end to end (see Smoke).
 
 ## Inventory (pinned tree, r38)
 
@@ -26,9 +26,21 @@ A pair is one tactic invocation (`grind`, `grind_qf`, `simp`, `rw`,
 >= 1 name resolving in the lemma universe (declared `pub`/`abbrev`/
 `unfoldable`/`instance` in the tree, or imported via `use`), minus
 ruleset aliases and hypothesis facts (`known.*`, `way.*`, ...).
-The committed dataset is `jeeves/train/data/pairs.jsonl`
-(40,468 invocation-level pairs; `LICENSES.csv` lists it,
-Apache-2.0, `node jeeves/train/check-licenses.mjs` PASS).
+Round 2 licence/IP fix (CLAUDE.md: no upstream `.rs`/`.rt` —
+and by extension no verbatim upstream text — is committed or
+redistributed): `pairs.jsonl` (40,468 invocation-level pairs) is
+generated and gitignored, never committed. The committed lock
+files are `jeeves/train/data/pairs.manifest.json` (compiler rev,
+extractor command, pair count, sha256 of the deterministic
+pairs.jsonl, held-out crate list) and
+`jeeves/train/data/LICENSES.csv` (one row per licence-clean
+SOURCE file: `path,licence,sha256`, 20,353 rows;
+`node jeeves/train/check-licenses.mjs` PASS and fails if
+pairs.jsonl is ever committed). Determinism was proved on r38:
+two extractor runs produced byte-identical pairs.jsonl,
+sha256 `f44587786b6c5ca69693704de5b8c256ffad778732fe36eb6abfff8c2121bb84`; verify anywhere with
+`node jeeves/train/prepare-data.mjs --check --pairs <pairs.jsonl> --manifest jeeves/train/data/pairs.manifest.json`.
+Regenerate + rsync to r141 with `prepare-data.mjs --root <pinned tree> --out-dir <dir> --rev <rev> --runs 2 --sync-r141`.
 
 | Quantity | Count |
 | --- | --- |
@@ -75,7 +87,8 @@ Gate (AC0): >= 2,000 pairs AND >= 10 held-out crates.
 round); the `NOT-RUN` branch does not apply, so no experimental
 labelling was written this round. `lemma_pick` / `triage_repair`
 verdicts and any `--help` label change wait for the AC1/AC2 eval.**
-`docs/gates/E04-duty-verdicts.json` is unchanged by this round.
+`docs/gates/E04-duty-verdicts.json` is unchanged by rounds 1-2
+(no verdict until the AC1 eval after full training).
 
 Held-out reservation (excluded from any training split, by crate):
 all of `tests/programs/*` (54 crates) and all of `examples/*`
@@ -88,7 +101,10 @@ pool is therefore 39,264 pairs from `library/` + `logic/` +
 
 `jeeves/eval/spk2-cases.jsonl`, gated by
 `node jeeves/eval/check-spk2-cases.mjs` (21 cases, 12 distinct
-held-out crate roots, 15 distinct `.dev` targets; PASS).
+held-out crate roots, 15 distinct `.dev` targets; PASS). This
+eval fixture stays committed (21 cases with short goal/error
+excerpts), like `corpus/failing/`'s `compiler.txt` — it is not
+training data and carries no usable upstream corpus.
 
 Method: on a private copy of the pinned tree on r38
 (`/data/skott-run/e04s06/tree`, private
@@ -103,6 +119,14 @@ direction verified in batch: `bazel build` of all 15 unmutated
 targets exited 0 (185 actions, 2026-12-21). The pinned tree itself
 was never mutated.
 
+## Publication (AC4)
+
+Per the base-model story default (E04-S04 AC5, recorded in
+`docs/jeeves-models.md`): **no dataset is published and no
+weights are published — recipe + manifest only**
+(`train-spk2.py`, `score-spk2.mjs`, `prepare-data.mjs`,
+`pairs.manifest.json`, `LICENSES.csv`).
+
 ## Training launch plan (NOT RUN — MAIN launches detached)
 
 Base model: Qwen/Qwen2.5-1.5B-Instruct (E04-S04 chosen, <= 3B,
@@ -113,40 +137,68 @@ bf16). 3-day box; schedule away from E05 benchmark timing runs
 (AC3b) and log big-model spend to `bench-ledger.json` tag
 `jeeves-spk2` with the training dates recorded here.
 
+Prerequisite (round-2 finding): on r141 `/data/bulk` is
+root-owned and unprivileged `skott` cannot create
+`/data/bulk/spk2` (no sudo). MAIN/root must first run
+`install -d -o skott -g skott /data/bulk/spk2/{data,hf-cache,ckpt,logs}`
+(or equivalent). Data is regenerated on r38 by
+`prepare-data.mjs --sync-r141` (rsyncs pairs.jsonl + manifest +
+LICENSES.csv + lemma-index.jsonl to `/data/bulk/spk2/data`).
+Training env: system `python3` on r141 has NO torch; use the
+E04-S04 venv `/data/skott-run/jeeves-train/venv/bin/python`
+(torch 2.5.1+cu124, transformers 4.46.3, peft 0.13.2,
+bitsandbytes 0.44.1 — all present, verified round 2).
+
 Detached launch (survives the launching session; MAIN starts it):
 
 ```
 ssh skott@192.168.1.141
-mkdir -p /data/bulk/spk2/{data,hf-cache,ckpt,logs}
-# data: copy jeeves/train/data/pairs.jsonl; training split = drop
-# every pair whose file is under tests/programs/ or examples/
-# (held-out reservation above) inside the training script.
-HF_HOME=/data/bulk/spk2/hf-cache nohup python3 train-spk2.py \
-  --data /data/bulk/spk2/data/pairs.jsonl \
-  --base Qwen/Qwen2.5-1.5B-Instruct \
-  --out /data/bulk/spk2/ckpt --fp16 --qlora \
-  > /data/bulk/spk2/logs/train.log 2>&1 &
+HF_HOME=/data/bulk/spk2/hf-cache nohup bash -c \
+  '/data/skott-run/jeeves-train/venv/bin/python /data/skott-run/spk2/train-spk2.py \
+    --data /data/bulk/spk2/data/pairs.jsonl \
+    --manifest /data/bulk/spk2/data/pairs.manifest.json \
+    --base Qwen/Qwen2.5-1.5B-Instruct \
+    --out /data/bulk/spk2/ckpt --fp16 --qlora --require-bulk --resume auto \
+    > /data/bulk/spk2/logs/train.log 2>&1; echo $? > /data/bulk/spk2/train.done' \
+  > /dev/null 2>&1 &
 echo $! > /data/bulk/spk2/train.pid
 ```
 
-`train-spk2.py` does not exist yet (writing it is part of the
-training round, not AC0): QLoRA SFT on (goal -> lemmas) pairs with
-the closed `RepairStrategy`/lemma-index output shape from
-`packages/protocol`, checkpoints only under `/data/bulk/spk2/ckpt`,
-HF cache only under `/data/bulk/spk2/hf-cache`.
+Done-condition: `/data/bulk/spk2/train.done` exists (exit code
+inside; 0 = trained). `train-spk2.py` QLoRA-SFTs (goal -> lemmas)
+with a manifest held-out split guard (fail-closed), Trainer
+checkpoints every 200 steps under `--out` (`--resume auto`
+resumes the last one), and stops cleanly at the 3-day wall clock
+(`--wall-clock-seconds`, default 259200).
 
 Eval after training (AC1/AC2/AC3):
 
 ```
-node jeeves/eval/score-spk2.mjs   # to be written in the training round
+# 1) fine-tune predictions on held-out pairs + the 21 cases
+/data/skott-run/jeeves-train/venv/bin/python predict-spk2.py \
+  --base Qwen/Qwen2.5-1.5B-Instruct --adapter /data/bulk/spk2/ckpt/checkpoint-<last> \
+  --qlora --lemma-index /data/bulk/spk2/data/lemma-index.jsonl \
+  --input <heldout-pairs.jsonl> --out predictions.jsonl
+# 2) score both arms, write this file's results block + ledger
+node jeeves/eval/score-spk2.mjs \
+  --pairs <heldout-pairs.jsonl> \
+  --lemma-index /data/bulk/spk2/data/lemma-index.jsonl \
+  --cases jeeves/eval/spk2-cases.jsonl \
+  --finetune-predictions predictions.jsonl \
+  --spend-json '{"kind":"training-eval","tokens":0}'
 ```
 
-must print the 2-row table (fine-tune vs BM25 over the E03 lemma
-index — the `skott_lookup_lemma` implementation in
-`packages/mcp/src/read-tools.ts`, no embedding baseline), held-out
-top-10 recall on the 59 reserved crates, and repair rounds with vs
-without Jeeves on the 21 AC3a cases. Verdict rule (AC2): stable
-only if top-10 recall >= 30% AND repair rounds fall; otherwise
-`experimental`, BM25 stays, and the label lands in
+prints the 2-row table (fine-tune vs BM25 over the E03 lemma
+index, mirroring `packages/compiler-adapter` Bm25Index; no
+embedding baseline), held-out top-10 recall on the 59 reserved
+crates, repair rounds with (fine-tune rank) vs without
+(BM25-only) on the 21 AC3a cases, and per-case `triage_repair`
+strategies from the closed Decision enum. Verdict rule (AC2):
+stable only if top-10 recall >= 30% AND repair rounds fall;
+otherwise `experimental`, BM25 stays, and the label lands in
 `E04-duty-verdicts.json`, `packages/jeeves/src/duty.ts` and
-`--help` in that round.
+`--help` in that round. (AC3c rerank wiring follows the verdict.)
+
+## Smoke (round 2, r141 — pipeline proof, not a result)
+
+SMOKE_PENDING

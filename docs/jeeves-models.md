@@ -175,12 +175,20 @@ recorded here changes it. `docs/jeeves-models.md` (this file) +
 record; a future weights release would need a recorded licence
 review of every training file first (see AC2 gate below).
 
-### Training-data licence record (AC2)
+### Training-data licence record (AC2 / E04-S06 round 2)
 
-No training data exists yet. `jeeves/train/data/LICENSES.csv`
-(header `path,licence,source,excluded`, zero data rows) +
-`node jeeves/train/check-licenses.mjs` gate row count == data
-file count (0 == 0 on the empty dataset); files derived from
-Mathlib or with a "not found" licence fail the gate and must be
-excluded from the dataset, never listed as usable rows.
+Corpus pattern (CLAUDE.md Licence/IP): no upstream source or
+verbatim upstream text is committed. `jeeves/train/data/`
+holds only `LICENSES.csv` — one row per licence-clean SOURCE
+file in the pinned tree (`path,licence,sha256`, 20,353 rows at
+compiler rev 3237c149) — and `pairs.manifest.json` (rev,
+extractor command, pair count, sha256 of the deterministic
+generated pairs.jsonl, held-out crates).
+`node jeeves/train/check-licenses.mjs` fails closed if
+pairs.jsonl is committed, if any row lacks a 64-hex sha256 or a
+clean (Apache-2.0/MIT) licence, or if a third_party/
+reference-mounts/Mathlib path appears. The generated
+pairs.jsonl + lemma-index.jsonl are gitignored and regenerated
+by `jeeves/train/prepare-data.mjs`. Publication default
+unchanged: recipe + manifest only, no dataset, no weights.
 
