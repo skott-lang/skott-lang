@@ -5,9 +5,12 @@ Loads one HF model in 4-bit NF4, attaches a LoRA adapter, and runs a
 short measured training pass (default 20 steps, seq len 1024,
 batch 1, gradient checkpointing, sdpa attention) on synthetic text,
 because no licensed training dataset exists yet (see
-jeeves/train/data/LICENSES.csv). Records peak VRAM from
-torch.cuda.max_memory_allocated plus a start/end nvidia-smi sample,
-and prints one JSON line at the end. An OOM (or any other failure)
+jeeves/train/data/LICENSES.csv). Records three VRAM peaks —
+torch.cuda.max_memory_allocated, torch.cuda.max_memory_reserved,
+and a background-thread sampled nvidia-smi peak (every 0.25 s
+during training) — and `peak_vram_bytes_largest`, the largest of
+the three, which is the number a fit verdict must use. Prints one
+JSON line at the end. An OOM (or any other failure)
 exits non-zero with the error logged — the caller records the
 candidate as excluded by measurement, never as fitting.
 
@@ -23,6 +26,7 @@ import argparse
 import json
 import subprocess
 import sys
+import threading
 import time
 
 
@@ -51,7 +55,10 @@ def main():
     result = {
         "model": args.model, "steps": args.steps, "seq_len": args.seq_len,
         "batch_size": args.batch_size, "lr": args.lr, "ok": False,
-        "peak_vram_bytes": None, "gpu_used_mib_start": None,
+        "peak_vram_bytes": None, "peak_allocated_bytes": None,
+        "peak_reserved_bytes": None, "peak_nvidia_smi_mib": None,
+        "peak_vram_bytes_largest": None,
+        "gpu_used_mib_start": None,
         "gpu_used_mib_end": None, "seconds": None, "error": None,
     }
     started = time.time()
@@ -94,6 +101,20 @@ def main():
         optimizer = torch.optim.AdamW(
             (p for p in model.parameters() if p.requires_grad), lr=args.lr)
 
+        # Sampled nvidia-smi peak: background thread every 0.25 s for
+        # the whole run (start snapshot alone can miss a mid-step spike).
+        smi_peak = {"mib": None}
+        stop_smi = threading.Event()
+
+        def sample_smi():
+            while not stop_smi.is_set():
+                mib = gpu_memory_mib()
+                if mib is not None and (smi_peak["mib"] is None or mib > smi_peak["mib"]):
+                    smi_peak["mib"] = mib
+                stop_smi.wait(0.25)
+
+        sampler = threading.Thread(target=sample_smi, daemon=True)
+        sampler.start()
         torch.cuda.reset_peak_memory_stats()
         model.train()
         last_loss = None
@@ -103,8 +124,16 @@ def main():
             out.loss.backward()
             optimizer.step()
             last_loss = float(out.loss.detach().cpu())
+        stop_smi.set()
+        sampler.join(timeout=5)
         result["last_loss"] = last_loss
         result["peak_vram_bytes"] = torch.cuda.max_memory_allocated()
+        result["peak_allocated_bytes"] = result["peak_vram_bytes"]
+        result["peak_reserved_bytes"] = torch.cuda.max_memory_reserved()
+        result["peak_nvidia_smi_mib"] = smi_peak["mib"]
+        peaks = [p for p in (result["peak_allocated_bytes"], result["peak_reserved_bytes"],
+                             None if smi_peak["mib"] is None else smi_peak["mib"] * 1024 * 1024) if p is not None]
+        result["peak_vram_bytes_largest"] = max(peaks) if peaks else None
         if args.save_adapter:
             model.save_pretrained(args.save_adapter)
             result["saved_adapter"] = args.save_adapter
@@ -117,6 +146,10 @@ def main():
             import torch
             if torch.cuda.is_available():
                 result["peak_vram_bytes"] = torch.cuda.max_memory_allocated()
+                result["peak_allocated_bytes"] = result["peak_vram_bytes"]
+                result["peak_reserved_bytes"] = torch.cuda.max_memory_reserved()
+                peaks = [p for p in (result["peak_allocated_bytes"], result["peak_reserved_bytes"]) if p is not None]
+                result["peak_vram_bytes_largest"] = max(peaks) if peaks else None
         except Exception:
             pass
     result["gpu_used_mib_end"] = gpu_memory_mib()
