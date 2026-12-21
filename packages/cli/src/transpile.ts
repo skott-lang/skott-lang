@@ -163,7 +163,9 @@ export function mapAdapterDiagnostic(
 ): Diagnostic {
   const entry = prepared.maps.get(compilerSourcePath);
   if (entry === undefined || diagnostic.origin !== "rt") return diagnostic;
-  const mapped = mapDiagnostic(entry.map, diagnostic.span, entry.rtText);
+  const mapped = mapDiagnostic(entry.map, diagnostic.span, entry.rtText, {
+    goalText: diagnostic.goal?.text,
+  });
   if (mapped.origin !== "skott") return diagnostic;
   return {
     ...diagnostic,

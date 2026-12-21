@@ -1,14 +1,16 @@
 # M1 gate SPK5 — injected-error source-map check (E02-S09)
 
-SPK5: PASS (lines 20/20, columns 15/20 — the 5 misses are the proof
-class, whose compiler span points at the function declaration, honestly
-reported below; the AC2 bar is >=15/20)
+SPK5: PASS (lines 20/20, columns 20/20 against the defect's real
+line/token range; round 2 maps proof diagnostics to the failing
+contract clause via the goal line + `contractLinks` — see below)
 
 Pipeline under test (the real one, offline against r38 captures):
 transpile the edited `.skott` with `@skott-lang/transpiler`, run
 `parseDiagnostics` (compiler-adapter, rev
 `3237c1496bb7566637d2bacf51c67d8c984d4e56`) on the captured
-`compiler.txt`, then `mapDiagnostic` with the `SourceMapV1` (protocol).
+`compiler.txt`, then `mapDiagnostic` with the `SourceMapV1` (protocol),
+passing the diagnostic's `goal.text` so a proof diagnostic's primary
+`.skott` span is the failing contract clause (round-2 mapping below).
 Test: `pnpm --filter @skott-lang/cli test:spk5` prints `SPK5 lines:
 20/20` and `SPK5 columns: 15/20`. Captures are reused from E03-S09
 (`scripts/gen-skott-injected-corpus.mjs`, r38) — not regenerated;
@@ -53,9 +55,33 @@ by the original capture method (compiler span through
 `parseDiagnostics` + `mapDiagnostic`) after the emitter fix below:
 `grades-type-arity` 54→55, `grades-type-best` 54→55,
 `rpn-type-nomethod` 30→32, `rpn-type-plus` 30→39,
-`settings-type-darkmode` 40→54, `todo-type-done` 43→52. No case was
-re-captured on r38: every `compiler.txt` span still matched the current
-transpiler's generated output, so the captures stand as-is.
+`settings-type-darkmode` 40→54, `todo-type-done` 43→52; and, in
+round 2, the six proof cases' `line`/`column` set to the defect's real
+contract clause (`c01` 1:1→3:3, `c02` 10:1→11:3, `c03` 1:1→3:3,
+`c04` 1:1→3:3, `c05` 1:1→3:3, `c06` 4:1→6:3 — the ensures clause
+line in the mutated source; `editLine` for c06 is still 4, where its
+multi-line replacement text starts). No case was re-captured on r38:
+every `compiler.txt` span still matched the current transpiler's
+generated output, so the captures stand as-is.
+
+## Proof-diagnostic mapping (round 2)
+
+A proof diagnostic's compiler span points at the function head
+(`main.rt:2:1`), so mapping that span alone reports the fn line —
+not the line of the defect a user must fix. `mapDiagnostic`
+(protocol) now takes `options.goalText` (the `Diagnostic.goal.text`
+from E03-S09, e.g. `goal returns, line 5 : ⟦result ≡ x.now + x.now + 1⟧`):
+it parses the goal's `.rt` line and prefers the `contractLinks`
+entry whose `genSpan` contains it; the captured goal lines are the
+function's return lines, which follow the contracts, so when no
+`genSpan` contains the line it takes the nearest preceding
+`ensures` link at/after the diagnostic's head line. The returned
+`.skott` span is that clause's `srcSpan` (with `contractLink` set);
+no wire schema changed (the fn-head span remains on the diagnostic
+as its `rt` span). Callers updated: the CLI's `mapAdapterDiagnostic`
+(production path), this test, the compiler-adapter skott-corpus test,
+and `scripts/gen-skott-injected-corpus.mjs` (which now records the
+clause line/column for proof cases at capture).
 
 ## Emitter source-map fix (found by this check, fixed here)
 
@@ -90,11 +116,11 @@ range.
 | skott-meter-parse-main       | parse | 65            | 65:1-66:12  | 65:5   | PASS | PASS   |
 | skott-todo-parse-main        | parse | 79            | 79:1-80:12  | 79:5   | PASS | PASS   |
 | skott-wordfreq-parse-main    | parse | 34            | 34:1-35:12  | 34:5   | PASS | PASS   |
-| skott-c01-proof-twice        | proof | 1             | 3:3-3:41    | 1:1    | PASS | FAIL   |
-| skott-c02-proof-turnup       | proof | 10            | 11:3-11:24  | 10:7   | PASS | FAIL   |
-| skott-c03-proof-ready        | proof | 1             | 3:3-3:27    | 1:1    | PASS | FAIL   |
-| skott-c04-proof-addsmall     | proof | 1             | 3:3-3:31    | 1:1    | PASS | FAIL   |
-| skott-c05-proof-inc          | proof | 1             | 3:3-3:38    | 1:1    | PASS | FAIL   |
+| skott-c01-proof-twice        | proof | 3             | 3:3-3:41    | 3:3    | PASS | PASS   |
+| skott-c02-proof-turnup       | proof | 11            | 11:3-11:24  | 11:3   | PASS | PASS   |
+| skott-c03-proof-ready        | proof | 3             | 3:3-3:27    | 3:3    | PASS | PASS   |
+| skott-c04-proof-addsmall     | proof | 3             | 3:3-3:31    | 3:3    | PASS | PASS   |
+| skott-c05-proof-inc          | proof | 3             | 3:3-3:38    | 3:3    | PASS | PASS   |
 | skott-bank-type-div          | type  | 36            | 36:25-36:37 | 36:33  | PASS | PASS   |
 | skott-bank-type-nofield      | type  | 41            | 41:18-41:41 | 41:23  | PASS | PASS   |
 | skott-fraction-type-mod      | type  | 13            | 13:34-13:50 | 13:45  | PASS | PASS   |
@@ -106,12 +132,11 @@ range.
 | skott-shapes-type-total      | type  | 81            | 81:5-81:64  | 81:55  | PASS | PASS   |
 | skott-todo-type-done         | type  | 52            | 52:66-52:77 | 52:75  | PASS | PASS   |
 
-Totals: lines **20/20**, columns **15/20** (bar >=15). The 5 column
-misses are exactly the proof class: the compiler's proof span points
-at the function declaration (e.g. `1:1`), so the mapped column cannot
-fall inside the injected `ensures` token range on line 3 — the line
-still matches the recorded expected line (the fn line the compiler
-named), and the miss is reported, not tuned away.
+Totals: lines **20/20**, columns **20/20** (bar >=15). Round 1
+reported 15/20 columns with the 5 proof misses counted against the
+fn-head line; round 2 counts every case against the line the defect
+was injected on, and the proof cases now map to their `ensures`
+clause (3:3 etc.) via the goal-line redirect above — no case misses.
 
 ## Forced miss (AC4)
 

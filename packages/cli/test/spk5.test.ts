@@ -119,7 +119,7 @@ function runCase(name: string): Row {
   const text = readFileSync(join(dir, "compiler.txt"), "utf8");
   const diag = parseDiagnostics(REV, text).find((d) => d.code === expected.code);
   assert.ok(diag, `${name}: no diagnostic with code ${expected.code} in compiler.txt`);
-  const mapped = mapDiagnostic(out.map, diag.span, out.rt);
+  const mapped = mapDiagnostic(out.map, diag.span, out.rt, { goalText: diag.goal?.text });
   const lineOk = mapped.origin === "skott" && mapped.span.startLine === expected.line;
   const colOk =
     mapped.origin === "skott" &&

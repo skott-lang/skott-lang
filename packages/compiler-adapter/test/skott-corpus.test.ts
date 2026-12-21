@@ -104,7 +104,7 @@ function skottCorrect(c: SkottCase): boolean {
   return diags.some((d) => {
     if (d.code !== c.expected.code) return false;
     if (c.expected.line === null) return true; // spanless link-step: code only
-    const mapped = mapDiagnostic(out.map, d.span, out.rt);
+    const mapped = mapDiagnostic(out.map, d.span, out.rt, { goalText: d.goal?.text });
     return (
       mapped.origin === "skott" &&
       mapped.span.startLine === c.expected.line &&

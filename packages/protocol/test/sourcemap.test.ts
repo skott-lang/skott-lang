@@ -4,7 +4,7 @@ import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import { z } from "zod";
-import { SCHEMA_VERSION, SourceMapV1Schema, spanText } from "../src/index.ts";
+import { SCHEMA_VERSION, SourceMapV1Schema, mapDiagnostic, spanText } from "../src/index.ts";
 import type { SourceMapV1 } from "../src/index.ts";
 
 const sample: SourceMapV1 = {
@@ -93,6 +93,89 @@ test("snapshot: SourceMapV1 JSON schema matches test/sourcemap-snapshot.json", (
     stable(z.toJSONSchema(SourceMapV1Schema)),
     stable(snapshot),
     "SourceMapV1 schema changed: re-accept the snapshot deliberately (SCHEMA_VERSION discipline)",
+  );
+});
+
+test("mapDiagnostic goal redirect: proof span lands on the failing contract clause, not the fn head", () => {
+  const goalMap: SourceMapV1 = {
+    ...sample,
+    segments: [
+      {
+        genLine: 2,
+        genCol: 1,
+        genEndLine: 2,
+        genEndCol: 29,
+        srcLine: 1,
+        srcCol: 1,
+        srcEndLine: 1,
+        srcEndCol: 35,
+      },
+      {
+        genLine: 3,
+        genCol: 5,
+        genEndLine: 3,
+        genEndCol: 29,
+        srcLine: 2,
+        srcCol: 3,
+        srcEndLine: 2,
+        srcEndCol: 24,
+      },
+      {
+        genLine: 4,
+        genCol: 5,
+        genEndLine: 4,
+        genEndCol: 45,
+        srcLine: 3,
+        srcCol: 3,
+        srcEndLine: 3,
+        srcEndCol: 40,
+      },
+    ],
+    contractLinks: [
+      {
+        id: "contract-1",
+        kind: "requires",
+        srcSpan: { startLine: 2, startCol: 3, endLine: 2, endCol: 24 },
+        genSpan: { startLine: 3, startCol: 5, endLine: 3, endCol: 29 },
+      },
+      {
+        id: "contract-2",
+        kind: "ensures",
+        srcSpan: { startLine: 3, startCol: 3, endLine: 3, endCol: 40 },
+        genSpan: { startLine: 4, startCol: 5, endLine: 4, endCol: 45 },
+      },
+    ],
+  };
+  const head = { startLine: 2, startCol: 1, endLine: 2, endCol: 2 };
+  // Without a goal the head span maps to the fn line (pre-E02-S09-r2 behaviour).
+  const plain = mapDiagnostic(goalMap, head);
+  assert.equal(plain.origin, "skott");
+  assert.equal(plain.span.startLine, 1);
+  assert.equal(plain.contractLink, undefined);
+  // Goal line on the return line (rt line 5, after the ensures): the
+  // nearest preceding ensures in the function is the primary span.
+  const redirected = mapDiagnostic(goalMap, head, undefined, {
+    goalText: "goal returns, line 5 : \u27e6result \u2261 x + 1\u27e7 where result = x",
+  });
+  assert.equal(redirected.origin, "skott");
+  assert.deepEqual(redirected.span, { startLine: 3, startCol: 3, endLine: 3, endCol: 40 });
+  assert.equal(redirected.contractLink?.kind, "ensures");
+  assert.equal(redirected.contractLink?.id, "contract-2");
+  // Goal line inside a genSpan: that link wins outright.
+  const inside = mapDiagnostic(goalMap, head, undefined, { goalText: "goal returns, line 4 : x" });
+  assert.equal(inside.origin, "skott");
+  assert.equal(inside.span.startLine, 3);
+  assert.equal(inside.contractLink?.id, "contract-2");
+  // No parseable line, or a line before every link: fall back to segments.
+  for (const goalText of ["goal returns : x", "goal returns, line 1 : x"]) {
+    const fb = mapDiagnostic(goalMap, head, undefined, { goalText });
+    assert.equal(fb.origin, "skott");
+    assert.equal(fb.span.startLine, 1, goalText);
+    assert.equal(fb.contractLink, undefined);
+  }
+  assert.throws(
+    () => mapDiagnostic(goalMap, head, undefined, { goalText: 5 as unknown as string }),
+    TypeError,
   );
 });
 

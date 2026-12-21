@@ -131,8 +131,94 @@ export function spanText(text: string, span: Span): string {
 }
 
 export type MappedRtSpan =
-  | { origin: "skott"; span: Span; segment: SourceMapSegment }
+  | {
+      origin: "skott";
+      span: Span;
+      segment: SourceMapSegment;
+      /**
+       * Set when the span was redirected to a contract clause via the
+       * proof-goal line (see {@link mapDiagnostic} options): `span` is
+       * then the contract link's `srcSpan`, and `segment` is the
+       * smallest segment enclosing the link's generated start.
+       */
+      contractLink?: ContractLink;
+    }
   | { origin: "rt"; span: Span; snippet: string };
+
+/** Options for {@link mapDiagnostic}'s proof-goal redirect. */
+export interface MapDiagnosticOptions {
+  /**
+   * `Diagnostic.goal.text` (`goal <name>, line <n> : …`) for proof
+   * diagnostics. The compiler points such a diagnostic's span at the
+   * function head, while the goal line names a generated line inside
+   * the function; the failing contract clause is the `contractLinks`
+   * entry for that function.
+   */
+  goalText?: string;
+}
+
+function goalLineOf(goalText: string): number | null {
+  const m = /\bline\s+(\d+)\s*:/.exec(goalText);
+  if (!m) return null;
+  const n = Number.parseInt(m[1] ?? "", 10);
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+function linkSize(link: ContractLink): [number, number] {
+  return [
+    link.genSpan.endLine - link.genSpan.startLine,
+    link.genSpan.endCol - link.genSpan.startCol,
+  ];
+}
+
+/**
+ * Pick the contract clause a proof goal belongs to: the link whose
+ * `genSpan` contains the goal line wins (smallest such span); otherwise
+ * the nearest preceding link at or after the diagnostic's head line —
+ * the goal line is the function's return line, which follows its
+ * contracts — preferring `ensures` (a `returns` goal is the postcondition
+ * obligation) and then the closest generated end.
+ */
+function contractLinkForGoal(
+  map: SourceMapV1,
+  rtSpan: Span,
+  goalLine: number,
+): ContractLink | null {
+  const links = Array.isArray(map.contractLinks) ? map.contractLinks : [];
+  const containing = links.filter(
+    (l) => l.genSpan.startLine <= goalLine && goalLine <= l.genSpan.endLine,
+  );
+  const pool = containing.length > 0 ? containing : null;
+  if (pool !== null) {
+    let best = pool[0]!;
+    for (const l of pool.slice(1)) {
+      if (
+        linkSize(l)[0] < linkSize(best)[0] ||
+        (linkSize(l)[0] === linkSize(best)[0] && linkSize(l)[1] < linkSize(best)[1])
+      )
+        best = l;
+    }
+    return best;
+  }
+  const preceding = links.filter(
+    (l) => l.genSpan.endLine <= goalLine && l.genSpan.startLine >= rtSpan.startLine,
+  );
+  if (preceding.length === 0) return null;
+  const ensures = preceding.filter((l) => l.kind === "ensures");
+  const candidates = ensures.length > 0 ? ensures : preceding;
+  let best = candidates[0]!;
+  for (const l of candidates.slice(1)) {
+    if (
+      l.genSpan.endLine > best.genSpan.endLine ||
+      (l.genSpan.endLine === best.genSpan.endLine &&
+        (l.genSpan.endCol > best.genSpan.endCol ||
+          (l.genSpan.endCol === best.genSpan.endCol &&
+            l.genSpan.startLine > best.genSpan.startLine)))
+    )
+      best = l;
+  }
+  return best;
+}
 
 function posCmp(aLine: number, aCol: number, bLine: number, bCol: number): number {
   if (aLine !== bLine) return aLine - bLine;
@@ -147,7 +233,12 @@ function posCmp(aLine: number, aCol: number, bLine: number, bCol: number): numbe
  * (start == end) is enclosed when it lies in `[genStart, genEnd)`;
  * a non-empty span must lie within `[genStart, genEnd]`.
  */
-export function mapDiagnostic(map: SourceMapV1, rtSpan: Span, rtText?: string): MappedRtSpan {
+export function mapDiagnostic(
+  map: SourceMapV1,
+  rtSpan: Span,
+  rtText?: string,
+  options?: MapDiagnosticOptions,
+): MappedRtSpan {
   if (map === null || typeof map !== "object" || !Array.isArray(map.segments)) {
     throw new TypeError("mapDiagnostic: map must be a SourceMapV1 with a segments array");
   }
@@ -163,6 +254,9 @@ export function mapDiagnostic(map: SourceMapV1, rtSpan: Span, rtText?: string): 
   }
   if (spanEndBeforeStart(rtSpan)) {
     throw new RangeError("mapDiagnostic: rtSpan end precedes its start");
+  }
+  if (options?.goalText !== undefined && typeof options.goalText !== "string") {
+    throw new TypeError("mapDiagnostic: options.goalText must be a string");
   }
   const isPoint = rtSpan.startLine === rtSpan.endLine && rtSpan.startCol === rtSpan.endCol;
   let best: SourceMapSegment | null = null;
@@ -187,6 +281,39 @@ export function mapDiagnostic(map: SourceMapV1, rtSpan: Span, rtText?: string): 
     ) {
       best = seg;
       bestSize = size;
+    }
+  }
+  // Proof-goal redirect: a proof diagnostic's span is the function
+  // head, which would send the user to the wrong line. When a goal
+  // line is supplied, the primary .skott span is the failing contract
+  // clause (its `srcSpan`); the smallest segment enclosing the link's
+  // generated start accompanies it, and the original head span stays
+  // available to callers via the diagnostic's `rt` field.
+  const goalLine = options?.goalText !== undefined ? goalLineOf(options.goalText) : null;
+  if (goalLine !== null) {
+    const link = contractLinkForGoal(map, rtSpan, goalLine);
+    if (link !== null) {
+      let seg: SourceMapSegment | null = null;
+      let segSize: [number, number] | null = null;
+      for (const s of map.segments) {
+        const encloses =
+          posCmp(link.genSpan.startLine, link.genSpan.startCol, s.genLine, s.genCol) >= 0 &&
+          posCmp(link.genSpan.startLine, link.genSpan.startCol, s.genEndLine, s.genEndCol) < 0;
+        if (!encloses) continue;
+        const size: [number, number] = [s.genEndLine - s.genLine, s.genEndCol - s.genCol];
+        if (
+          seg === null ||
+          segSize === null ||
+          size[0] < segSize[0] ||
+          (size[0] === segSize[0] && size[1] < segSize[1])
+        ) {
+          seg = s;
+          segSize = size;
+        }
+      }
+      if (seg !== null) {
+        return { origin: "skott", span: { ...link.srcSpan }, segment: seg, contractLink: link };
+      }
     }
   }
   if (best !== null) {

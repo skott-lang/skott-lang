@@ -461,12 +461,21 @@ function main() {
       rtLine = span.line;
       const utf16 = toUtf16Col(snippetLine(out.rt, span.line), span.col, COLUMN_UNIT);
       rtCol = utf16;
+      // Proof diagnostics point at the function head; the goal line in
+      // the block redirects the map to the failing contract clause
+      // (E02-S09 round 2), so expected.json then carries that clause's
+      // .skott line/column, like every other class carries its defect.
+      const goalText = /^\s+goal\s+.*$/m.exec(block)?.[0];
       const mapped = mapDiagnostic(
         out.map,
         { startLine: span.line, startCol: utf16, endLine: span.line, endCol: utf16 + 1 },
         out.rt,
+        { goalText },
       );
-      skottLine = mapped.origin === "skott" ? mapped.span.startLine : null;
+      if (mapped.origin === "skott") {
+        skottLine = mapped.span.startLine;
+        if (mapped.contractLink !== undefined) rtCol = mapped.span.startCol;
+      }
     }
     const caseDir = join(ROOT, "corpus/failing", `skott-${id}`);
     mkdirSync(caseDir, { recursive: true });
