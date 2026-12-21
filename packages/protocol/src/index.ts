@@ -485,6 +485,280 @@ export const CompilerPinSchema = z.strictObject({
 export type CompilerPin = z.infer<typeof CompilerPinSchema>;
 
 /**
+ * `skott.toml` (v1, frozen E02-S11). Every section is optional —
+ * real project files are partial (init writes only `[language]` +
+ * `[compiler]`; readers tolerate a missing file/section) — but a
+ * section that IS present is strict: unknown keys are rejected and
+ * the parse error names the offending key (AC3). Section shapes
+ * follow architecture-base "skott.toml (v1)" plus the keys the code
+ * already reads (`[remote].host/dir`, `[escalation].allow`);
+ * `[escalation].provider`/`apiKeyEnv` live in the user
+ * `~/.config/skott/config.toml`, never here. Value-safety rules
+ * beyond shape (ssh-host syntax, absolute remote dir, edition
+ * allow-list) stay with their existing readers in `packages/cli`.
+ */
+export const SkottProjectSchema = z.strictObject({
+  name: z.string().min(1).optional(),
+  sources: z.array(z.string().min(1)).optional(),
+  out: z.string().min(1).optional(),
+});
+export type SkottProject = z.infer<typeof SkottProjectSchema>;
+
+export const SkottLanguageSchema = z.strictObject({
+  edition: z.string().min(1).optional(),
+});
+export type SkottLanguage = z.infer<typeof SkottLanguageSchema>;
+
+export const SkottRemoteSchema = z.strictObject({
+  host: z.string().min(1).optional(),
+  /** Executing host for `skott run`; may differ from the build `host`. */
+  runHost: z.string().min(1).optional(),
+  dir: z.string().min(1).optional(),
+  cpuset: z
+    .string()
+    .regex(/^\d+(-\d+)?(,\d+(-\d+)?)*$/, 'cpuset must be a taskset list like "0-23"')
+    .optional(),
+});
+export type SkottRemote = z.infer<typeof SkottRemoteSchema>;
+
+export const SkottPolicySchema = z.strictObject({
+  allowWriteOutsideProject: z.boolean().optional(),
+  // May only be tightened per project (architecture-base): the only
+  // v1 value is "off"; anything else needs a schema bump.
+  network: z.enum(["off"]).optional(),
+});
+export type SkottPolicy = z.infer<typeof SkottPolicySchema>;
+
+export const SkottAuditSchema = z.strictObject({
+  /** Trusted-boundary allow-list read by `skott_audit_proof` (E03-S06). */
+  trusted: z.array(z.string().min(1)).optional(),
+});
+export type SkottAudit = z.infer<typeof SkottAuditSchema>;
+
+export const SkottEscalationSchema = z.strictObject({
+  allow: z.boolean().optional(),
+});
+export type SkottEscalation = z.infer<typeof SkottEscalationSchema>;
+
+export const SkottTomlSchema = z.strictObject({
+  /** Carried by the JSON-form example instance; TOML files omit it. */
+  schemaVersion: z.literal(SCHEMA_VERSION).optional(),
+  project: SkottProjectSchema.optional(),
+  language: SkottLanguageSchema.optional(),
+  compiler: CompilerPinSchema.optional(),
+  remote: SkottRemoteSchema.optional(),
+  policy: SkottPolicySchema.optional(),
+  audit: SkottAuditSchema.optional(),
+  escalation: SkottEscalationSchema.optional(),
+});
+export type SkottToml = z.infer<typeof SkottTomlSchema>;
+
+/**
+ * Parse `skott.toml` text into {@link SkottToml}. This is a strict
+ * subset parser (no new TOML dependency): `[section]` headers, bare
+ * `key = value` lines, basic/literal strings, integers, booleans and
+ * arrays thereof (multi-line arrays and trailing commas included),
+ * `#` comments. Anything outside the subset — floats, inline
+ * tables, bare words, duplicate keys/sections — is a `SyntaxError`
+ * naming the line/key; schema violations (unknown key, wrong type)
+ * are also `SyntaxError`s naming the offending key path, so callers
+ * fail closed with one error kind at this boundary. Never returns a
+ * partially-parsed config.
+ */
+export function parseSkottToml(text: string): SkottToml {
+  try {
+    return SkottTomlSchema.parse(parseTomlSubset(text));
+  } catch (error) {
+    if (error instanceof SyntaxError) throw error;
+    if (error instanceof z.ZodError) {
+      const named = error.issues
+        .map((i) => {
+          const keys =
+            i.code === "unrecognized_keys" ? ((i as { keys?: string[] }).keys ?? []) : [];
+          const where = [...i.path.map(String), ...keys].join(".");
+          return where === "" ? i.code : `${where}: ${i.code}`;
+        })
+        .join(", ");
+      throw new SyntaxError(`skott.toml: invalid key (${named})`);
+    }
+    throw error;
+  }
+}
+
+function parseTomlSubset(text: string): Record<string, unknown> {
+  const root: Record<string, unknown> = {};
+  let section: Record<string, unknown> = root;
+  let sectionName = "";
+  const seenSections = new Set<string>();
+  const lines = text.split("\n");
+  for (let li = 0; li < lines.length; li++) {
+    const raw = lines[li] ?? "";
+    const lineNo = li + 1;
+    const trimmed = stripTomlComment(raw).trim();
+    if (trimmed === "") continue;
+    if (trimmed.startsWith("[")) {
+      const m = /^\[([A-Za-z0-9_-]+)\]\s*$/.exec(trimmed);
+      if (m === null) throw new SyntaxError(`skott.toml line ${lineNo}: malformed section header`);
+      sectionName = m[1] ?? "";
+      if (seenSections.has(sectionName) || sectionName in root) {
+        throw new SyntaxError(`skott.toml line ${lineNo}: duplicate section [${sectionName}]`);
+      }
+      seenSections.add(sectionName);
+      section = {};
+      root[sectionName] = section;
+      continue;
+    }
+    const km = /^([A-Za-z0-9_-]+)\s*=\s*/.exec(trimmed);
+    if (km === null) {
+      throw new SyntaxError(`skott.toml line ${lineNo}: expected "key = value"`);
+    }
+    const key = km[1] ?? "";
+    if (key in section) {
+      const where = sectionName === "" ? key : `${sectionName}.${key}`;
+      throw new SyntaxError(`skott.toml line ${lineNo}: duplicate key "${where}"`);
+    }
+    // Values may span lines only as arrays; gather continuation lines
+    // until the brackets balance (outside strings).
+    let valueText = trimmed.slice(km[0].length);
+    while (!tomlValueComplete(valueText) && li + 1 < lines.length) {
+      li++;
+      valueText += "\n" + stripTomlComment(lines[li] ?? "").trim();
+    }
+    if (!tomlValueComplete(valueText)) {
+      throw new SyntaxError(`skott.toml line ${lineNo}: unterminated value for key "${key}"`);
+    }
+    section[key] = parseTomlValue(valueText, key, sectionName, lineNo);
+  }
+  return root;
+}
+
+/** Remove a trailing `#` comment that is not inside a quoted string. */
+function stripTomlComment(line: string): string {
+  let quote = "";
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i] ?? "";
+    if (quote === '"') {
+      if (ch === "\\") i++;
+      else if (ch === '"') quote = "";
+    } else if (quote === "'") {
+      if (ch === "'") quote = "";
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === "#") {
+      return line.slice(0, i);
+    }
+  }
+  return line;
+}
+
+function tomlValueComplete(valueText: string): boolean {
+  let depth = 0;
+  let quote = "";
+  for (let i = 0; i < valueText.length; i++) {
+    const ch = valueText[i] ?? "";
+    if (quote === '"') {
+      if (ch === "\\") i++;
+      else if (ch === '"') quote = "";
+    } else if (quote === "'") {
+      if (ch === "'") quote = "";
+    } else if (ch === '"' || ch === "'") {
+      quote = ch;
+    } else if (ch === "[") depth++;
+    else if (ch === "]") depth--;
+  }
+  return depth <= 0 && quote === "";
+}
+
+function parseTomlValue(text: string, key: string, sectionName: string, lineNo: number): unknown {
+  const where = sectionName === "" ? key : `${sectionName}.${key}`;
+  const fail = (what: string): never => {
+    throw new SyntaxError(`skott.toml line ${lineNo}: ${what} for key "${where}"`);
+  };
+  let pos = 0;
+  const skipWs = (): void => {
+    while (pos < text.length && /\s/.test(text[pos] ?? "")) pos++;
+  };
+  const parseValue = (): unknown => {
+    skipWs();
+    const ch = text[pos] ?? "";
+    if (ch === '"') {
+      pos++;
+      let out = "";
+      while (pos < text.length) {
+        const c = text[pos++] ?? "";
+        if (c === '"') return out;
+        if (c === "\\") {
+          const esc = text[pos++] ?? "";
+          if (esc === "n") out += "\n";
+          else if (esc === "t") out += "\t";
+          else if (esc === "r") out += "\r";
+          else if (esc === '"') out += '"';
+          else if (esc === "\\") out += "\\";
+          else if (esc === "u" || esc === "U") {
+            const hex = text.slice(pos, pos + (esc === "u" ? 4 : 8));
+            if (!/^[0-9a-fA-F]+$/.test(hex)) return fail("bad unicode escape");
+            pos += hex.length;
+            out += String.fromCodePoint(Number.parseInt(hex, 16));
+          } else return fail("bad escape");
+        } else out += c;
+      }
+      return fail("unterminated string");
+    }
+    if (ch === "'") {
+      const end = text.indexOf("'", pos + 1);
+      if (end === -1) return fail("unterminated string");
+      const out = text.slice(pos + 1, end);
+      pos = end + 1;
+      return out;
+    }
+    if (ch === "[") {
+      pos++;
+      const items: unknown[] = [];
+      skipWs();
+      if (text[pos] === "]") {
+        pos++;
+        return items;
+      }
+      for (;;) {
+        items.push(parseValue());
+        skipWs();
+        if (text[pos] === ",") {
+          pos++;
+          skipWs();
+          if (text[pos] === "]") {
+            pos++;
+            return items;
+          }
+          continue;
+        }
+        if (text[pos] === "]") {
+          pos++;
+          return items;
+        }
+        return fail("expected ',' or ']' in array");
+      }
+    }
+    const word = /^[A-Za-z0-9_+.-]+/.exec(text.slice(pos))?.[0] ?? "";
+    if (word === "") return fail("unsupported value");
+    pos += word.length;
+    if (word === "true") return true;
+    if (word === "false") return false;
+    if (/^[+-]?\d[\d_]*$/.test(word)) {
+      const n = Number(word.replace(/_/g, ""));
+      if (!Number.isSafeInteger(n)) return fail("integer out of range");
+      return n;
+    }
+    return fail(
+      `unsupported value ${JSON.stringify(word)} (bare words, floats and inline tables are not in the skott.toml v1 subset)`,
+    );
+  };
+  const value = parseValue();
+  skipWs();
+  if (pos < text.length) fail("trailing characters after value");
+  return value;
+}
+
+/**
  * PROVISIONAL (E02-S07; frozen at E03-S08). The minimal audit record
  * appended to `.skott/audit.log` before any compiler spawn. E03 extends
  * this schema; the AC5(e) field names (`actor`, `command`, `argvHash`,
@@ -698,7 +972,7 @@ export const JobViewSchema = JobSchema.extend({
 export type JobView = z.infer<typeof JobViewSchema>;
 
 /**
- * `--json` framing schemas (E02-S08 AC3; frozen at E02-S11). Every
+ * `--json` framing schemas (E02-S08 AC3; frozen v1 at E02-S11, snapshots in `snapshots/`). Every
  * `--json` stdout line is one JSON object: NDJSON *events* first
  * (`CliEventSchema` — a loose object discriminated by `event`, with
  * per-event payloads such as a `DiagnosticSchema` diagnostic under

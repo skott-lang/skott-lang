@@ -1,0 +1,32 @@
+{
+  "code": "RATTLE-PARSE",
+  "compiler": {
+    "repo": "https://github.com/anthropics/rattle",
+    "rev": "3237c1496bb7566637d2bacf51c67d8c984d4e56"
+  },
+  "file": "src/main.skott",
+  "hint": "check the expression syntax",
+  "id": "diag-example-1",
+  "message": "expected expression",
+  "origin": "skott",
+  "phase": "proof",
+  "raw": "error: expected expression",
+  "rt": {
+    "file": "src/main.rt",
+    "snippet": "x +",
+    "span": {
+      "endCol": 6,
+      "endLine": 7,
+      "startCol": 2,
+      "startLine": 7
+    }
+  },
+  "schemaVersion": 1,
+  "severity": "error",
+  "span": {
+    "endCol": 9,
+    "endLine": 3,
+    "startCol": 5,
+    "startLine": 3
+  }
+}

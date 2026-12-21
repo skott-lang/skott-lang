@@ -1,0 +1,40 @@
+{
+  "contractLinks": [
+    {
+      "genSpan": {
+        "endCol": 20,
+        "endLine": 2,
+        "startCol": 3,
+        "startLine": 2
+      },
+      "id": "ensures-1",
+      "kind": "ensures",
+      "srcSpan": {
+        "endCol": 20,
+        "endLine": 2,
+        "startCol": 3,
+        "startLine": 2
+      }
+    }
+  ],
+  "generated": "src/main.rt",
+  "generatedSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+  "kind": "skott-rt",
+  "schemaVersion": 1,
+  "segments": [
+    {
+      "genCol": 1,
+      "genEndCol": 10,
+      "genEndLine": 1,
+      "genLine": 1,
+      "name": "main",
+      "srcCol": 1,
+      "srcEndCol": 10,
+      "srcEndLine": 1,
+      "srcLine": 1
+    }
+  ],
+  "source": "src/main.skott",
+  "sourceSha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+  "version": 1
+}

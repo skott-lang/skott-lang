@@ -590,6 +590,31 @@ test("AC3: --json prints NDJSON events then one final object on stdout (logs on 
   assert.ok(!c.out.join("\n").includes("main.skott:"), "no human lines on stdout");
 });
 
+test("E02-S11 AC4: passing check --json — every NDJSON line parses against CliEvent/CliResult and the final object carries exit 0", async () => {
+  resetUnsafeConfirmationForTests();
+  const root = project({ "main.skott": GOOD_SKOTT });
+  const tree = fakeTree();
+  const { runner } = countingRunner(() => ({ exitCode: 0, stdout: "", stderr: "" }));
+  const c = capture();
+  const code = await main(["check", "--json", "--mode", "proved", "main.skott"], {
+    platform: "linux",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: tree, PATH: "/usr/bin:/bin" },
+    gate: skillsGate(),
+    sandboxRunner: runner,
+    ...c,
+  });
+  assert.equal(code, 0);
+  const lines = c.out.map((l) => JSON.parse(l) as Record<string, unknown>);
+  assert.ok(lines.length >= 2, `events + final object, got ${lines.length}`);
+  for (const line of lines.slice(0, -1)) CliEventSchema.parse(line);
+  const final = CliResultSchema.parse(lines[lines.length - 1]);
+  assert.equal(final.command, "check");
+  assert.equal(final.exit, 0);
+  assert.ok([0, 1, 2, 3, 4].includes(final.exit), "exit in 0-4");
+  assert.equal(final.ok, true);
+});
+
 test("backlog (b): RATTLE-UNCLASSIFIED diagnostics print their raw compiler text", async () => {
   resetUnsafeConfirmationForTests();
   const root = project({ "main.skott": GOOD_SKOTT });

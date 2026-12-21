@@ -1,0 +1,30 @@
+{
+  "schemaVersion": 1,
+  "schemas": {
+    "CliEvent": {
+      "example": "cli-event.example.json",
+      "schema": "cli-event.schema.json",
+      "sha256": "9a4399422f0645520f6a193899726181e6a62251df71b8cab12bf6856af51ed6"
+    },
+    "CliResult": {
+      "example": "cli-result.example.json",
+      "schema": "cli-result.schema.json",
+      "sha256": "d13f27ab65765e9bcac68f8d165c85c235cdff70ab8721cd1cda708c49170152"
+    },
+    "Diagnostic": {
+      "example": "diagnostic.example.json",
+      "schema": "diagnostic.schema.json",
+      "sha256": "6591f76ab5089a258e3ffe7928e6275706221db181229adfc99e9b9ef4b06e45"
+    },
+    "SkottToml": {
+      "example": "skott-toml.example.json",
+      "schema": "skott-toml.schema.json",
+      "sha256": "b5d7ca5e0a727220e93c90d3f6cf648bb83bafc613d5f212977d19d67c0a7e1e"
+    },
+    "SourceMapV1": {
+      "example": "source-map-v1.example.json",
+      "schema": "source-map-v1.schema.json",
+      "sha256": "d0a495d1a316462bfbea2a4acffeda8ef85afb078f686d74d03b0c54dd8151e1"
+    }
+  }
+}

@@ -1,0 +1,190 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "code": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "compiler": {
+      "additionalProperties": false,
+      "properties": {
+        "repo": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "rev": {
+          "minLength": 1,
+          "type": "string"
+        }
+      },
+      "required": [
+        "repo",
+        "rev"
+      ],
+      "type": "object"
+    },
+    "file": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "goal": {
+      "additionalProperties": false,
+      "properties": {
+        "hypotheses": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "type": "object"
+    },
+    "hint": {
+      "type": "string"
+    },
+    "id": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "message": {
+      "type": "string"
+    },
+    "origin": {
+      "enum": [
+        "skott",
+        "rt"
+      ],
+      "type": "string"
+    },
+    "phase": {
+      "enum": [
+        "transpile",
+        "parse",
+        "type",
+        "proof",
+        "build",
+        "policy",
+        "env"
+      ],
+      "type": "string"
+    },
+    "raw": {
+      "type": "string"
+    },
+    "rt": {
+      "additionalProperties": false,
+      "properties": {
+        "file": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "snippet": {
+          "type": "string"
+        },
+        "span": {
+          "additionalProperties": false,
+          "properties": {
+            "endCol": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "endLine": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "startCol": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "startLine": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            }
+          },
+          "required": [
+            "startLine",
+            "startCol",
+            "endLine",
+            "endCol"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "file",
+        "span",
+        "snippet"
+      ],
+      "type": "object"
+    },
+    "schemaVersion": {
+      "const": 1,
+      "type": "number"
+    },
+    "severity": {
+      "enum": [
+        "error",
+        "warning",
+        "note"
+      ],
+      "type": "string"
+    },
+    "span": {
+      "additionalProperties": false,
+      "properties": {
+        "endCol": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "endLine": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "startCol": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        },
+        "startLine": {
+          "maximum": 9007199254740991,
+          "minimum": 1,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "startLine",
+        "startCol",
+        "endLine",
+        "endCol"
+      ],
+      "type": "object"
+    }
+  },
+  "required": [
+    "schemaVersion",
+    "id",
+    "severity",
+    "phase",
+    "code",
+    "message",
+    "file",
+    "span",
+    "origin",
+    "raw",
+    "compiler"
+  ],
+  "type": "object"
+}

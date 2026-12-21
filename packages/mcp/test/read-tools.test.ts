@@ -408,8 +408,17 @@ test("AC4 trusted table: missing file/section is [], multiline parses, malformed
   const root = tempProject();
   try {
     assert.deepEqual(readSkottTomlTrusted(root), []);
-    write(root, "skott.toml", '[compiler]\nrev = "x"\n');
+    write(
+      root,
+      "skott.toml",
+      '[compiler]\nrepo = "https://example.invalid/r"\nrev = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"\nsha256 = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"\n',
+    );
     assert.deepEqual(readSkottTomlTrusted(root), []);
+    // E02-S11: the reader now validates the whole file against the
+    // protocol SkottToml schema — an invalid [compiler] pin fails
+    // closed (SyntaxError naming the key) instead of being ignored.
+    write(root, "skott.toml", '[compiler]\nrev = "x"\n');
+    assert.throws(() => readSkottTomlTrusted(root), SyntaxError);
     write(
       root,
       "skott.toml",
