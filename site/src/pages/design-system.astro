@@ -870,7 +870,28 @@ const sections = [
       if (!sheet) return;
       const buttons = [...document.querySelectorAll('[aria-controls="mobile-sheet"]')];
       let last = null;
-      const set = (v) => { sheet.hidden = !v; buttons.forEach((b) => b.setAttribute('aria-expanded', String(v))); };
+      let closing = false;
+      let closeTimer;
+      // Animatable exit, mirroring MobileMenu.svelte: .sheet-exit runs
+      // (MobileSheet.astro style) before `hidden` is restored.
+      const set = (v) => {
+        if (!v) {
+          if (sheet.hidden || closing) return;
+          closing = true;
+          sheet.classList.add('sheet-exit');
+          sheet.classList.remove('animate-sheet-in');
+          clearTimeout(closeTimer);
+          closeTimer = setTimeout(() => { sheet.hidden = true; sheet.classList.remove('sheet-exit'); sheet.classList.add('animate-sheet-in'); closing = false; }, 160);
+          buttons.forEach((b) => b.setAttribute('aria-expanded', 'false'));
+          return;
+        }
+        clearTimeout(closeTimer);
+        closing = false;
+        sheet.classList.remove('sheet-exit');
+        sheet.classList.add('animate-sheet-in');
+        sheet.hidden = false;
+        buttons.forEach((b) => b.setAttribute('aria-expanded', 'true'));
+      };
       buttons.forEach((b) => b.addEventListener('click', () => { last = b; set(sheet.hidden); }));
       document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) { set(false); (last || buttons[0])?.focus(); } });
       sheet.addEventListener('click', (e) => { if (e.target.closest('a')) set(false); });

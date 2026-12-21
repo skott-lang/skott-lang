@@ -26,6 +26,14 @@ test('Search: pagefind load failure shows error state; stale responses are disca
   assert.match(src, /catch \{\s*\n\s*return false;/);
   assert.match(src, /if \(!ok \|\| !pf\) \{ show\('error'\); return; \}/);
   assert.match(src, /if \(mySeq !== seq\) return;/);
+  // OVERLAY-EXIT: every show('none') (Escape/Enter/focusout/empty query)
+  // funnels through hidePanel, which animates .search-exit before `hidden`;
+  // a double-close mid-exit is guarded and reopening cancels the timer.
+  assert.match(src, /if \(panel\.hidden \|\| closing\) return;/);
+  assert.match(src, /panel\.classList\.add\('search-exit'\)/);
+  assert.match(src, /closeTimer = setTimeout/);
+  assert.match(src, /clearTimeout\(closeTimer\)/);
+  assert.match(src, /\.search-exit \{ animation: search-out 150ms/);
 });
 
 test('ArticleSurface copy: clipboard failure falls back and restores the label', () => {

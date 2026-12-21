@@ -3,7 +3,7 @@
 interface Props { class?: string; pagefindBody?: boolean }
 const { class: cls = '', pagefindBody = false } = Astro.props;
 const PROSE =
-  'text-body text-ink-200 [&>*:first-child]:mt-0 [&_p]:mt-4 [&_h2]:mt-12 [&_h2]:mb-4 [&_h2]:scroll-mt-28 [&_h2]:font-display [&_h2]:text-h2 [&_h2]:font-bold [&_h2]:uppercase [&_h2]:tracking-[.06em] [&_h2]:text-ink-100 [&_h3]:mt-8 [&_h3]:mb-3 [&_h3]:scroll-mt-28 [&_h3]:text-h3 [&_h3]:font-semibold [&_h3]:text-ink-100 [&_a:not([data-btn])]:text-ink-100 [&_a:not([data-btn])]:underline [&_a:not([data-btn])]:underline-offset-[3px] [&_a:not([data-btn])]:decoration-focus/45 [&_a:not([data-btn])]:transition-colors [&_a:not([data-btn])]:duration-150 [&_a:not([data-btn]):hover]:decoration-focus [&_strong]:font-semibold [&_strong]:text-ink-100 [&_ul:not([data-plain])]:mt-4 [&_ul:not([data-plain])]:list-disc [&_ul:not([data-plain])]:space-y-2 [&_ul:not([data-plain])]:pl-6 [&_ol]:mt-4 [&_ol]:list-decimal [&_ol]:space-y-2 [&_ol]:pl-6 [&_li]:marker:text-ink-300 [&_:not(pre)>code]:rounded-xs [&_:not(pre)>code]:border [&_:not(pre)>code]:border-line [&_:not(pre)>code]:bg-fill-rest [&_:not(pre)>code]:px-1.5 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-code-inline [&_:not(pre)>code]:text-ink-100 [&_:not(pre)>code]:[overflow-wrap:anywhere] [&_:not(pre)>code]:inline-block';
+  'text-body text-ink-200 [&>*:first-child]:mt-0 [&_p]:mt-4 [&_h2]:mt-12 [&_h2]:mb-4 [&_h2]:scroll-mt-28 [&_h2]:font-display [&_h2]:text-h2 [&_h2]:font-bold [&_h2]:uppercase [&_h2]:tracking-[.06em] [&_h2]:text-ink-100 [&_h3]:mt-8 [&_h3]:mb-3 [&_h3]:scroll-mt-28 [&_h3]:text-h3 [&_h3]:font-semibold [&_h3]:text-ink-100 [&_a:not([data-btn])]:text-ink-100 [&_a:not([data-btn])]:underline [&_a:not([data-btn])]:underline-offset-[3px] [&_a:not([data-btn])]:decoration-focus/45 [&_a:not([data-btn])]:transition-colors [&_a:not([data-btn])]:duration-150 [&_a:not([data-btn]):hover]:decoration-focus [&_strong]:font-semibold [&_strong]:text-ink-100 [&_ul:not([data-plain])]:mt-4 [&_ul:not([data-plain])]:list-disc [&_ul:not([data-plain])]:space-y-2 [&_ul:not([data-plain])]:pl-6 [&_ol]:mt-4 [&_ol]:list-decimal [&_ol]:space-y-2 [&_ol]:pl-6 [&_li]:marker:text-ink-300 [&_:not(pre)>code]:rounded-xs [&_:not(pre)>code]:border [&_:not(pre)>code]:border-line [&_:not(pre)>code]:bg-fill-rest [&_:not(pre)>code]:px-1.5 [&_:not(pre)>code]:py-0.5 [&_:not(pre)>code]:font-mono [&_:not(pre)>code]:text-code-inline [&_:not(pre)>code]:text-ink-100 [&_:not(pre)>code]:[overflow-wrap:anywhere] [&_:not(pre)>code]:inline-block'; // inline-block (round-1 deviation from spec §6 PROSE): keeps long inline code wrapping inside the prose column at <=640px instead of overflowing; plain inline fragments overflow their line box (EDGE-INSET glyph measure).
 ---
 <article data-pagefind-body={pagefindBody || undefined} class={`article-surface glass-panel rounded-md p-5 sm:p-8 lg:p-10 ${PROSE} ${cls}`}><slot /></article>
 <style>
@@ -18,8 +18,15 @@ const PROSE =
     background-color: var(--color-code-nested);
     overflow: hidden;
   }
-  .article-surface :global(pre.astro-code) {
+  /* Scroll wrapper (rehype-inserted, data-bleed like CodeBlock's shiki-host):
+     the <pre> itself never scrolls, the wrapper does. */
+  .article-surface :global(.astro-code-scroll) {
+    margin-right: .75rem;
     overflow-x: auto;
+    padding-bottom: .25rem;
+  }
+  .article-surface :global(pre.astro-code) {
+    overflow-x: visible;
     margin: 0;
     padding: 1rem 1.25rem;
     background: transparent !important;

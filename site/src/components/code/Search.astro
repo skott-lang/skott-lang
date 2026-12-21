@@ -26,6 +26,18 @@ const results = [
 const panelCls = `glass-popover animate-pop-in z-dropdown mt-2 max-h-[26rem] overflow-y-auto rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`;
 const uid = Math.random().toString(36).slice(2, 8);
 ---
+<style>
+  /* Exit counterpart to --animate-pop-in (components.md Modal HARD: the hide
+     mechanism must be animatable). The live script adds .search-exit, then
+     restores `hidden` after the animation; reduced motion keeps a short
+     opacity fade. Mirrors MobileSheet.astro's .sheet-exit. */
+  .search-exit { animation: search-out 150ms var(--ease-in-out, ease-out) both; }
+  @keyframes search-out { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(-6px) scale(.98); } }
+  @media (prefers-reduced-motion: reduce) {
+    .search-exit { animation: search-out-fade 150ms ease-out both; }
+    @keyframes search-out-fade { from { opacity: 1; } to { opacity: 0; } }
+  }
+</style>
 {
   live ? (
     <div class={`relative ${cls}`} data-search data-base={baseUrl}>
@@ -74,7 +86,7 @@ const uid = Math.random().toString(36).slice(2, 8);
             {results.map((r, i) => (
               <a href={r.href} role="option" aria-selected={i === 0 ? 'true' : 'false'} class={`block min-h-11 rounded-sm px-3 py-2.5 transition-colors duration-150 hover:bg-fill-ghost focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${i === 0 ? 'bg-fill-current' : ''}`}>
                 <span class="block font-sans text-small font-semibold text-ink-100">{r.title}</span>
-                <span class="mt-0.5 line-clamp-2 block font-sans text-caption text-ink-300">{r.excerpt}</span>
+                <span class="mt-0.5 line-clamp-2 block min-w-0 break-normal font-sans text-caption text-ink-300">{r.excerpt}</span>
               </a>
             ))}
           </div>
@@ -127,16 +139,47 @@ const uid = Math.random().toString(36).slice(2, 8);
         let seq = 0;
         let timer: ReturnType<typeof setTimeout> | undefined;
         let activeIdx = -1;
+        let closing = false;
+        let closeTimer: ReturnType<typeof setTimeout> | undefined;
 
         const withBasePath = (url: string) => (url.startsWith(base) ? url : `${base.replace(/\/$/, '')}/${url.replace(/^\//, '')}`);
+        // Animatable exit (mirrors MobileMenu.svelte): Escape/Enter/outside-
+        // focus add .search-exit and restore `hidden` only after the 150ms
+        // animation; reopening mid-exit cancels the pending hide. Every
+        // show('none') path (input, panel, focusout, empty query) funnels here.
+        const cancelExit = () => {
+          clearTimeout(closeTimer);
+          closing = false;
+          panel.classList.remove('search-exit');
+          panel.classList.add('animate-pop-in');
+        };
+        const hidePanel = () => {
+          if (panel.hidden || closing) return;
+          closing = true;
+          panel.classList.remove('animate-pop-in');
+          panel.classList.add('search-exit');
+          clearTimeout(closeTimer);
+          closeTimer = setTimeout(() => {
+            panel.hidden = true;
+            panel.classList.remove('search-exit');
+            panel.classList.add('animate-pop-in');
+            closing = false;
+          }, 160);
+        };
         const show = (which: 'loading' | 'count' | 'empty' | 'error' | 'list' | 'none') => {
-          panel.hidden = which === 'none';
+          if (which === 'none') {
+            hidePanel();
+            input.setAttribute('aria-expanded', 'false');
+            return;
+          }
+          cancelExit();
+          panel.hidden = false;
           loadingEl.hidden = which !== 'loading';
           countEl.hidden = which !== 'count' && which !== 'list';
           emptyEl.hidden = true;
           errorEl.hidden = which !== 'error';
           list.hidden = which !== 'list' && which !== 'empty';
-          input.setAttribute('aria-expanded', String(which !== 'none'));
+          input.setAttribute('aria-expanded', 'true');
         };
         const setActive = (idx: number) => {
           const opts = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
@@ -193,12 +236,12 @@ const uid = Math.random().toString(36).slice(2, 8);
             a.setAttribute('role', 'option');
             a.id = `${input.id}-option-${i}`;
             a.setAttribute('aria-selected', 'false');
-            a.className = 'block min-h-11 rounded-sm px-3 py-2.5 transition-colors duration-150 hover:bg-fill-ghost focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus';
+            a.className = 'block min-h-11 w-full min-w-0 rounded-sm px-3 py-2.5 transition-colors duration-150 hover:bg-fill-ghost focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus';
             const title = document.createElement('span');
             title.className = 'block font-sans text-small font-semibold text-ink-100';
             title.textContent = r.meta.title || r.url;
             const excerpt = document.createElement('span');
-            excerpt.className = 'mt-0.5 line-clamp-2 block font-sans text-caption text-ink-300';
+            excerpt.className = 'mt-0.5 line-clamp-2 block min-w-0 break-normal font-sans text-caption text-ink-300';
             excerpt.append(...excerptNode(r.excerpt));
             a.append(title, excerpt);
             list.appendChild(a);

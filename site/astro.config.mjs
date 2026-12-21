@@ -17,12 +17,6 @@ const skottGrammar = JSON.parse(readFileSync(join(here, '../packages/transpiler/
 function fenceMetaTransformer() {
   return {
     name: 'skott-fence-meta',
-    code(node) {
-      // The <code> element is a full-bleed child of the padded <pre>; mark it
-      // so edge-inset gauges do not demand padding on the code box itself.
-      node.properties.dataBleed = true;
-      return node;
-    },
     pre(node) {
       const meta = this.options.meta?.__raw?.trim();
       if (meta) node.properties.dataFenceMeta = meta;
@@ -49,11 +43,18 @@ function rehypeCodeHeaders() {
         if (prev?.tagName === 'div' && (prev.properties?.className ?? []).includes('border-b')) { walk(child); continue; }
         const meta = String(child.properties?.dataFenceMeta ?? child.properties?.dataMeta ?? '');
         const label = meta.match(/title="([^"]*)"/)?.[1] ?? 'code';
-        const header = el('div', ['flex', 'min-h-13', 'items-center', 'justify-between', 'gap-3', 'border-b', 'border-line', 'pl-5', 'pr-3', 'py-1'], [
+        // py-2 (not the specimen's py-1): the h-11 copy button must sit >=8px
+        // from the host's top edge (EDGE-INSET floor); specimen header is h-13
+        // with no py, which centres the same button at 4px.
+        const header = el('div', ['flex', 'min-h-13', 'items-center', 'justify-between', 'gap-3', 'border-b', 'border-line', 'pl-5', 'pr-3', 'py-2'], [
           el('span', ['min-w-0', 'flex-1', 'font-mono', 'text-caption', 'text-ink-300'], [{ type: 'text', value: label }]),
           el('button', ['relative', 'inline-flex', 'h-11', 'min-w-[9rem]', 'items-center', 'justify-center', 'gap-1.5', 'whitespace-nowrap', 'rounded-xs', 'border', 'border-line-strong', 'bg-fill-rest', 'px-3', 'font-sans', 'text-small', 'font-semibold', 'text-ink-100', 'transition-colors', 'duration-150', 'hover:bg-fill-hover', 'active:bg-fill-active', 'focus-visible:outline-2', 'focus-visible:outline-offset-2', 'focus-visible:outline-focus'], [{ type: 'text', value: 'Copy' }], { type: 'button', dataCopyCode: true, ariaLabel: `Copy code: ${label}` }),
         ]);
-        const host = el('div', ['astro-code-host'], [header, child]);
+        // Mirror CodeBlock.astro: the scrolling <pre> wrapper carries
+        // data-bleed (the <code> inside the padded <pre> does not), so the
+        // host surface reads like the frozen figure: border + header + bleed.
+        const scroller = el('div', ['astro-code-scroll', 'mr-3', 'overflow-x-auto', 'pb-1'], [child], { dataBleed: true });
+        const host = el('div', ['astro-code-host'], [header, scroller]);
         node.children.splice(node.children.indexOf(child), 1, host);
       }
       walk(child);
