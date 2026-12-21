@@ -32,6 +32,7 @@ export const CONFIG_KEYS = [
   "ssh.alias",
   "jeeves.endpoint",
   "jeeves.model",
+  "jeeves.temperature",
   "jeeves.apiKeyEnv",
   "escalation.provider",
   "escalation.apiKeyEnv",
@@ -115,6 +116,12 @@ function parseConfigText(text: string): Map<string, string> {
     const kv = /^([A-Za-z0-9_-]+)\s*=\s*"([^"]*)"\s*$/.exec(line);
     if (kv !== null && kv[1] !== undefined && kv[2] !== undefined) {
       out.set(section.length > 0 ? `${section}.${kv[1]}` : kv[1], kv[2]);
+      continue;
+    }
+    // Bare numeric values (e.g. `temperature = 0`) read as their text.
+    const num = /^([A-Za-z0-9_-]+)\s*=\s*(-?\d+(?:\.\d+)?)\s*$/.exec(line);
+    if (num !== null && num[1] !== undefined && num[2] !== undefined) {
+      out.set(section.length > 0 ? `${section}.${num[1]}` : num[1], num[2]);
     }
     // Malformed lines are ignored on read (never echoed); a set rewrite drops them.
   }
@@ -124,7 +131,7 @@ function parseConfigText(text: string): Map<string, string> {
 function renderConfig(values: Map<string, string>): string {
   const sections: [string, string[]][] = [
     ["ssh", ["alias"]],
-    ["jeeves", ["endpoint", "model", "apiKeyEnv"]],
+    ["jeeves", ["endpoint", "model", "temperature", "apiKeyEnv"]],
     ["escalation", ["provider", "apiKeyEnv"]],
     ["host", ["role"]],
   ];
@@ -243,6 +250,12 @@ export function validateConfigSet(key: string, value: string): string | null {
     }
     if (url.protocol !== "https:" && url.protocol !== "http:") {
       return `config set refused: jeeves.endpoint must be http(s), got protocol ${url.protocol}`;
+    }
+  }
+  if (key === "jeeves.temperature") {
+    const n = Number(value);
+    if (!Number.isFinite(n) || n < 0 || n > 2) {
+      return `config set refused: jeeves.temperature must be a number in [0, 2], got ${JSON.stringify(value)}`;
     }
   }
   if ((key === "jeeves.model" || key === "escalation.provider") && /\s/.test(value)) {

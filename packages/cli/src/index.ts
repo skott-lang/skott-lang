@@ -21,6 +21,8 @@ import {
 } from "@skott-lang/policy-sandbox";
 import { SCHEMA_VERSION } from "@skott-lang/protocol";
 import { USAGE, UsageError, parseArgv, unsafeScopeError, type ParsedArgs } from "./argv.ts";
+import type { decide as jeevesDecideFn } from "@skott-lang/jeeves";
+import { runAskCommand } from "./ask.ts";
 import { runConfigCommand, resolveHome } from "./config.ts";
 import { coreBuild, coreCheck, coreSetup } from "./core.ts";
 import { runDoctorCommand } from "./doctor.ts";
@@ -69,6 +71,8 @@ export interface MainSeams {
   localRun?: (spec: RunSpec, seams: GateSeams) => Promise<Pick<RunResult, "exitCode" | "stdout" | "stderr">>;
   /** Routed-run transport fakes (tests); default is real ssh/rsync. */
   runTransport?: RemoteTransportSeams;
+  /** Jeeves decide override (tests); default is the real endpoint client. */
+  jeevesDecide?: typeof jeevesDecideFn;
 }
 
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
@@ -914,6 +918,31 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
       return finish(await runCheckOrBuild(parsed, seams));
     case "setup":
       return finish(await runSetup(parsed, seams));
+    case "ask": {
+      // E04-S01: `skott "<ask>"` — the ONLY command that may contact
+      // a model endpoint. The raw ask text is never audited (it is
+      // user text; a constant command name is recorded instead).
+      if (parsed.unsafeNoSandbox) {
+        const gate = seams.gate ?? defaultGateSeams();
+        auditRefusalRecord(
+          { command: "ask", argv: ["skott", "ask"], projectRoot: seams.cwd ?? process.cwd(), actor: parsed.actor, unsafeNoSandbox: true },
+          gate,
+        );
+        writeErr("--unsafe-no-sandbox covers only check and build, never a Jeeves ask (INTERIM-UNSAFE scope)");
+        return finish(EXIT_CODES.policyRefused);
+      }
+      const env = seams.env ?? process.env;
+      return finish(
+        await runAskCommand(parsed.ask ?? "", {
+          homeDir: resolveHome(env),
+          env,
+          writeOut,
+          writeErr,
+          json: parsed.json,
+          ...(seams.jeevesDecide !== undefined ? { decideFn: seams.jeevesDecide } : {}),
+        }),
+      );
+    }
     default: {
       // Audited refusal at dispatch (AC5d): with the unsafe flag this
       // is an out-of-scope command -> exit 4; without it the command

@@ -43,9 +43,11 @@ test("argv parser: unsafe scope covers only check/build (AC5a)", () => {
   assert.equal(unsafeScopeError(parseArgv(["translate", "--unsafe-no-sandbox"]))?.includes("translate"), true);
 });
 
-test("argv parser: unknown flag/command and missing flag values are usage errors (exit 2)", () => {
+test("argv parser: unknown flag and missing flag values are usage errors (exit 2); a non-command word is a Jeeves ask (E04-S01)", () => {
   assert.throws(() => parseArgv(["check", "--bogus"]), UsageError);
-  assert.throws(() => parseArgv(["frobnicate"]), UsageError);
+  // E04-S01: any non-command first positional is `skott "<ask>"`, never an unknown-command usage error.
+  assert.equal(parseArgv(["frobnicate"]).command, "ask");
+  assert.equal(parseArgv(["frobnicate"]).ask, "frobnicate");
   assert.throws(() => parseArgv(["check", "--mode"]), UsageError);
   assert.equal(parseArgv(["check", "--mode", "proved"]).mode, "proved");
 });

@@ -34,7 +34,10 @@ export class UsageError extends Error {
 }
 
 export interface ParsedArgs {
-  command: Command | "help";
+  /** "ask" = a first positional that is not a known command: the Jeeves ask (`skott "<ask>"`). */
+  command: Command | "help" | "ask";
+  /** The joined ask text when command is "ask", else null. */
+  ask: string | null;
   /** Defaulted to "cli" here and nowhere else. */
   actor: "cli";
   yes: boolean;
@@ -69,6 +72,7 @@ const VALUE_FLAGS = new Set(["--mode", "--remote", "--run-host", "--since", "--s
 export function parseArgv(argv: readonly string[]): ParsedArgs {
   const out: ParsedArgs = {
     command: "help",
+    ask: null,
     actor: "cli",
     yes: false,
     unsafeNoSandbox: false,
@@ -120,11 +124,17 @@ export function parseArgv(argv: readonly string[]): ParsedArgs {
     } else if (arg.startsWith("--")) {
       throw new UsageError(`unknown flag ${arg}`);
     } else if (!commandSeen) {
-      if (!(COMMANDS as readonly string[]).includes(arg)) {
-        throw new UsageError(`unknown command "${arg}" (try: ${COMMANDS.join(", ")})`);
+      if ((COMMANDS as readonly string[]).includes(arg)) {
+        out.command = arg as Command;
+      } else {
+        // Any non-command first positional is a Jeeves ask (E04-S01):
+        // `skott "check my project"` — never an unknown-command error.
+        out.command = "ask";
+        out.ask = arg;
       }
-      out.command = arg as Command;
       commandSeen = true;
+    } else if (out.command === "ask") {
+      out.ask = `${out.ask ?? ""} ${arg}`.trim();
     } else {
       out.paths.push(arg);
     }
@@ -156,6 +166,7 @@ export const USAGE = [
   "flags: --yes --json --quiet --local --dry-run --mode <unproved|proved> --remote <user@host|alias> --run-host <user@host|alias>",
   "       run: skott run <source.rt|.rs|artefact> [args...] (kernel < 6.18 routes to [remote].runHost)",
   "       config: skott config get [key] | skott config set <key> <value>  (~/.config/skott/config.toml)",
+  "       ask: skott \"<ask>\"  (Jeeves local model; no model configured -> plain-command suggestions, exit 3)",
   "       exit codes: 0 ok, 1 proof failed, 2 usage (incl. edition/pin mismatch), 3 environment missing, 4 policy refused",
   "       remote-tail: --since <seq> --session <id> --job <id> --session-dir <path>; doctor: --clean",
   "       --unsafe-no-sandbox  (INTERIM-UNSAFE: check/build only, human TTY confirmation)",

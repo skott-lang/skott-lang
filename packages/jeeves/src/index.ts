@@ -1,2 +1,223 @@
-/** Jeeves decision client. Stub; see later epics. */
+/**
+ * Jeeves runtime client (E04-S01): plain `fetch` against an
+ * OpenAI-compatible chat-completions endpoint. No vendor SDK and no
+ * runtime-specific client code — one wire shape for every server
+ * that speaks it (architecture-base lock L6).
+ *
+ * Contract (AC1/AC1a/AC3):
+ * - POST `{endpoint}/chat/completions` with `response_format`
+ *   `json_schema` and `temperature` from config (default 0).
+ * - The full schema carries `oneOf`; when the server rejects schema
+ *   features (HTTP 400), degrade once to the flat schema and keep
+ *   validating the reply with the zod `Decision` schema locally.
+ * - A reply that fails the zod schema is rejected, never repaired,
+ *   retried exactly once, then the result is a `refuse` decision.
+ * - A network failure (endpoint unreachable / timeout) throws
+ *   {@link JeevesUnavailableError} so callers can show setup help.
+ */
+import { DecisionSchema, decisionFlatJsonSchema, decisionJsonSchema, type Decision } from "@skott-lang/protocol";
+
 export const PACKAGE_NAME = "@skott-lang/jeeves" as const;
+
+export interface JeevesConfig {
+  /** Base URL of the OpenAI-compatible endpoint, e.g. `http://127.0.0.1:11434/v1`. */
+  endpoint: string;
+  /** Model tag served at that endpoint. */
+  model: string;
+  /** Sampling temperature; defaults to 0. Must be finite and in [0, 2]. */
+  temperature?: number;
+  /** Per-request timeout in ms; defaults to 15000. */
+  timeoutMs?: number;
+  /** Optional bearer token (resolved by the caller from an env-var NAME; never logged). */
+  apiKey?: string;
+}
+
+export interface DecideOptions {
+  /** Fetch override (tests inject the real global fetch against a fake server by default). */
+  fetchFn?: typeof fetch;
+  /** Caller cancellation; when unset, `timeoutMs` applies. */
+  signal?: AbortSignal;
+}
+
+/** Endpoint unreachable / misconfigured: callers print setup help and exit 3. */
+export class JeevesUnavailableError extends Error {
+  constructor(message: string) {
+    super(message);
+    this.name = "JeevesUnavailableError";
+  }
+}
+
+const SYSTEM_PROMPT =
+  "You are Jeeves, the command router for the skott CLI. Reply with one JSON object matching the given schema: kind is command, repair-strategy, lemma-pick, escalate or refuse. For kind command, argv is the exact skott command argument list. Never invent commands outside the given schema.";
+
+const REFUSE_RATIONALE = "model output failed Decision validation after one retry";
+
+function stripSchemaFeatures(node: unknown): unknown {
+  if (Array.isArray(node)) return node.map(stripSchemaFeatures);
+  if (node !== null && typeof node === "object") {
+    const out: Record<string, unknown> = {};
+    for (const [key, value] of Object.entries(node)) {
+      if (key === "oneOf" || key === "anyOf" || key === "minItems" || key === "maxItems" || key === "pattern" || key === "$schema") continue;
+      out[key] = stripSchemaFeatures(value);
+    }
+    return out;
+  }
+  return node;
+}
+
+/** Full schema (with `oneOf`), as first sent to the endpoint. */
+export function fullDecisionJsonSchema(): Record<string, unknown> {
+  return decisionJsonSchema();
+}
+
+/** Flat fallback schema: no `oneOf`, `minItems`/`maxItems` or `pattern` anywhere. */
+export function flatDecisionJsonSchema(): Record<string, unknown> {
+  return stripSchemaFeatures(decisionFlatJsonSchema()) as Record<string, unknown>;
+}
+
+function completionsUrl(endpoint: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(endpoint);
+  } catch (error) {
+    console.error("[jeeves.decide] invalid endpoint URL", error);
+    throw new JeevesUnavailableError("jeeves endpoint is not a valid URL");
+  }
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new JeevesUnavailableError(`jeeves endpoint must be http(s), got protocol ${parsed.protocol}`);
+  }
+  const base = endpoint.replace(/\/+$/, "");
+  const url = base.endsWith("/chat/completions") ? base : `${base}/chat/completions`;
+  try {
+    new URL(url);
+  } catch (error) {
+    console.error("[jeeves.decide] invalid completions URL", error);
+    throw new JeevesUnavailableError("jeeves endpoint is not a valid URL");
+  }
+  return url;
+}
+
+function parseDecision(content: unknown): Decision | null {
+  if (typeof content !== "string") return null;
+  let value: unknown;
+  try {
+    value = JSON.parse(content) as unknown;
+  } catch (error) {
+    console.error("[jeeves.decide] model reply is not JSON", error instanceof Error ? error.message : "parse error");
+    return null;
+  }
+  const result = DecisionSchema.safeParse(value);
+  if (!result.success) {
+    // Log issue codes/paths only — never the raw model payload.
+    console.error(
+      "[jeeves.decide] model reply failed Decision validation",
+      result.error.issues.map((i) => `${i.path.join(".")}:${i.code}`).join(", "),
+    );
+    return null;
+  }
+  return result.data;
+}
+
+function extractContent(body: unknown): unknown {
+  if (body === null || typeof body !== "object") return null;
+  const choices = (body as { choices?: unknown }).choices;
+  if (!Array.isArray(choices) || choices.length === 0) return null;
+  const first: unknown = choices[0];
+  if (first === null || typeof first !== "object") return null;
+  const message = (first as { message?: unknown }).message;
+  if (message === null || typeof message !== "object") return null;
+  return (message as { content?: unknown }).content ?? null;
+}
+
+/**
+ * Ask the local model for a decision. Retries exactly once when the
+ * reply fails validation, then returns `refuse`. Throws
+ * {@link JeevesUnavailableError} when no endpoint can be reached or
+ * the config is unusable — never a silent fallback decision.
+ */
+export async function decide(ask: string, config: JeevesConfig, opts: DecideOptions = {}): Promise<Decision> {
+  if (typeof ask !== "string" || ask.trim().length === 0) {
+    throw new JeevesUnavailableError("ask must be a non-empty string");
+  }
+  if (typeof config.model !== "string" || config.model.trim().length === 0) {
+    throw new JeevesUnavailableError("no jeeves model configured");
+  }
+  const temperature = config.temperature ?? 0;
+  if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) {
+    throw new JeevesUnavailableError("jeeves temperature must be a finite number in [0, 2]");
+  }
+  const timeoutMs = config.timeoutMs ?? 15000;
+  if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
+    throw new JeevesUnavailableError("jeeves timeoutMs must be a positive finite number");
+  }
+  const url = completionsUrl(config.endpoint);
+  const fetchFn = opts.fetchFn ?? fetch;
+  const signal = opts.signal ?? AbortSignal.timeout(timeoutMs);
+
+  let schema: Record<string, unknown> = fullDecisionJsonSchema();
+  let degraded = false;
+  let invalidReplies = 0;
+
+  for (;;) {
+    const headers: Record<string, string> = { "content-type": "application/json" };
+    if (config.apiKey !== undefined && config.apiKey.length > 0) {
+      headers.authorization = `Bearer ${config.apiKey}`;
+    }
+    let response: Response;
+    try {
+      response = await fetchFn(url, {
+        method: "POST",
+        headers,
+        signal,
+        body: JSON.stringify({
+          model: config.model,
+          temperature,
+          messages: [
+            { role: "system", content: SYSTEM_PROMPT },
+            { role: "user", content: ask },
+          ],
+          response_format: {
+            type: "json_schema",
+            json_schema: { name: "decision", schema },
+          },
+        }),
+      });
+    } catch (error) {
+      console.error("[jeeves.decide] endpoint unreachable", error);
+      throw new JeevesUnavailableError(`jeeves endpoint unreachable at ${url}`);
+    }
+    let text: string;
+    try {
+      text = await response.text();
+    } catch (error) {
+      console.error("[jeeves.decide] reading endpoint reply failed", error);
+      throw new JeevesUnavailableError(`jeeves endpoint reply unreadable at ${url}`);
+    }
+    if (!response.ok) {
+      // AC1a: a schema-feature rejection (HTTP 400) degrades once to
+      // the flat schema; zod validation still gates the reply.
+      if (!degraded && response.status === 400) {
+        console.error(`[jeeves.decide] endpoint rejected schema features (HTTP 400); degrading to flat schema`);
+        degraded = true;
+        schema = flatDecisionJsonSchema();
+        continue;
+      }
+      console.error(`[jeeves.decide] endpoint returned HTTP ${response.status}`);
+      throw new JeevesUnavailableError(`jeeves endpoint returned HTTP ${response.status} at ${url}`);
+    }
+    let body: unknown = null;
+    try {
+      body = JSON.parse(text) as unknown;
+    } catch (error) {
+      console.error("[jeeves.decide] endpoint reply is not JSON", error instanceof Error ? error.message : "parse error");
+    }
+    const decision = body !== null ? parseDecision(extractContent(body)) : null;
+    if (decision !== null) return decision;
+    invalidReplies++;
+    if (invalidReplies >= 2) {
+      const refuse: Decision = { kind: "refuse", rationale: REFUSE_RATIONALE };
+      return DecisionSchema.parse(refuse);
+    }
+    // Exactly one retry, byte-identical request: rejected, not repaired.
+  }
+}

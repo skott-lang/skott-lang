@@ -348,6 +348,95 @@ export const RemoteEventSchema = z.strictObject({
 });
 export type RemoteEvent = z.infer<typeof RemoteEventSchema>;
 
+/**
+ * PROVISIONAL Jeeves `Decision` (E04-S01; replaced by the E04-S02
+ * discriminated-union design). S01 needs only a minimal shape the
+ * runtime client can validate model output against: a closed `kind`,
+ * a `rationale`, display-only `confidence`, and the optional payload
+ * fields `argv` / `lemmas` / `strategy` / `reason`. Unknown kinds and
+ * extra keys are rejected (strict object); per-kind payload matching
+ * and lemma-index validation belong to E04-S02 and are NOT enforced
+ * by this provisional flat schema. {@link DecisionUnionSchema} is the
+ * provisional per-kind union used to build the full JSON Schema that
+ * carries `oneOf` (E04-S01 AC1a degrade probe).
+ */
+export const DECISION_PROVISIONAL = true as const;
+
+export const DecisionKindSchema = z.enum(["command", "repair-strategy", "lemma-pick", "escalate", "refuse"]);
+export type DecisionKind = z.infer<typeof DecisionKindSchema>;
+
+export const DecisionSchema = z.strictObject({
+  kind: DecisionKindSchema,
+  rationale: z.string(),
+  confidence: z.number().min(0).max(1).optional(),
+  argv: z.array(z.string()).optional(),
+  lemmas: z.array(z.string()).optional(),
+  strategy: z.string().min(1).optional(),
+  reason: z.string().min(1).optional(),
+});
+export type Decision = z.infer<typeof DecisionSchema>;
+
+/** Provisional per-kind union (E04-S01): generates the `oneOf` JSON Schema. */
+export const DecisionUnionSchema = z.union([
+  z.strictObject({
+    kind: z.literal("command"),
+    rationale: z.string(),
+    confidence: z.number().min(0).max(1).optional(),
+    argv: z.array(z.string()),
+  }),
+  z.strictObject({
+    kind: z.literal("repair-strategy"),
+    rationale: z.string(),
+    confidence: z.number().min(0).max(1).optional(),
+    strategy: z.string().min(1),
+  }),
+  z.strictObject({
+    kind: z.literal("lemma-pick"),
+    rationale: z.string(),
+    confidence: z.number().min(0).max(1).optional(),
+    lemmas: z.array(z.string()).max(10),
+  }),
+  z.strictObject({
+    kind: z.literal("escalate"),
+    rationale: z.string(),
+    confidence: z.number().min(0).max(1).optional(),
+    reason: z.string().min(1),
+  }),
+  z.strictObject({
+    kind: z.literal("refuse"),
+    rationale: z.string(),
+    confidence: z.number().min(0).max(1).optional(),
+  }),
+]);
+export type DecisionUnion = z.infer<typeof DecisionUnionSchema>;
+
+/**
+ * Full JSON Schema for `response_format` (carries `oneOf`/`maxItems`).
+ * zod v4 emits `anyOf` for unions; it is renamed to `oneOf` here
+ * because the variants are discriminated by a const `kind`, so
+ * exactly one variant can match — and `oneOf` is the feature the
+ * E04-S01 AC1a degrade probe exercises against real servers.
+ */
+export function decisionJsonSchema(): Record<string, unknown> {
+  const rename = (node: unknown): unknown => {
+    if (Array.isArray(node)) return node.map(rename);
+    if (node !== null && typeof node === "object") {
+      const out: Record<string, unknown> = {};
+      for (const [key, value] of Object.entries(node)) {
+        out[key === "anyOf" ? "oneOf" : key] = rename(value);
+      }
+      return out;
+    }
+    return node;
+  };
+  return rename(z.toJSONSchema(DecisionUnionSchema)) as Record<string, unknown>;
+}
+
+/** Flat JSON Schema fallback (no `oneOf`/`minItems`/`pattern`); zod still validates. */
+export function decisionFlatJsonSchema(): Record<string, unknown> {
+  return z.toJSONSchema(DecisionSchema) as Record<string, unknown>;
+}
+
 /** `skott_get_job` input (architecture MCP table: `{jobId, sinceSeq?, severity?, limit?}`). */
 export const GetJobInputSchema = z.strictObject({
   jobId: z.string().min(1),
