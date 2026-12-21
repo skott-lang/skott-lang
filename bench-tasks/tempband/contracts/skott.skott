@@ -1,0 +1,27 @@
+// Frozen contract attachment for tempband (skott arm). Read-only:
+// do not edit. Signatures only; bodies are the agent's task.
+// Clause ids C1-C7 are shared across the skott, rt and verus
+// contract files of this task.
+
+// C1: the band index never exceeds 4.
+// C2: a value is below 10 exactly when its band is 0.
+// C3: a value is below 20 exactly when its band is at most 1.
+// C4: a value is below 27 exactly when its band is at most 2.
+// C5: a value is below 33 exactly when its band is at most 3.
+// C6: a value is at least 33 exactly when its band is 4.
+// C7: the line parse is the exact decimal fold: the value is the
+//     running decimal accumulator pinned at 4294967295 from the
+//     first digit that would cross the u32 ceiling, and ok is
+//     false from that digit on (and on any non-digit).
+
+pub total fn BandOf(v: u32): u32
+  ensures result <= 4;
+  ensures ((v >= 10) || result == 0) && ((result != 0) || v < 10);
+  ensures ((v >= 20) || result <= 1) && ((result > 1) || v < 20);
+  ensures ((v >= 27) || result <= 2) && ((result > 2) || v < 27);
+  ensures ((v >= 33) || result <= 3) && ((result > 3) || v < 33);
+  ensures ((v < 33) || result == 4) && ((result != 4) || 33 <= v);
+
+pub total fn ReadTemp(line: in [u8]): (u32, bool)
+  ensures result.0 == (specs.reading now(line)).0;
+  ensures result.1 == (specs.reading now(line)).1;

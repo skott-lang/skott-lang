@@ -64,6 +64,46 @@ export const ToolchainPathsSchema = z
   });
 export type ToolchainPaths = z.infer<typeof ToolchainPathsSchema>;
 
+/**
+ * E05-S02 AC2a: frozen syntax-guide pins. The skott guide is
+ * generated from the grammar-coverage table, the rt guide is
+ * excerpted from Rattle GUIDE.md/REFERENCE.md, and the verus guide
+ * is excerpted from the pinned Verus documentation, all at equal
+ * topical scope; each guide's byte size and sha256 are recorded
+ * here, and a later size change needs a new tag.
+ */
+export const GuidePinsSchema = z.strictObject({
+  skott: z.strictObject({
+    bytes: z.number().int().nonnegative(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+  rt: z.strictObject({
+    bytes: z.number().int().nonnegative(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+  verus: z.strictObject({
+    bytes: z.number().int().nonnegative(),
+    sha256: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+});
+export type GuidePins = z.infer<typeof GuidePinsSchema>;
+
+/**
+ * E05-S02 AC1a: sha256 of each task's frozen per-arm contract
+ * attachment (`bench-tasks/<task>/contracts/{skott,rt,verus}`),
+ * keyed by task id then arm. The harness stores and compares these
+ * hashes so an edited attachment fails the run.
+ */
+export const ContractHashesSchema = z.record(
+  z.string().min(1),
+  z.strictObject({
+    skott: z.string().regex(/^[0-9a-f]{64}$/),
+    rt: z.string().regex(/^[0-9a-f]{64}$/),
+    verus: z.string().regex(/^[0-9a-f]{64}$/),
+  }),
+);
+export type ContractHashes = z.infer<typeof ContractHashesSchema>;
+
 export const BenchManifestSchema = z.strictObject({
   manifestVersion: z.literal(BENCH_MANIFEST_VERSION),
   hosts: z.strictObject({
@@ -81,6 +121,10 @@ export const BenchManifestSchema = z.strictObject({
    */
   maxRounds: z.number().int().positive(),
   maxTaskLines: z.number().int().positive(),
+  /** E05-S02 AC2a frozen guide pins (bytes + sha256 per guide). */
+  guidePins: GuidePinsSchema,
+  /** E05-S02 AC1a frozen contract hashes per task and arm. */
+  contractHashes: ContractHashesSchema,
   pins: ToolchainPinsSchema,
   paths: ToolchainPathsSchema,
 });

@@ -331,6 +331,24 @@ check "csvsum has no String arguments.next() (static pin)" 0 $ok
 grep -q 'next_bytes()' "$ROOT/bench-samples/csvsum/main.rt" && grep -q 'from_utf8' "$ROOT/bench-samples/csvsum/main.rt"
 check "csvsum uses next_bytes + UTF-8 check (static pin)" 0 $?
 
+# 13. E05-S02 bench reference drivers: the r38 driver builds proved
+#     references under the PRIVATE bazel root (never the shared
+#     skott-gate root) and fails closed over zero RESULT rows; the
+#     verus driver builds with the pinned Verus --compile on r141.
+#     Static pins only; live evidence is docs/gates/M4-bench-tasks.md.
+grep -q 'output_user_root=/data/skott-run/e05s02/bazel-root' "$ROOT/scripts/bench-ref-r38.sh"
+check "bench-ref-r38 uses private bazel root e05s02 (static pin)" 0 $?
+if grep -q 'output_user_root=/data/skott-run/skott-gate/bazel-root' "$ROOT/scripts/bench-ref-r38.sh"; then ok=1; else ok=0; fi
+check "bench-ref-r38 never uses the shared skott-gate root" 0 $ok
+grep -q 'SUMMARY rows=' "$ROOT/scripts/bench-ref-r38.sh" && grep -q 'rows" -gt 0' "$ROOT/scripts/bench-ref-r38.sh"
+check "bench-ref-r38 fails closed over zero RESULT rows (static pin)" 0 $?
+grep -q '0.2026.12.20.7c69201/verus-x86-linux/verus' "$ROOT/scripts/bench-verus-r141.sh" && grep -q -- '--compile' "$ROOT/scripts/bench-verus-r141.sh"
+check "bench-verus builds with pinned Verus --compile (static pin)" 0 $?
+grep -q 'skott_explain_syntax' "$ROOT/scripts/gen-skott-guide.ts" && grep -q 'grammar-coverage.md' "$ROOT/scripts/gen-skott-guide.ts"
+check "skott guide generated from grammar-coverage table (static pin)" 0 $?
+[ -f "$ROOT/bench-tasks/PREREG.md" ] && grep -q '20% fewer total tokens' "$ROOT/bench-tasks/PREREG.md"
+check "PREREG.md carries the bar lines (static pin)" 0 $?
+
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
 exit "$fails"

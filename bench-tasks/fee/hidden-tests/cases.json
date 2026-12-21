@@ -1,0 +1,62 @@
+{
+  "task": "fee",
+  "shape": "arithmetic bounds",
+  "cases": [
+    {
+      "name": "happy-basic",
+      "category": "happy",
+      "stdin": "",
+      "args": ["10000", "250", "1000"],
+      "stdout": "fee=250\n",
+      "exit": 0
+    },
+    {
+      "name": "boundary-cap-binds",
+      "category": "boundary",
+      "stdin": "",
+      "args": ["100000", "10000", "500"],
+      "stdout": "fee=500\n",
+      "exit": 0
+    },
+    {
+      "name": "boundary-zero-and-max",
+      "category": "boundary",
+      "stdin": "",
+      "args": ["0", "10000", "0"],
+      "stdout": "fee=0\n",
+      "exit": 0
+    },
+    {
+      "name": "boundary-u32-max",
+      "category": "boundary",
+      "stdin": "",
+      "args": ["4294967295", "10000", "4294967295"],
+      "stdout": "fee=4294967295\n",
+      "exit": 0
+    },
+    {
+      "name": "invalid-bps-over-10000",
+      "category": "invalid",
+      "stdin": "",
+      "args": ["100", "10001", "100"],
+      "stdout": "",
+      "exit": 2
+    },
+    {
+      "name": "invalid-arg-count",
+      "category": "invalid",
+      "stdin": "",
+      "args": ["100", "100"],
+      "stdout": "",
+      "exit": 2
+    },
+    {
+      "name": "invalid-nondigit",
+      "category": "invalid",
+      "stdin": "",
+      "args": ["12x", "100", "100"],
+      "stdout": "",
+      "exit": 2
+    }
+  ]
+}

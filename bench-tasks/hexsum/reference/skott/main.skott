@@ -1,0 +1,86 @@
+#![targets("x86_64-linux")]
+
+using std::io::Read;
+
+pub total fn HexDigit(b: u8): (u32, bool)
+  ensures result.0 <= 15;
+  ensures ((b < 48 || b > 57) || (result.1 == true && result.0 == b - 48)) && ((result.1 == false || result.0 != b - 48) || (48 <= b && b <= 57));
+  ensures (b < 97 || b > 102) || (result.1 == true && result.0 == b - 87);
+  ensures (b < 65 || b > 70) || (result.1 == true && result.0 == b - 55);
+{
+    if b >= 48 && b <= 57 {
+        ((b - 48) as u32, true)
+    } else if b >= 97 && b <= 102 {
+        ((b - 87) as u32, true)
+    } else if b >= 65 && b <= 70 {
+        ((b - 55) as u32, true)
+    } else {
+        (0, false)
+    }
+}
+
+pub total fn ParseHex(line: in [u8]): (u32, bool)
+  ensures result.0 == (specs.HexFolded(now(line))).0;
+  ensures result.1 == (specs.HexFolded(now(line))).1;
+{
+    let mut acc: u64 = 0;
+    let mut ok = true;
+    for &b in line {
+        let (d, is_hex) = if b >= 48 && b <= 57 {
+            ((b - 48) as u32, true)
+        } else if b >= 97 && b <= 102 {
+            ((b - 87) as u32, true)
+        } else if b >= 65 && b <= 70 {
+            ((b - 55) as u32, true)
+        } else {
+            (0, false)
+        };
+        if ok && is_hex {
+            let dv = d as u64;
+            if acc > 268435455 {
+                acc = 4294967295;
+                ok = false;
+            } else {
+                acc = acc * 16 + dv;
+            }
+        } else {
+            ok = false;
+        }
+    }
+    (acc as u32, ok)
+}
+
+pub total fn SaturatingSum(values: in [u32]): u64
+  ensures result <= length(now(values)) * 4294967295;
+{
+    let mut total: u64 = 0;
+    for &v in values {
+        total = total.SaturatingAdd(v as u64);
+    }
+    total
+}
+
+#[unconfined]
+fn Main() {
+    let mut all = String::New();
+    match std::io::stdin().ReadToString(&mut all) {
+        Ok(_) => {}
+        Err(_) => {
+            eprintln!("hexsum: failed to read stdin");
+            std::process::exit(2);
+        }
+    }
+    let mut values: Vec<u32> = Vec::New();
+    let mut invalid: u64 = 0;
+    for line in all.Lines() {
+        let bytes = line.AsBytes();
+        let (value, ok) = ParseHex(bytes);
+        if ok && !bytes.IsEmpty() {
+            values.Push(value);
+        } else {
+            invalid = invalid.SaturatingAdd(1);
+        }
+    }
+    let valid = values.Len();
+    println!("sum={} valid={valid} invalid={invalid}", SaturatingSum(values.AsSlice()));
+}

@@ -1,0 +1,90 @@
+#![targets("x86_64-linux")]
+
+using std::io::Read;
+
+pub total fn DecDigit(b: u8): bool
+  ensures result == specs.Dig(b);
+{
+    b >= 48 && b <= 57
+}
+
+pub total fn ScanLine(line: in [u8]): (u32, bool)
+  ensures result.0 == (specs.FoldedLine(now(line))).0;
+  ensures result.1 == (specs.FoldedLine(now(line))).1;
+{
+    let mut acc: u64 = 0;
+    let mut valid = true;
+    for &b in line {
+        if valid && DecDigit(b) {
+            let d = (b as u64).SaturatingSub(48);
+            if acc > 429496729 || (acc == 429496729 && d > 5) {
+                acc = 4294967295;
+                valid = false;
+            } else {
+                acc = acc * 10 + d;
+            }
+        } else {
+            valid = false;
+        }
+    }
+    (acc as u32, valid)
+}
+
+pub total fn ClampTo(v: u32, lo: u32, hi: u32): u32
+  requires lo <= hi;
+  ensures lo <= result;
+  ensures result <= hi;
+  ensures (v >= lo) || (result == lo && v < lo);
+  ensures (v <= hi) || (result == hi && hi < v);
+  ensures (v < lo || hi < v) || (result == v && lo <= v && v <= hi);
+{
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+#[unconfined]
+fn Main() {
+    let mut arguments = std::env::args();
+    let _program = arguments.NextBytes();
+    let lo_b = arguments.NextBytes();
+    let hi_b = arguments.NextBytes();
+    let extra = arguments.NextBytes();
+    let l = lo_b.UnwrapOrDefault();
+    let h = hi_b.UnwrapOrDefault();
+    let pl = ScanLine(l);
+    let ph = ScanLine(h);
+    let mut bad = extra.IsSome() || l.IsEmpty() || h.IsEmpty();
+    if !pl.1 || !ph.1 {
+        bad = true;
+    }
+    let lo = pl.0;
+    let hi = ph.0;
+    if bad || lo > hi {
+        eprintln!("usage: clampval <lo> <hi>");
+        std::process::exit(2);
+    }
+    let mut all = String::New();
+    match std::io::stdin().ReadToString(&mut all) {
+        Ok(_) => {}
+        Err(_) => {
+            eprintln!("clampval: failed to read stdin");
+            std::process::exit(2);
+        }
+    }
+    let mut invalid: u64 = 0;
+    for line in all.Lines() {
+        let bytes = line.AsBytes();
+        let (value, ok) = ScanLine(bytes);
+        if ok && !bytes.IsEmpty() {
+            println!("{}", ClampTo(value, lo, hi));
+        } else {
+            invalid = invalid.SaturatingAdd(1);
+        }
+    }
+    println!("invalid={invalid}");
+}

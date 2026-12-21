@@ -1,0 +1,105 @@
+//! tempband: reads temperature readings from stdin, one decimal
+//! integer per line, and prints a one-line band tally.
+//!
+//! Output shape (exactly one line):
+//!   freezing=N cold=N cool=N warm=N hot=N invalid=N
+//!
+//! Band boundaries (degrees, inclusive lower edge):
+//!   freezing  v < 10        cold  10 <= v < 20     cool  20 <= v < 27
+//!   warm      27 <= v < 33  hot   v >= 33
+//!
+//! A line is valid when, after dropping one trailing carriage
+//! return, it is a non-empty run of decimal digits whose value fits
+//! in u32.  Leading zeros are accepted.  An empty line, any
+//! non-digit byte, or a value above 4294967295 makes the line
+//! invalid.  The final line counts even without a trailing newline;
+//! a trailing newline at end of input does not add an empty line.
+//! Exit code is 0 on success; 2 when stdin cannot be read.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn digit_byte(b: u8) -> bool
+    ensures { result ≡ specs.digit_ok b }
+{
+    b >= 48 && b <= 57
+}
+
+/// Saturation happens at the exact digit that would pass the u32
+/// ceiling: the state pins at 4294967295 and flips ok to false, so
+/// an over-range reading is invalid rather than silently clamped.
+#[total]
+pub fn read_temp(line: &[u8]) -> (u32, bool)
+    ensures { result.0 ≡ (specs.reading line.now).0 }
+    ensures { result.1 ≡ (specs.reading line.now).1 }
+{
+    let mut value: u64 = 0;
+    let mut ok = true;
+    for &b in line {
+        if ok && digit_byte(b) {
+            let d = (b as u64).saturating_sub(48);
+            if value > 429496729 || (value == 429496729 && d > 5) {
+                value = 4294967295;
+                ok = false;
+            } else {
+                value = value * 10 + d;
+            }
+        } else {
+            ok = false;
+        }
+    }
+    (value as u32, ok)
+}
+
+#[total]
+pub fn band_of(v: u32) -> u32
+    ensures c1 { result ≤ 4 }
+    ensures c2 { (¬(v < 10) ⊎ (result ≡ 0)) × (¬(result ≡ 0) ⊎ (v < 10)) }
+    ensures c3 { (¬(v < 20) ⊎ (result ≤ 1)) × (¬(result ≤ 1) ⊎ (v < 20)) }
+    ensures c4 { (¬(v < 27) ⊎ (result ≤ 2)) × (¬(result ≤ 2) ⊎ (v < 27)) }
+    ensures c5 { (¬(v < 33) ⊎ (result ≤ 3)) × (¬(result ≤ 3) ⊎ (v < 33)) }
+    ensures c6 { (¬(33 ≤ v) ⊎ (result ≡ 4)) × (¬(result ≡ 4) ⊎ (33 ≤ v)) }
+{
+    if v < 10 {
+        0
+    } else if v < 20 {
+        1
+    } else if v < 27 {
+        2
+    } else if v < 33 {
+        3
+    } else {
+        4
+    }
+}
+
+#[unconfined]
+fn main() {
+    use std::io::Read;
+    let mut all = String::new();
+    match std::io::stdin().read_to_string(&mut all) {
+        Ok(_) => {}
+        Err(_) => {
+            eprintln!("tempband: failed to read stdin");
+            std::process::exit(2);
+        }
+    }
+    let (mut freezing, mut cold, mut cool, mut warm, mut hot, mut invalid) =
+        (0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
+    for line in all.lines() {
+        let bytes = line.as_bytes();
+        let (value, ok) = read_temp(bytes);
+        if ok && !bytes.is_empty() {
+            match band_of(value) {
+                0 => freezing = freezing.saturating_add(1),
+                1 => cold = cold.saturating_add(1),
+                2 => cool = cool.saturating_add(1),
+                3 => warm = warm.saturating_add(1),
+                _ => hot = hot.saturating_add(1),
+            }
+        } else {
+            invalid = invalid.saturating_add(1);
+        }
+    }
+    println!("freezing={freezing} cold={cold} cool={cool} warm={warm} hot={hot} invalid={invalid}");
+}

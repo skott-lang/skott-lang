@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.fee.specs as specs
+from Rattle.fee.crate.given use parse_arg-given
+from Rattle.fee.specs use decimal
+from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌≤◌, ◌≡◌
+
+abbrev pub parse_arg {𝓁} : parse_arg-given {𝓁, _}
+parse_arg = record {
+  loop-b = λ now. (specs.scan_dec (now.total, now.good) now.b-iterator ≡ decimal now.text.now)
+    × (now.total ≤ 4294967295);
+}

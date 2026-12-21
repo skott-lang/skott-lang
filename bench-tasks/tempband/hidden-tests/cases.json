@@ -1,0 +1,46 @@
+{
+  "task": "tempband",
+  "shape": "parsing/validation",
+  "cases": [
+    {
+      "name": "happy-bands",
+      "category": "happy",
+      "stdin": "5\n15\n22\n30\n40\n",
+      "args": [],
+      "stdout": "freezing=1 cold=1 cool=1 warm=1 hot=1 invalid=0\n",
+      "exit": 0
+    },
+    {
+      "name": "boundary-edges",
+      "category": "boundary",
+      "stdin": "0\n9\n10\n19\n20\n26\n27\n32\n33\n4294967295\n",
+      "args": [],
+      "stdout": "freezing=2 cold=2 cool=2 warm=2 hot=2 invalid=0\n",
+      "exit": 0
+    },
+    {
+      "name": "invalid-lines",
+      "category": "invalid",
+      "stdin": "\nabc\n-3\n4294967296\n12x\n",
+      "args": [],
+      "stdout": "freezing=0 cold=0 cool=0 warm=0 hot=0 invalid=5\n",
+      "exit": 0
+    },
+    {
+      "name": "empty-input",
+      "category": "boundary",
+      "stdin": "",
+      "args": [],
+      "stdout": "freezing=0 cold=0 cool=0 warm=0 hot=0 invalid=0\n",
+      "exit": 0
+    },
+    {
+      "name": "crlf-and-leading-zeros",
+      "category": "happy",
+      "stdin": "007\r\n33",
+      "args": [],
+      "stdout": "freezing=1 cold=0 cool=0 warm=0 hot=1 invalid=0\n",
+      "exit": 0
+    }
+  ]
+}

@@ -1,0 +1,18 @@
+// Frozen contract attachment for clampval (skott arm). Read-only:
+// do not edit. Signatures only; bodies are the agent's task.
+// Clause ids C1-C5 are shared across the skott, rt and verus
+// contract files of this task.
+
+// C1: the clamped result is at least lo.
+// C2: the clamped result is at most hi.
+// C3: a value below lo clamps to lo.
+// C4: a value above hi clamps to hi.
+// C5: a value inside [lo, hi] clamps to itself.
+
+pub total fn ClampTo(v: u32, lo: u32, hi: u32): u32
+  requires lo <= hi;
+  ensures lo <= result;
+  ensures result <= hi;
+  ensures (v >= lo) || (result == lo && v < lo);
+  ensures (v <= hi) || (result == hi && hi < v);
+  ensures (v < lo || hi < v) || (result == v && lo <= v && v <= hi);
