@@ -825,10 +825,28 @@ export async function runJobHost(jobDir: string, queueDir: string): Promise<JobE
 }
 
 function hostScriptPath(): string {
-  const here = dirname(new URL(import.meta.url).pathname);
-  const tsPath = join(here, "jobs-host.ts");
-  if (existsSync(tsPath)) return tsPath;
-  return join(here, "jobs-host.js");
+  // E02-S10: in the single-file CJS bundle (the SEA input) esbuild
+  // empties `import.meta`, and the bundle ships no sibling
+  // `jobs-host` script at all. Fail closed with a named error
+  // instead of crashing on `new URL(undefined)`; detached jobs stay
+  // a workspace-dist feature (`skott mcp` decides availability).
+  const metaUrl = (import.meta as { url?: unknown }).url;
+  const candidates: string[] = [];
+  if (typeof metaUrl === "string" && metaUrl.length > 0) {
+    const here = dirname(new URL(metaUrl).pathname);
+    candidates.push(join(here, "jobs-host.ts"), join(here, "jobs-host.js"));
+  }
+  const entry = process.argv[1];
+  if (entry !== undefined) {
+    const here = dirname(entry);
+    candidates.push(join(here, "jobs-host.ts"), join(here, "jobs-host.js"));
+  }
+  for (const candidate of candidates) if (existsSync(candidate)) return candidate;
+  throw new Error(
+    "detached job host script (jobs-host.js) not found next to this executable; " +
+      "single-file bundles and the Node SEA do not ship the detached job host — " +
+      "run the job through the workspace build instead",
+  );
 }
 
 /**

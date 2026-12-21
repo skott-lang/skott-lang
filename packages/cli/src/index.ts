@@ -56,6 +56,9 @@ import { runConfigCommand, resolveHome } from "./config.ts";
 import { coreBuild, coreCheck, coreSetup } from "./core.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { EXIT_CODES, EXIT_CODE_MEANINGS, mapProgrammeExit } from "./exit-codes.ts";
+import { SKOTT_VERSION } from "./version.ts";
+
+export { SKOTT_VERSION };
 import {
   readCompilerPin,
   readEdition,
@@ -84,7 +87,6 @@ import {
 } from "./remote.ts";
 
 export const PACKAGE_NAME = "@skott-lang/cli" as const;
-export const SKOTT_VERSION = "0.1.0" as const;
 
 export interface MainSeams {
   gate?: GateSeams;
@@ -331,8 +333,14 @@ function formatDiagnosticLine(d: Diagnostic): string {
  * every human/log line goes to stderr. The final object shape is
  * `{schemaVersion, command, exit, ok, meaning}` (+ extras per command).
  */
-function finalJsonLine(command: string, exit: number, extra: Record<string, unknown> = {}): string {
-  const meaning = EXIT_CODE_MEANINGS[exit as keyof typeof EXIT_CODE_MEANINGS] ?? "unknown";
+function finalJsonLine(
+  command: string,
+  exit: number,
+  extra: Record<string, unknown> = {},
+  meaningOverride?: string,
+): string {
+  const meaning =
+    meaningOverride ?? EXIT_CODE_MEANINGS[exit as keyof typeof EXIT_CODE_MEANINGS] ?? "unknown";
   return JSON.stringify({
     schemaVersion: SCHEMA_VERSION,
     command,
@@ -557,7 +565,11 @@ async function runRun(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   }
 }
 
-async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
+async function runCheckOrBuild(
+  parsed: ParsedArgs,
+  seams: MainSeams,
+  outcome?: { meaning?: string },
+): Promise<number> {
   const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
   const root = seams.cwd ?? process.cwd();
   // `--mode` is validated at the boundary (E02-S08 AC2): anything but
@@ -846,7 +858,13 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
     }
   };
   for (const d of prepared.diagnostics) printDiagnostic(d);
-  if (prepared.failed) return EXIT_CODES.proofFailed;
+  if (prepared.failed) {
+    // E02-S10 LOW (from E02-S08): a transpile/parse failure is NOT a
+    // proof failure — the final --json object names its own meaning
+    // (exit stays 1, the compiler still never runs).
+    if (outcome !== undefined) outcome.meaning = "transpile failed";
+    return EXIT_CODES.proofFailed;
+  }
   if (parsed.dryRun) {
     // AC2: --dry-run prints the exact sandbox argv, spawns nothing.
     const first = prepared.compilerSources[0];
@@ -1284,8 +1302,9 @@ export async function main(
   // --json wrapper (AC2): every dispatched command except `version`
   // (whose single object IS the final object — the version handshake
   // parses it) ends with exactly one final object on stdout.
-  const finish = (code: number): number => {
-    if (parsed.json && parsed.command !== "version") writeOut(finalJsonLine(parsed.command, code));
+  const finish = (code: number, meaning?: string): number => {
+    if (parsed.json && parsed.command !== "version")
+      writeOut(finalJsonLine(parsed.command, code, {}, meaning));
     return code;
   };
   switch (parsed.command) {
@@ -1407,8 +1426,11 @@ export async function main(
       );
     }
     case "check":
-    case "build":
-      return finish(await runCheckOrBuild(parsed, seams));
+    case "build": {
+      const outcome: { meaning?: string } = {};
+      const code = await runCheckOrBuild(parsed, seams, outcome);
+      return finish(code, outcome.meaning);
+    }
     case "setup":
       return finish(await runSetup(parsed, seams));
     case "ask": {

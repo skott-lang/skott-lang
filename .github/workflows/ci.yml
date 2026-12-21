@@ -80,15 +80,16 @@ jobs:
           node-version-file: .nvmrc
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsc -b
-      - name: Bundle the CLI to one JS file
-        run: >-
-          pnpm exec esbuild packages/cli/src/index.ts --bundle
-          --platform=node --target=node22 --format=esm
-          --outfile=pack-out/skott.js
-      - name: Smoke the bundle
+      - name: "Bundle the CLI to one JS file (E02-S10: ESM + CJS)"
+        run: pnpm --filter @skott-lang/cli bundle
+      - name: Smoke the bundles and the npm pack contents
         run: |
-          test -s pack-out/skott.js
-          node pack-out/skott.js version
+          test -s packages/cli/dist/skott.js
+          test -s packages/cli/dist/skott.cjs
+          node packages/cli/dist/skott.js version --json
+          node packages/cli/dist/skott.cjs version --json
+          cd packages/cli && npm pack --dry-run > /tmp/skott-pack.txt 2>&1
+          ! grep -E '\.ts$|\.ts[^a-z]' /tmp/skott-pack.txt
 
   golden-transpile:
     name: golden-transpile (ubuntu-latest)

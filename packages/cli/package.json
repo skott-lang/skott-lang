@@ -3,8 +3,11 @@
   "version": "0.1.0",
   "type": "module",
   "bin": {
-    "skott": "./dist/index.js"
+    "skott": "./dist/skott.js"
   },
+  "files": [
+    "dist/skott.js"
+  ],
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
@@ -17,6 +20,8 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
+    "bundle": "node scripts/bundle.mjs",
+    "build:sea": "node scripts/build-sea.mjs",
     "test": "node --test test/*.test.ts"
   },
   "dependencies": {
@@ -26,7 +31,11 @@
     "@skott-lang/mcp": "workspace:*",
     "@skott-lang/policy-sandbox": "workspace:*",
     "@skott-lang/protocol": "workspace:*",
-    "@skott-lang/transpiler": "workspace:*",
-    "@skott-lang/translate": "workspace:*"
+    "@skott-lang/translate": "workspace:*",
+    "@skott-lang/transpiler": "workspace:*"
+  },
+  "devDependencies": {
+    "esbuild": "0.28.2",
+    "postject": "1.0.0-alpha.6"
   }
 }

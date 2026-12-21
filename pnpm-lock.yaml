@@ -75,6 +75,13 @@ importers:
       '@skott-lang/transpiler':
         specifier: workspace:*
         version: link:../transpiler
+    devDependencies:
+      esbuild:
+        specifier: 0.28.2
+        version: 0.28.2
+      postject:
+        specifier: 1.0.0-alpha.6
+        version: 1.0.0-alpha.6
 
   packages/compiler-adapter:
     dependencies:

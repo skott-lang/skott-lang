@@ -1,0 +1,128 @@
+# M1 SEA gate — single-file bundle and Node SEA proof (E02-S10)
+
+Date: 2026-12-21. Verdict: **PASS** (AC1–AC4, evidence below).
+
+## AC1 — `pnpm --filter cli bundle` emits ESM + CJS, no `.ts` in the tarball
+
+`packages/cli/scripts/bundle.mjs` (esbuild, exact-pinned `esbuild@0.28.2`
+in `packages/cli` devDependencies) bundles the light entry
+`packages/cli/src/bin.ts` (workspace packages aliased to `src/`, so no
+stale `dist/` is needed) into:
+
+- `packages/cli/dist/skott.js` — ESM, 1.2 MB, the npm artefact
+  (`bin: { "skott": "./dist/skott.js" }`, shebang preserved);
+- `packages/cli/dist/skott.cjs` — CJS, 1,242,904 bytes, no top-level
+  await (the SEA input).
+
+Both outputs smoke green: `node dist/skott.js version --json` and
+`node dist/skott.cjs version --json` print
+`{"version":"0.1.0","schemaVersion":1}`.
+
+`npm pack --dry-run` in `packages/cli` lists exactly two files
+(`package.json`, `dist/skott.js`) — no `.ts` source (the `files` field
+ships only the bundle). Covered by `packages/cli/test/bundle.test.ts`
+and the CI `pack` job.
+
+## AC2 — SEA for linux-x64 and darwin-arm64, `version --json` runs on both
+
+Builder: `packages/cli/scripts/build-sea.mjs`
+(`node --experimental-sea-config` → postject injection → smoke).
+`postject@1.0.0-alpha.6` is exact-pinned in `packages/cli`
+devDependencies (and at the root). Sentinel fuse:
+`NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2`.
+
+- **linux-x64** — built on r38 (Ubuntu 22.04.5, `/usr/local/bin/node`
+  v22.23.1, as the unprivileged `skott` user under `nice -n 15`, work
+  dir `/data/skott-run/e02s10/`). Injection:
+  `postject <bin> NODE_SEA sea.blob --sentinel-fuse NODE_SEA_FUSE_…`.
+  Result (121 MB): `skott version --json` →
+  `{"version":"0.1.0","schemaVersion":1}`, exit 0.
+- **darwin-arm64** — built locally on this Mac (macOS 26.7, arm64) with
+  the pinned Node v22.23.3 darwin-arm64 binary fetched into
+  `/tmp/skott-node22/` (tarball sha256
+  `23b25245dcfb9af7262f8ff142e9e2e0af025368117329e7a7458a51e5922f53`
+  verified against `SHASUMS256.txt`; system Node 26 untouched).
+  Same `.nvmrc` pin (22.23.3) as CI. Injection: signature removed,
+  `postject <bin> NODE_SEA_BLOB sea.blob --macho-segment-name
+NODE_SEA --sentinel-fuse NODE_SEA_FUSE_…`, then `codesign --sign -`.
+  Result (108 MB): `skott version --json` →
+  `{"version":"0.1.0","schemaVersion":1}`, and `codesign -v` exits 0
+  (ad-hoc signature valid).
+
+Two postject/Node-22.23 quirks were found empirically and are encoded
+in `build-sea.mjs`: (1) alpha.6 looks for the legacy
+`POSTJECT_SENTINEL_…` string unless `--sentinel-fuse` is passed, while
+Node binaries carry `NODE_SEA_FUSE_…`; (2) Node 22.23's runtime looks
+up Mach-O section `__NODE_SEA_BLOB`, and postject names the section
+`__<resource-name>` — so the darwin resource must be named
+`NODE_SEA_BLOB` (with `NODE_SEA` the injected binary segfaults in
+`BlobDeserializer::ReadArithmetic`; verified with a minimal SEA).
+
+CI definition: `.github/workflows/sea.yml` (manual `workflow_dispatch`
+or `v*` tag push; matrix `ubuntu-22.04` → linux-x64, `macos-latest` →
+darwin-arm64; pinned Node via `.nvmrc`; bundle → SEA build → version
+smoke → `codesign -v` on macOS). Artefacts are CI-smoke only and are
+not uploaded to a GitHub Release.
+
+Note on the pin: CI and the darwin build use `.nvmrc` Node 22.23.3;
+the linux proof above used r38's host Node 22.23.1 (same 22.23.x
+line) because the Linux SEA must be built on Ubuntu 22.04.
+
+## AC3 — cold start under 300 ms; no typescript in the metafile
+
+`skott version` median over 10 runs (subprocess wall time):
+
+| host                               | artefact                                   | median  |
+| ---------------------------------- | ------------------------------------------ | ------- |
+| this Mac (darwin-arm64)            | SEA binary                                 | 59.4 ms |
+| this Mac                           | `dist/skott.js` (ESM, via system Node 26)  | 58.3 ms |
+| this Mac                           | `dist/skott.cjs` (CJS, via system Node 26) | 49.5 ms |
+| r38 (Ubuntu 22.04.5, `nice -n 15`) | SEA binary                                 | 79.1 ms |
+
+All medians are well under 300 ms. The `version` fast path lives in
+`src/bin.ts`, which statically imports only `./argv.ts`,
+`./exit-codes.ts` and `./version.ts`; the heavy entry (`index.ts` →
+transpiler, protocol/zod schemas, compiler-adapter, policy-sandbox)
+is lazy-imported only for other commands (asserted in
+`bundle.test.ts`).
+
+Metafile assertion: `bundle.mjs` fails the build if any esbuild
+metafile input path contains `node_modules/typescript`; both
+metafiles (`dist/skott.js.meta.json`, `dist/skott.cjs.meta.json`)
+were checked — no typescript input.
+
+## AC4 — npm install is the documented fallback
+
+If the SEA binary fails on a host (old glibc, unsupported arch, …),
+the supported fallback is the npm artefact — the same single ESM
+file, run by any Node ≥ 22.18:
+
+```bash
+pnpm --filter @skott-lang/cli bundle          # emits dist/skott.js
+npm install -g "$(npm pack --prefix packages/cli --silent)"  # or, once published (E06): npm install -g @skott-lang/cli
+skott version --json
+```
+
+Publishing to npm is out of scope here (E06 release story); until
+then the tarball from `npm pack` is the installable artefact.
+
+## E02-S08 LOW fix carried by this story
+
+On a transpile/parse error, `skott check --json`'s final object now
+carries `meaning: "transpile failed"` (exit stays 1, compiler never
+invoked) instead of `"proof failed"`; compiler proof failures keep
+`"proof failed"`. Covered by tests for one classified SKOTT-T001
+rejection and one thrown-ParseError (SKOTT-T999) case in
+`packages/cli/test/skott-cli.test.ts`, plus a meaning assertion on
+the existing proof-failure JSON test.
+
+## Known limits (recorded, not hidden)
+
+- The single-file bundle/SEA does not ship the detached-jobs host
+  script (`policy-sandbox` jobs): `startJob` now fails closed with a
+  named error instead of crashing on the empty CJS `import.meta`.
+  Detached jobs remain a workspace-dist feature.
+- The npm tarball ships only `dist/skott.js` (per AC1); the
+  programmatic `exports` (`./dist/index.js`) resolve in the
+  workspace after `pnpm build`, not from the tarball. Publishing
+  (E06) reconciles this.
