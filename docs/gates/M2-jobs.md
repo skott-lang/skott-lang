@@ -56,3 +56,19 @@ locally on macOS, where the 5 native tests skip with a reason.)
 
 No stray `sleep`/`jobs-host`/`flock` processes remained under `skott`
 after the runs.
+
+## Round 2 (cap fix wave, 2026-12-21)
+
+Full jobs suite re-run on r38 as skott after the fail-closed fixes:
+`# pass 25 / # fail 0 / # skipped 0` (was 17). New coverage: flock
+missing fails closed fast (no loop), dead-at-birth host settles
+failed/exit-3, corrupt result.json throws, queued/running without
+pid reads lost, recycled flockPid is not group-killed, slow-flock
+refusal is not mistaken for acquisition (kernel ready-marker
+handshake), >500 output lines keep 500 plus an `output-truncated`
+warning marker with contiguous seq. First r38 run caught two real
+bugs, both fixed and re-verified green: the `setsid(1)` binary forks
+(spawn pid != host pid -> false `lost`; now direct `detached:true`
+spawn, libuv setsid pre-exec, pid-stable), and a seq gap in host
+entry allocation (`running` entry skipped a seq; now monotonic
+last-allocated+1).

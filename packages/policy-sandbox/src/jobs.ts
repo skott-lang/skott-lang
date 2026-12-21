@@ -62,6 +62,10 @@ export interface StartJobOptions {
   /** Explicit job id (ulid). Generated when omitted. */
   jobId?: string;
   gateSeams?: GateSeams;
+  /** Test seam: host executable for the detached spawn (default process.execPath). */
+  hostBinary?: string;
+  /** Test seam: host script path overriding the bundled jobs-host entry. */
+  hostScript?: string;
 }
 
 export interface StartJobResult {
@@ -177,8 +181,10 @@ export function readJobEntries(jobDir: string): JobProgressEntry[] {
   try {
     text = readFileSync(path, "utf8");
   } catch (error) {
+    // The log exists but is unreadable: corrupt, never silently empty
+    // (an empty delta would misread a broken job as healthy).
     console.error(`[jobs.readJobEntries ${jobDir}] log read failed`, error);
-    return [];
+    throw new RangeError(`job log is unreadable in ${jobDir}`);
   }
   const out: JobProgressEntry[] = [];
   for (const line of text.split("\n")) {
@@ -278,18 +284,29 @@ export function filterJobEntries(
 
 function readResultFile(jobDir: string): JobResult | null {
   const path = join(jobDir, "result.json");
-  if (!existsSync(path)) return null;
+  let text: string;
   try {
-    const v = JobResultSchema.safeParse(JSON.parse(readFileSync(path, "utf8")) as unknown);
-    if (!v.success) {
-      console.error(`[jobs.readResultFile ${jobDir}] result.json schema failed`, v.error);
-      return null;
-    }
-    return v.data;
+    text = readFileSync(path, "utf8");
   } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return null; // genuinely missing: job not finished
     console.error(`[jobs.readResultFile ${jobDir}] result.json read failed`, error);
-    return null;
+    throw new RangeError(`result.json is unreadable in ${jobDir}`);
   }
+  // Present but corrupt: fail closed. Returning null here would make a
+  // broken terminal job read as running/lost-forever instead of erroring.
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text) as unknown;
+  } catch (error) {
+    console.error(`[jobs.readResultFile ${jobDir}] result.json parse failed`, error);
+    throw new RangeError(`result.json is corrupt in ${jobDir}`);
+  }
+  const v = JobResultSchema.safeParse(parsed);
+  if (!v.success) {
+    console.error(`[jobs.readResultFile ${jobDir}] result.json schema failed`, v.error);
+    throw new RangeError(`result.json does not match the schema in ${jobDir}`);
+  }
+  return v.data;
 }
 
 /**
@@ -301,12 +318,48 @@ export function deriveJobState(job: Job, result: JobResult | null, seams: Requir
   if (result !== null) {
     return { state: result.exit === 0 ? "succeeded" : "failed", result };
   }
-  if ((job.state === "queued" || job.state === "running") && job.pid !== undefined) {
+  if (job.state === "queued" || job.state === "running") {
+    // startJob persists the host pid before returning, so a queued/
+    // running job with no pid has no live host that can prove itself:
+    // fail closed to lost rather than queued-forever.
+    if (job.pid === undefined) return { state: "lost", result: job.result };
     if (isHolderStale({ pid: job.pid, pidStartedAt: job.pidStartedAt ?? null }, seams)) {
       return { state: "lost", result: job.result };
     }
   }
   return { state: job.state, result: job.result };
+}
+
+/**
+ * Settle a job into failed/exit-3 without a sandboxed run (spawn
+ * failure, unreadable spec, queue-lock failure, dead host). Result
+ * file first, then terminal job.json (AC3 authority order). Idempotent:
+ * a job that already has a result or a terminal state is left alone.
+ * Returns true when this call settled the job.
+ */
+export function settleJobFailed(jobDir: string, errorCode: string, message: string): boolean {
+  const job = readJobFile(jobDir);
+  if (existsSync(join(jobDir, "result.json"))) return false;
+  if (job.state === "succeeded" || job.state === "failed" || job.state === "cancelled" || job.state === "lost") return false;
+  let lastSeq = job.progress.seq;
+  try {
+    for (const e of readJobEntries(jobDir)) lastSeq = Math.max(lastSeq, e.seq);
+  } catch (error) {
+    console.error(`[jobs.settleJobFailed ${jobDir}] log re-read failed; using job progress seq`, error);
+  }
+  const entry: JobProgressEntry = { seq: lastSeq + 1, ts: new Date().toISOString(), phase: "failed", lastLine: message.slice(0, 2000), severity: "error" };
+  appendJobEntry(jobDir, entry);
+  const result: JobResult = { exit: 3, diagnostics: [], artifacts: [] };
+  writeJsonAtomic(join(jobDir, "result.json"), result);
+  writeJobFile(jobDir, {
+    ...job,
+    state: "failed",
+    endedAt: new Date().toISOString(),
+    progress: { seq: entry.seq, phase: "failed", lastLine: entry.lastLine },
+    result,
+    error: { code: errorCode, message, retryable: false },
+  });
+  return true;
 }
 
 /** Read tier: `get_job(jobId, sinceSeq, severity, limit)` (AC2/AC3). */
@@ -350,13 +403,15 @@ export interface QueueHolderInfo {
   pid: number;
   pidStartedAt: string | null;
   flockPid: number;
+  /** Start-time ticks of flockPid when recorded; verifies pid reuse before any group-kill. */
+  flockPidStartedAt?: string | null;
 }
 
 export function readQueueHolder(lockPath: string): QueueHolderInfo | null {
   try {
     const v = JSON.parse(readFileSync(lockPath, "utf8")) as Partial<QueueHolderInfo>;
     if (typeof v.pid === "number" && typeof v.flockPid === "number") {
-      return { pid: v.pid, pidStartedAt: typeof v.pidStartedAt === "string" ? v.pidStartedAt : null, flockPid: v.flockPid };
+      return { pid: v.pid, pidStartedAt: typeof v.pidStartedAt === "string" ? v.pidStartedAt : null, flockPid: v.flockPid, flockPidStartedAt: typeof v.flockPidStartedAt === "string" ? v.flockPidStartedAt : null };
     }
   } catch (error) {
     console.error(`[jobs.readQueueHolder ${lockPath}] read failed`, error);
@@ -380,6 +435,16 @@ export function reclaimStaleLockIfNeeded(lockPath: string, seams: JobPidSeams & 
   };
   if (!isHolderStale(holder, full)) return false;
   const kill = seams.kill ?? ((pid: number, signal: NodeJS.Signals) => { process.kill(pid, signal); });
+  // Pid-reuse guard for the flock holder itself: when its start time was
+  // recorded, the group-kill is allowed only if the live flockPid still
+  // has that start time. A recycled pid leads an unrelated group — and
+  // the real flock holder is already dead, so the kernel lock is free
+  // and the waiter's next flock -n succeeds without any kill.
+  const flockPidStartedAt = holder.flockPidStartedAt ?? null;
+  if (flockPidStartedAt !== null && full.pidStartedAt(holder.flockPid) !== flockPidStartedAt) {
+    console.error(`[jobs.reclaimStaleLock ${lockPath}] flockPid ${holder.flockPid} start-time mismatch (pid reused); skipping group-kill`);
+    return true;
+  }
   if (full.pidAlive(holder.flockPid) && holder.flockPid !== process.pid) {
     try {
       // The holder leads its own process group (spawned detached), so
@@ -404,32 +469,69 @@ export interface QueueLockHandle {
   release: () => void;
 }
 
+const LOCK_READY_MARKER = "__SKOTT_LOCK_READY__";
+
+type FlockAttempt = { status: "acquired"; holder: ChildProcess } | { status: "refused"; code: number | null };
+
+/**
+ * One flock attempt with a kernel readiness handshake: flock prints the
+ * ready marker (via the locked command's stdout) ONLY after the kernel
+ * grants the lock, so acquisition is proven by the marker, never by a
+ * grace-window sleep. A spawn error (e.g. flock ENOENT) is sticky — it
+ * settles the attempt as a spawn failure and is never overwritten by
+ * the following close event (-2). Refusal settles on close without the
+ * marker, however slow flock is to answer.
+ */
+function attemptFlockOnce(lockPath: string, flockBinary: string): Promise<FlockAttempt> {
+  return new Promise((resolve, reject) => {
+    const holder = spawn(flockBinary, ["-n", lockPath, "sh", "-c", `printf '${LOCK_READY_MARKER}\\n'; exec sleep 86400`], { shell: false, stdio: ["ignore", "pipe", "ignore"], detached: true });
+    let settled = false;
+    holder.on("error", (error) => {
+      console.error("[jobs.acquireQueueLock] flock spawn failed (is util-linux flock on PATH?)", error);
+      if (settled) return;
+      settled = true;
+      reject(new Error(`flock binary unavailable (${flockBinary}): the per-host job queue needs util-linux \`flock\` on PATH (fail closed)`));
+    });
+    holder.stdout?.on("data", (chunk: Buffer) => {
+      if (settled) return;
+      if (chunk.toString("utf8").includes(LOCK_READY_MARKER)) {
+        settled = true;
+        holder.stdout?.pause();
+        resolve({ status: "acquired", holder });
+      }
+    });
+    holder.on("close", (code) => {
+      if (settled) return;
+      settled = true;
+      resolve({ status: "refused", code });
+    });
+  });
+}
+
 /**
  * Block until the queue lock is held by this process (N=1, AC4).
- * Polls `flock -n`; on contention, reclaims a stale holder first.
- * The returned handle's holder child keeps the kernel flock for the
- * job's life; release() kills it (and the lock drops immediately).
+ * Polls `flock -n` with the kernel readiness handshake; on contention,
+ * reclaims a stale holder first. A flock spawn error throws (fail
+ * closed) instead of looping. The returned handle's holder child
+ * keeps the kernel flock for the job's life; release() kills it (and
+ * the lock drops immediately).
  */
-export async function acquireQueueLock(queueDir: string, opts: { pollMs?: number; seams?: JobPidSeams } = {}): Promise<QueueLockHandle> {
+export async function acquireQueueLock(queueDir: string, opts: { pollMs?: number; seams?: JobPidSeams; flockBinary?: string } = {}): Promise<QueueLockHandle> {
   mkdirSync(queueDir, { recursive: true });
   const lockPath = queueLockPathFor(queueDir);
   // Ensure the lock file exists so holder records have a stable inode.
   if (!existsSync(lockPath)) writeFileSync(lockPath, "", "utf8");
   const pollMs = opts.pollMs ?? 200;
+  const flockBinary = opts.flockBinary ?? "flock";
   for (;;) {
-    const holder = spawn("flock", ["-n", lockPath, "sleep", "86400"], { shell: false, stdio: "ignore", detached: true });
-    let exited = false;
-    let exitCode: number | null = null;
-    holder.on("error", (error) => {
-      console.error("[jobs.acquireQueueLock] flock spawn failed (is util-linux flock on PATH?)", error);
-      exited = true;
-      exitCode = 127;
-    });
-    holder.on("close", (code) => { exited = true; exitCode = code; });
-    // Grace window: a refused flock exits at once; a holder stays up.
-    await sleepMs(150);
-    if (!exited && holder.pid !== undefined) {
-      const info: QueueHolderInfo = { pid: process.pid, pidStartedAt: defaultPidStartedAt(process.pid), flockPid: holder.pid };
+    const attempt = await attemptFlockOnce(lockPath, flockBinary);
+    if (attempt.status === "acquired") {
+      const holder = attempt.holder;
+      if (holder.pid === undefined) {
+        throw new Error("flock holder spawned without a pid (fail closed)");
+      }
+      const flockPid = holder.pid;
+      const info: QueueHolderInfo = { pid: process.pid, pidStartedAt: defaultPidStartedAt(process.pid), flockPid, flockPidStartedAt: defaultPidStartedAt(flockPid) };
       try {
         writeFileSync(lockPath, JSON.stringify(info), "utf8");
       } catch (error) {
@@ -442,14 +544,12 @@ export async function acquireQueueLock(queueDir: string, opts: { pollMs?: number
         release: () => {
           if (released) return;
           released = true;
-          try { if (holder.pid !== undefined) process.kill(-holder.pid, "SIGKILL"); else holder.kill("SIGKILL"); } catch (error) { console.error("[jobs.acquireQueueLock] holder group-kill failed; trying child kill", error); try { holder.kill("SIGKILL"); } catch (e2) { console.error("[jobs.acquireQueueLock] holder kill failed", e2); } }
+          try { process.kill(-flockPid, "SIGKILL"); } catch (error) { console.error("[jobs.acquireQueueLock] holder group-kill failed; trying child kill", error); try { holder.kill("SIGKILL"); } catch (e2) { console.error("[jobs.acquireQueueLock] holder kill failed", e2); } }
         },
       };
     }
-    if (exitCode === 127) {
-      throw new Error("flock binary unavailable: the per-host job queue needs util-linux `flock` on PATH (fail closed)");
-    }
-    // Lock busy: reclaim if the recorded holder is gone/reused, then poll.
+    // Lock busy (kernel refused, however slow): reclaim if the recorded
+    // holder is gone/reused, then poll again.
     reclaimStaleLockIfNeeded(lockPath, opts.seams ?? {});
     await sleepMs(pollMs);
   }
@@ -460,11 +560,27 @@ function kindForCommand(command: string): JobKind {
   return "check";
 }
 
+/** Per-stream cap on output lines materialised as progress entries. */
+export const MAX_OUTPUT_LINES_PER_STREAM = 500;
+
+/**
+ * Split a captured stream into the kept lines (first cap non-empty
+ * lines) plus the dropped count. When anything is dropped the caller
+ * MUST append a truncation-marker entry so the seq stream shows the
+ * gap instead of silently discarding lines.
+ */
+export function capOutputLines(text: string, cap: number = MAX_OUTPUT_LINES_PER_STREAM): { kept: string[]; dropped: number } {
+  const nonEmpty = text.split("\n").filter((line) => line.length > 0);
+  return { kept: nonEmpty.slice(0, cap), dropped: Math.max(0, nonEmpty.length - cap) };
+}
+
 let hostSeq = 0;
 function nextEntry(job: Job, phase: string, lastLine: string, severity: JobProgressEntry["severity"], pct?: number): JobProgressEntry {
-  hostSeq += 1;
+  // Monotonic per job: seq is always last-allocated + 1 (job.progress
+  // is only refreshed at phase changes, not per output entry).
+  hostSeq = Math.max(hostSeq, job.progress.seq) + 1;
   return {
-    seq: job.progress.seq + hostSeq,
+    seq: hostSeq,
     ts: new Date().toISOString(),
     phase,
     ...(pct !== undefined ? { pct } : {}),
@@ -482,20 +598,15 @@ function nextEntry(job: Job, phase: string, lastLine: string, severity: JobProgr
  * a completed job; the job's own exit lives in result.exit.
  */
 export async function runJobHost(jobDir: string, queueDir: string): Promise<JobExitCode> {
-  hostSeq = 0;
   let job = readJobFile(jobDir);
+  hostSeq = job.progress.seq;
   const specPath = join(jobDir, "spec.json");
   let spec: RunSpec;
   try {
     spec = JSON.parse(readFileSync(specPath, "utf8")) as RunSpec;
   } catch (error) {
     console.error(`[jobs.runJobHost ${jobDir}] spec.json read failed; failing job closed`, error);
-    const entry = nextEntry(job, "failed", "job spec unreadable on disk", "error");
-    appendJobEntry(jobDir, entry);
-    const result: JobResult = { exit: 3, diagnostics: [], artifacts: [] };
-    writeJsonAtomic(join(jobDir, "result.json"), result);
-    job = { ...job, state: "failed", endedAt: new Date().toISOString(), progress: { seq: entry.seq, phase: "failed", lastLine: entry.lastLine }, result, error: { code: "JOB_SPEC_UNREADABLE", message: "serialized job spec could not be read", retryable: false } };
-    writeJobFile(jobDir, job);
+    settleJobFailed(jobDir, "JOB_SPEC_UNREADABLE", "serialized job spec could not be read");
     return 3;
   }
   job = { ...job, pid: process.pid, pidStartedAt: defaultPidStartedAt(process.pid) ?? undefined };
@@ -509,11 +620,7 @@ export async function runJobHost(jobDir: string, queueDir: string): Promise<JobE
     lock = await acquireQueueLock(queueDir);
   } catch (error) {
     console.error(`[jobs.runJobHost ${jobDir}] queue lock failed`, error);
-    entry = nextEntry(job, "failed", "queue lock unavailable (flock missing?)", "error");
-    appendJobEntry(jobDir, entry);
-    const result: JobResult = { exit: 3, diagnostics: [], artifacts: [] };
-    writeJsonAtomic(join(jobDir, "result.json"), result);
-    writeJobFile(jobDir, { ...job, state: "failed", endedAt: new Date().toISOString(), progress: { seq: entry.seq, phase: "failed", lastLine: entry.lastLine }, result, error: { code: "QUEUE_LOCK_FAILED", message: "flock queue lock could not be acquired", retryable: false } });
+    settleJobFailed(jobDir, "QUEUE_LOCK_FAILED", "flock queue lock could not be acquired");
     return 3;
   }
   try {
@@ -530,10 +637,15 @@ export async function runJobHost(jobDir: string, queueDir: string): Promise<JobE
       const ran = await runSandboxed(spec);
       exit = normalizeJobExit(ran.exitCode);
       const severity: JobProgressEntry["severity"] = exit === 0 ? "info" : "error";
-      for (const text of [ran.stdout, ran.stderr]) {
-        for (const line of text.split("\n").slice(0, 500)) {
-          if (line.length === 0) continue;
+      for (const [streamLabel, text] of [["stdout", ran.stdout], ["stderr", ran.stderr]] as const) {
+        const { kept, dropped } = capOutputLines(text);
+        for (const line of kept) {
           const e = nextEntry(job, "output", line, severity);
+          appendJobEntry(jobDir, e);
+          entry = e;
+        }
+        if (dropped > 0) {
+          const e = nextEntry(job, "output-truncated", `output truncated: ${dropped} ${streamLabel} line(s) beyond ${MAX_OUTPUT_LINES_PER_STREAM} dropped`, "warning");
           appendJobEntry(jobDir, e);
           entry = e;
         }
@@ -580,8 +692,8 @@ function hostScriptPath(): string {
 
 /**
  * Start a job detached (AC1): writes job.json/spec.json/entry seq 1
- * queued, spawns the host with setsid (via the `setsid` binary +
- * Node detached:true, which calls setsid in the child) and unref()s
+ * queued, spawns the host detached (Node detached:true calls
+ * setsid() in the child pre-exec; pid-stable) and unref()s
  * it, records the host pid, and returns {jobId} immediately — the
  * caller never waits for the inner run unless it polls getJob.
  */
@@ -613,19 +725,36 @@ export function startJob(opts: StartJobOptions): StartJobResult {
   };
   writeJobFile(jobDir, job);
   writeJsonAtomic(join(jobDir, "spec.json"), spec);
-  const host = spawn("setsid", [process.execPath, hostScriptPath(), jobDir, queueDir], {
+  // detached:true makes libuv call setsid() in the child before exec,
+  // so the spawned pid IS the host pid (spawned through the setsid(1)
+  // binary it would fork first when already a group leader, and the
+  // recorded pid would be the short-lived forker — a false `lost`).
+  const host = spawn(opts.hostBinary ?? process.execPath, [opts.hostScript ?? hostScriptPath(), jobDir, queueDir], {
     detached: true,
     shell: false,
     stdio: "ignore",
     cwd: spec.cwd ?? spec.projectRoot,
   });
-  host.on("error", (error) => console.error(`[jobs.startJob ${jobId}] host spawn failed`, error));
+  const settleSpawnError = (error: unknown): void => {
+    console.error(`[jobs.startJob ${jobId}] host spawn failed`, error);
+    try {
+      settleJobFailed(jobDir, "HOST_SPAWN_FAILED", "detached job host could not be spawned");
+    } catch (settleError) {
+      console.error(`[jobs.startJob ${jobId}] settling spawn-failed job failed`, settleError);
+    }
+  };
+  host.on("error", settleSpawnError);
   host.unref();
   if (host.pid === undefined) {
-    throw new Error(`startJob: detached host for ${jobId} did not spawn (pid missing)`);
+    // Synchronous spawn failure (e.g. host binary ENOENT): settle the job to
+    // failed/exit-3 BEFORE throwing — never leave a queued-forever job.
+    settleSpawnError(new Error("host spawn returned no pid"));
+    throw new Error(`startJob: detached host for ${jobId} did not spawn (pid missing, job settled failed/exit 3)`);
   }
-  // setsid execs node in place, so the host pid stays host.pid; the
-  // host itself records pid/pidStartedAt in job.json as its first act.
+  // Persist the host pid NOW: a dead-at-birth host then reads `lost`
+  // (pid gone) instead of queued-forever. The host re-records same pid.
+  const hostStartedAt = defaultPidStartedAt(host.pid);
+  writeJobFile(jobDir, { ...job, pid: host.pid, ...(hostStartedAt !== null ? { pidStartedAt: hostStartedAt } : {}) });
   return { jobId, jobDir, pid: host.pid };
 }
 

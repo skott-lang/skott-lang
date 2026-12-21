@@ -6,7 +6,9 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { SCHEMA_VERSION, type Job, type JobProgressEntry, type JobResult } from "@skott-lang/protocol";
 import {
+  acquireQueueLock,
   appendJobEntry,
+  capOutputLines,
   filterJobEntries,
   getJob,
   isHolderStale,
@@ -158,11 +160,11 @@ test("stale lock: dead holder or reused pid is reclaimable, live holder is not (
 test("stale lock reclaim: kills only the stale holder's flock group (AC4)", () => {
   const dir = mkdtempSync(join(tmpdir(), "skott-lock-"));
   const lockPath = join(dir, "queue.lock");
-  writeFileSync(lockPath, JSON.stringify({ pid: 999999, pidStartedAt: "1", flockPid: 888888 }), "utf8");
+  writeFileSync(lockPath, JSON.stringify({ pid: 999999, pidStartedAt: "1", flockPid: 888888, flockPidStartedAt: "9" }), "utf8");
   const killed: Array<[number, string]> = [];
   const reclaimedDead = reclaimStaleLockIfNeeded(lockPath, {
     pidAlive: (pid) => pid === 888888,
-    pidStartedAt: () => null,
+    pidStartedAt: (pid) => (pid === 888888 ? "9" : null),
     kill: (pid, signal) => { killed.push([pid, signal]); },
   });
   assert.equal(reclaimedDead, true);
@@ -177,6 +179,76 @@ test("stale lock reclaim: kills only the stale holder's flock group (AC4)", () =
   });
   assert.equal(reclaimedLive, false);
   assert.deepEqual(killedLive, []);
+});
+
+test("stale lock reclaim: recycled flockPid (start-time mismatch) is NOT group-killed (AC4)", () => {
+  const dir = mkdtempSync(join(tmpdir(), "skott-lock-reuse-"));
+  const lockPath = join(dir, "queue.lock");
+  writeFileSync(lockPath, JSON.stringify({ pid: 999999, pidStartedAt: "1", flockPid: 888888, flockPidStartedAt: "111" }), "utf8");
+  const killed: Array<[number, string]> = [];
+  const reclaimed = reclaimStaleLockIfNeeded(lockPath, {
+    pidAlive: () => true,
+    pidStartedAt: (pid) => (pid === 888888 ? "222" : "333"), // flockPid reused by an unrelated process
+    kill: (pid, signal) => { killed.push([pid, signal]); },
+  });
+  assert.equal(reclaimed, true);
+  assert.deepEqual(killed, [], "no kill may be issued against a recycled flockPid");
+});
+
+// --- Fail-closed reads: corrupt files, dead-at-birth, flock missing ---------
+
+test("get_job: corrupt result.json throws instead of reading running/empty (fail closed)", () => {
+  const f = fixtureJob({});
+  writeFileSync(join(f.jobDir, "result.json"), "not json{{\n", "utf8");
+  assert.throws(() => getJob(f.jobId, { jobsRoot: f.jobsRoot, ...DEAD_SEAMS }), RangeError);
+  writeFileSync(join(f.jobDir, "result.json"), `${JSON.stringify({ exit: 9, diagnostics: [], artifacts: [] })}\n`, "utf8");
+  assert.throws(() => getJob(f.jobId, { jobsRoot: f.jobsRoot, ...DEAD_SEAMS }), RangeError);
+});
+
+test("get_job: queued/running with no recorded pid reads lost, never queued-forever", () => {
+  const q = fixtureJob({ state: "queued" });
+  assert.equal(getJob(q.jobId, { jobsRoot: q.jobsRoot, ...DEAD_SEAMS }).state, "lost");
+  const r = fixtureJob({ state: "running" });
+  assert.equal(getJob(r.jobId, { jobsRoot: r.jobsRoot, ...DEAD_SEAMS }).state, "lost");
+});
+
+test("acquireQueueLock: missing flock binary fails closed fast, never loops (AC4)", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "skott-lock-missing-"));
+  const outcome = await Promise.race([
+    acquireQueueLock(dir, { flockBinary: "/nonexistent/flock" }).then(
+      () => "acquired",
+      (e: unknown) => (e instanceof Error ? e.message : String(e)),
+    ),
+    new Promise<string>((resolve) => setTimeout(() => resolve("TIMED-OUT-still-looping"), 5_000)),
+  ]);
+  assert.match(outcome, /flock binary unavailable/);
+});
+
+test("startJob: dead-at-birth host (setsid ENOENT) settles failed/exit-3, never queued-forever", () => {
+  const jobsRoot = mkdtempSync(join(tmpdir(), "skott-jobs-dead-"));
+  const projectRoot = mkdtempSync(join(tmpdir(), "skott-proj-dead-"));
+  const jobId = "01DEADHOST00000000000001";
+  assert.throws(
+    () => startJob({ spec: { command: "check", argv: ["/bin/true"], projectRoot, actor: "cli" }, jobsRoot, jobId, hostBinary: "/nonexistent/setsid" }),
+    /did not spawn/,
+  );
+  const view = getJob(jobId, { jobsRoot, ...DEAD_SEAMS });
+  assert.equal(view.state, "failed");
+  assert.equal(view.result?.exit, 3);
+  assert.equal(view.error?.code, "HOST_SPAWN_FAILED");
+  assert.ok(existsSync(join(jobsRoot, jobId, "result.json")), "result file written for spawn-failed job");
+});
+
+test("capOutputLines: keeps first 500 non-empty lines and counts the dropped tail", () => {
+  const text = Array.from({ length: 600 }, (_, i) => `line-${i}`).join("\n") + "\n\n";
+  const { kept, dropped } = capOutputLines(text);
+  assert.equal(kept.length, 500);
+  assert.equal(kept[0], "line-0");
+  assert.equal(kept[499], "line-499");
+  assert.equal(dropped, 100);
+  const small = capOutputLines("a\n\nb\n");
+  assert.deepEqual(small.kept, ["a", "b"]);
+  assert.equal(small.dropped, 0);
 });
 
 // --- AC5 units: exit mapping --------------------------------------------------
@@ -258,6 +330,8 @@ test("native: job survives parent exit and reaches succeeded (AC1)", { skip: NAT
 test("native: second job stays queued behind the first, then runs (AC4)", { skip: NATIVE_SKIP }, async () => {
   const { projectRoot, jobsRoot, queueDir } = realProject();
   const a = startJob({ spec: { command: "check", argv: ["/bin/sleep", "6"], projectRoot, actor: "cli" }, jobsRoot, queueDir });
+  // Host pid is persisted by startJob before it returns (dead-at-birth hosts read lost, not queued).
+  assert.equal(getJob(a.jobId, { jobsRoot }).pid, a.pid, "startJob persists host pid in job.json immediately");
   await pollJob(jobsRoot, a.jobId, (s) => s === "running", 30_000, "queue A running");
   const b = startJob({ spec: { command: "check", argv: ["/bin/sleep", "1"], projectRoot, actor: "cli" }, jobsRoot, queueDir });
   await new Promise((r) => setTimeout(r, 1500));
@@ -297,6 +371,50 @@ test("native: one job per CLI exit code 0..4 (AC5)", { skip: NATIVE_SKIP }, asyn
     const view = await pollJob(jobsRoot, started.jobId, (s) => s === "succeeded" || s === "failed", 90_000, `exit ${code}`);
     assert.equal(view.result?.exit, code, `job for exit ${code}: got ${JSON.stringify(view.result)} entries=${JSON.stringify(view.entries.slice(-2))}`);
     assert.equal(view.state, code === 0 ? "succeeded" : "failed");
+  }
+});
+
+test("native: >500 output lines keep 500 plus a truncation marker, seq contiguous", { skip: NATIVE_SKIP }, async () => {
+  const { projectRoot, jobsRoot, queueDir } = realProject();
+  const python = spawnSync("/usr/bin/python3", ["--version"], { encoding: "utf8" }).status === 0 ? "/usr/bin/python3" : "python3";
+  const started = startJob({
+    spec: { command: "check", argv: [python, "-c", "for i in range(600): print(f'line-{i}')"], projectRoot, actor: "cli" },
+    jobsRoot,
+    queueDir,
+  });
+  await pollJob(jobsRoot, started.jobId, (s) => s === "succeeded" || s === "failed", 90_000, "truncation done");
+  const view = getJob(started.jobId, { jobsRoot, limit: 1000 });
+  const lines = view.entries.filter((e) => e.phase === "output");
+  assert.equal(lines.length, 500, `kept output lines: ${lines.length}`);
+  assert.equal(lines[499]?.lastLine, "line-499");
+  assert.ok(!lines.some((e) => e.lastLine === "line-500"), "line-500 must be dropped");
+  const marker = view.entries.find((e) => e.phase === "output-truncated");
+  assert.ok(marker !== undefined, "truncation marker entry present");
+  assert.equal(marker?.severity, "warning");
+  assert.match(marker?.lastLine ?? "", /100 stdout line\(s\) beyond 500 dropped/);
+  const seqs = view.entries.map((e) => e.seq);
+  for (let i = 1; i < seqs.length; i++) assert.equal(seqs[i], (seqs[i - 1] ?? 0) + 1, `seq gap at index ${i}`);
+});
+
+test("native: slow flock refusal is not mistaken for acquisition (handshake, AC4)", { skip: NATIVE_SKIP }, async () => {
+  const dir = mkdtempSync(join(tmpdir(), "skott-slowflock-"));
+  const fakeFlock = join(dir, "flock");
+  const realFlock = spawnSync("which", ["flock"], { encoding: "utf8" }).stdout.trim();
+  assert.ok(realFlock.length > 0, "real flock on PATH");
+  writeFileSync(fakeFlock, `#!/bin/sh\nsleep 1\nexec ${realFlock} "$@"\n`, { encoding: "utf8", mode: 0o755 });
+  const first = await acquireQueueLock(dir);
+  try {
+    let secondAcquired = false;
+    const pending = acquireQueueLock(dir, { flockBinary: fakeFlock, pollMs: 50 }).then((h) => { secondAcquired = true; return h; });
+    await new Promise((r) => setTimeout(r, 400));
+    assert.equal(secondAcquired, false, "second acquire must wait for the kernel handshake, not a grace window");
+    first.release();
+    const second = await pending;
+    secondAcquired = true;
+    assert.equal(secondAcquired, true, "second acquire completes after release");
+    second.release();
+  } finally {
+    first.release();
   }
 });
 
