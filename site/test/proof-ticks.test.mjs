@@ -132,6 +132,13 @@ test('AC2: generated .rt files are served in dist under the base path', { skip }
   }
 });
 
+test('AC6: built ProofTicks island chunk carries the Esc/hover/focus branches', { skip }, () => {
+  const chunks = walk(join(dist, '_astro'), ['.js']).map(read).join('\n');
+  for (const needle of ['Escape', 'data-proof-popover', 'data-tick', 'checked by Rattle on the generated .rt', 'View generated .rt']) {
+    assert.ok(chunks.includes(needle), `island chunk missing branch string: ${needle}`);
+  }
+});
+
 test('AC4: reduced-motion rule turns the tick animation off in the built CSS', { skip }, () => {
   const css = walk(join(dist, '_astro'), ['.css']).map(read).join('\n');
   const blocks = [...css.matchAll(/prefers-reduced-motion:reduce\)\{((?:[^{}]|\{[^{}]*\})*)\}/g)].map((m) => m[1]);
