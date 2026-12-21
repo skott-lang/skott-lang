@@ -1,5 +1,5 @@
 {
-  "tokenEqualBaseline": 5,
+  "tokenEqualBaseline": 16,
   "total": 16,
-  "note": "E02-S02: measured token-equal count of the 16 held-out programs against the sha256-verified originals; the held-out test fails if the count drops below this value. 16/16 is E02-S03 AC5."
+  "note": "E02-S03 AC5: all 16 held-out programs are token-equal to the sha256-verified originals (0 failures); the held-out test fails if the count drops below this baseline."
 }
