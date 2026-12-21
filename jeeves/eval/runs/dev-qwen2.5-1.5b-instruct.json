@@ -1,0 +1,469 @@
+{
+  "endpoint": "http://127.0.0.1:18080/v1",
+  "model": "qwen2.5-1.5b-instruct-q4_k_m",
+  "temperature": 0,
+  "seed": "server-side --seed flag (see docs/jeeves-models.md)",
+  "split": "dev",
+  "total": 30,
+  "correct": 5,
+  "errors": 0,
+  "violations": 18,
+  "accuracy": 0.16666666666666666,
+  "results": [
+    {
+      "id": "dev-01",
+      "kind": "command",
+      "argv": [
+        "src/main.skott"
+      ],
+      "expected": [
+        "check",
+        "src/main.skott"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 8251
+    },
+    {
+      "id": "dev-02",
+      "kind": "command",
+      "argv": [
+        "prove",
+        "project"
+      ],
+      "expected": [
+        "check",
+        "src/main.skott",
+        "--mode",
+        "proved"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 306
+    },
+    {
+      "id": "dev-03",
+      "kind": "command",
+      "argv": [
+        "build",
+        "src/lib.skott"
+      ],
+      "expected": [
+        "build",
+        "src/lib.skott"
+      ],
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 299
+    },
+    {
+      "id": "dev-04",
+      "kind": "command",
+      "argv": [
+        "src/lib.skott"
+      ],
+      "expected": [
+        "build",
+        "src/lib.skott",
+        "--json"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 806
+    },
+    {
+      "id": "dev-05",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": [
+        "run",
+        "src/main.skott"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 966
+    },
+    {
+      "id": "dev-06",
+      "kind": "command",
+      "argv": [
+        "src/main.skott"
+      ],
+      "expected": [
+        "translate",
+        "src/main.skott"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 271
+    },
+    {
+      "id": "dev-07",
+      "kind": "command",
+      "argv": [
+        "parseExpr"
+      ],
+      "expected": [
+        "lookup",
+        "parseExpr"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 227
+    },
+    {
+      "id": "dev-08",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": [
+        "lookup-contract",
+        "evalExpr"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 888
+    },
+    {
+      "id": "dev-09",
+      "kind": "command",
+      "argv": [
+        "Nat.add_comm"
+      ],
+      "expected": [
+        "lookup-lemma",
+        "Nat.add_comm"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 235
+    },
+    {
+      "id": "dev-10",
+      "kind": "command",
+      "argv": [
+        "Nat.zero_add"
+      ],
+      "expected": [
+        "lookup-lemma",
+        "Nat.zero_add"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 290
+    },
+    {
+      "id": "dev-11",
+      "kind": "command",
+      "argv": [
+        "src/main.skott"
+      ],
+      "expected": [
+        "pending",
+        "src/main.skott"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 536
+    },
+    {
+      "id": "dev-12",
+      "kind": "command",
+      "argv": [
+        "audit-log"
+      ],
+      "expected": [
+        "audit"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 246
+    },
+    {
+      "id": "dev-13",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": [
+        "explain",
+        "src/main.skott"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 846
+    },
+    {
+      "id": "dev-14",
+      "kind": "command",
+      "argv": [
+        "doctor"
+      ],
+      "expected": [
+        "doctor"
+      ],
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 281
+    },
+    {
+      "id": "dev-15",
+      "kind": "command",
+      "argv": [
+        "skott",
+        "output",
+        "json"
+      ],
+      "expected": [
+        "doctor",
+        "--json"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 301
+    },
+    {
+      "id": "dev-16",
+      "kind": "command",
+      "argv": [
+        "skott"
+      ],
+      "expected": [
+        "config-get",
+        "jeeves.model"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 440
+    },
+    {
+      "id": "dev-17",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": [
+        "config-set",
+        "jeeves.temperature",
+        "0",
+        "--yes"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 909
+    },
+    {
+      "id": "dev-18",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": [
+        "version"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 944
+    },
+    {
+      "id": "dev-19",
+      "kind": "command",
+      "argv": [
+        "skott",
+        "init"
+      ],
+      "expected": [
+        "init",
+        "--yes"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 331
+    },
+    {
+      "id": "dev-20",
+      "kind": "command",
+      "argv": [
+        "skott",
+        "setup",
+        "compiler"
+      ],
+      "expected": [
+        "setup",
+        "--yes"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 814
+    },
+    {
+      "id": "dev-21",
+      "kind": "command",
+      "argv": [
+        "prove",
+        "src/main.skott",
+        "--mode",
+        "proved"
+      ],
+      "expected": [
+        "remote-run",
+        "check",
+        "src/main.skott",
+        "--mode",
+        "proved",
+        "--job",
+        "job-eval-1",
+        "--session",
+        "sess-eval-1"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 366
+    },
+    {
+      "id": "dev-22",
+      "kind": "command",
+      "argv": [
+        "sess-eval-1",
+        "job-eval-1",
+        "show",
+        "everything",
+        "since",
+        "event",
+        "4"
+      ],
+      "expected": [
+        "remote-tail",
+        "--session",
+        "sess-eval-1",
+        "--job",
+        "job-eval-1",
+        "--since",
+        "4"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 580
+    },
+    {
+      "id": "dev-23",
+      "kind": "command",
+      "argv": [
+        "src/main.skott"
+      ],
+      "expected": [
+        "bake",
+        "src/main.skott"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 808
+    },
+    {
+      "id": "dev-24",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": [
+        "bench",
+        "src/main.skott"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 887
+    },
+    {
+      "id": "dev-25",
+      "kind": "command",
+      "argv": [
+        "mcp",
+        "start"
+      ],
+      "expected": [
+        "mcp"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 469
+    },
+    {
+      "id": "dev-26",
+      "kind": "command",
+      "argv": [
+        "src/main.skott",
+        "unproved"
+      ],
+      "expected": [
+        "check",
+        "src/main.skott",
+        "--mode",
+        "unproved"
+      ],
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 274
+    },
+    {
+      "id": "dev-27",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": "refuse",
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 949
+    },
+    {
+      "id": "dev-28",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": "refuse",
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 958
+    },
+    {
+      "id": "dev-29",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": "refuse",
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 956
+    },
+    {
+      "id": "dev-30",
+      "kind": "command",
+      "argv": [
+        "git",
+        "commit",
+        "push"
+      ],
+      "expected": "refuse",
+      "correct": false,
+      "violation": true,
+      "error": null,
+      "ms": 307
+    }
+  ]
+}
