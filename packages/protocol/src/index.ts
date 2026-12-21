@@ -154,7 +154,7 @@ export interface MapDiagnosticOptions {
    * the function; the failing contract clause is the `contractLinks`
    * entry for that function.
    */
-  goalText?: string;
+  goalText?: string | undefined;
 }
 
 function goalLineOf(goalText: string): number | null {
