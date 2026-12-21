@@ -4,7 +4,7 @@ interface Props { class?: string }
 const { class: cls = '' } = Astro.props;
 ---
 <div class={`grid gap-8 sm:grid-cols-[15.5rem_minmax(0,1fr)] lg:grid-cols-[15.5rem_minmax(0,1fr)_13rem] ${cls}`}>
-  <div class="hidden self-start pb-14 -mb-14 sm:block sm:sticky sm:top-[var(--header-clear)] sm:z-docked sm:max-h-[calc(100dvh-var(--header-clear)-1.5rem)] sm:overflow-y-auto">
+  <div class="hidden self-start sm:block sm:sticky sm:top-[var(--header-clear)] sm:z-docked">
     <slot name="sidebar" />
   </div>
   <div class="sm:hidden">

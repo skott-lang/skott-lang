@@ -2,6 +2,7 @@
 import Logo from '../ui/Logo.astro';
 import Button from '../ui/Button.astro';
 import IconButton from '../ui/IconButton.astro';
+import MobileMenuIsland from '../../islands/MobileMenu.svelte';
 import { getNavItems, withBase } from '../../data';
 /** static: gallery-only — swaps fixed positioning for relative, nothing else. shrunk: data-shrunk height. current: nav key (or label, gallery). Links from the data seam (D-4). */
 interface Props { static?: boolean; shrunk?: boolean; current?: string }
@@ -25,7 +26,11 @@ const links = getNavItems();
     </div>
     <div class="ml-auto flex items-center gap-2">
       <span class="hidden sm:inline-flex"><Button variant="nav" href={`${withBase('/')}#install`}>Install</Button></span>
-      <span class="sm:hidden"><IconButton icon="menu" label="Open menu" controls="mobile-sheet" /></span>
+      {isStatic ? (
+        <span class="sm:hidden"><IconButton icon="menu" label="Open menu" controls="mobile-sheet" /></span>
+      ) : (
+        <MobileMenuIsland client:media="(max-width: 1024px)" />
+      )}
     </div>
   </div>
 </nav>

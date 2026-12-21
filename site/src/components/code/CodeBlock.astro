@@ -1,7 +1,7 @@
 ---
 import { createHighlighter } from 'shiki';
-import { synTheme } from '../../lib/syn-theme';
-import { skottGrammar } from '../../lib/skott-grammar';
+import { synTheme } from '../../lib/syn-theme.mjs';
+import skottGrammar from '../../../../packages/transpiler/grammar/skott.tmLanguage.json';
 import CopyButton from '../ui/CopyButton.astro';
 /** One-surface code panel. nested=true: flat inside an article/panel. lang: skott|bash|json|toml|plaintext. copy=false hides the header copy (never floated over code; header row always present). */
 interface Props { code: string; lang?: string; nested?: boolean; label?: string; copy?: boolean; class?: string }

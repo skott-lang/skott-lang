@@ -1,9 +1,87 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { cpSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import svelte from '@astrojs/svelte';
 import tailwindcss from '@tailwindcss/vite';
+import { synTheme } from './src/lib/syn-theme.mjs';
+import { unified } from '@astrojs/markdown-remark';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const skottGrammar = JSON.parse(readFileSync(join(here, '../packages/transpiler/grammar/skott.tmLanguage.json'), 'utf8'));
+
+/** Shiki transformer (E06-S02 AC2): reads fence meta (e.g. `title=`, `bake=<id>`) and stamps it on the <pre> so article CSS/scripts can act without re-parsing. */
+function fenceMetaTransformer() {
+  return {
+    name: 'skott-fence-meta',
+    code(node) {
+      // The <code> element is a full-bleed child of the padded <pre>; mark it
+      // so edge-inset gauges do not demand padding on the code box itself.
+      node.properties.dataBleed = true;
+      return node;
+    },
+    pre(node) {
+      const meta = this.options.meta?.__raw?.trim();
+      if (meta) node.properties.dataFenceMeta = meta;
+      return node;
+    },
+  };
+}
+
+/** Rehype: give every markdown fence the CodeBlock header row (label + copy
+ * button) so collection code blocks match component code blocks (D3: copy on
+ * every block). The copy behaviour lives in ArticleSurface's script, which
+ * reads the sibling <pre> text; the fence meta title comes from the Shiki
+ * transformer above. */
+function rehypeCodeHeaders() {
+  const el = (tagName, className, children, extra = {}) => ({ type: 'element', tagName, properties: { className, ...extra }, children });
+  const walk = (node) => {
+    if (!node || !Array.isArray(node.children)) return;
+    for (const child of [...node.children]) {
+      if (child.tagName === 'pre' && !child.properties?.dataCopyHeader) {
+        child.properties = { ...child.properties, dataCopyHeader: true };
+        delete child.properties.dataCopyHeader; // marker is in-memory only; strip before render
+        // Reused-tree guard: a previous pass already inserted this header.
+        const prev = node.children[node.children.indexOf(child) - 1];
+        if (prev?.tagName === 'div' && (prev.properties?.className ?? []).includes('border-b')) { walk(child); continue; }
+        const meta = String(child.properties?.dataFenceMeta ?? child.properties?.dataMeta ?? '');
+        const label = meta.match(/title="([^"]*)"/)?.[1] ?? 'code';
+        const header = el('div', ['flex', 'min-h-13', 'items-center', 'justify-between', 'gap-3', 'border-b', 'border-line', 'pl-5', 'pr-3', 'py-1'], [
+          el('span', ['min-w-0', 'flex-1', 'font-mono', 'text-caption', 'text-ink-300'], [{ type: 'text', value: label }]),
+          el('button', ['relative', 'inline-flex', 'h-11', 'min-w-[9rem]', 'items-center', 'justify-center', 'gap-1.5', 'whitespace-nowrap', 'rounded-xs', 'border', 'border-line-strong', 'bg-fill-rest', 'px-3', 'font-sans', 'text-small', 'font-semibold', 'text-ink-100', 'transition-colors', 'duration-150', 'hover:bg-fill-hover', 'active:bg-fill-active', 'focus-visible:outline-2', 'focus-visible:outline-offset-2', 'focus-visible:outline-focus'], [{ type: 'text', value: 'Copy' }], { type: 'button', dataCopyCode: true, ariaLabel: `Copy code: ${label}` }),
+        ]);
+        const host = el('div', ['astro-code-host'], [header, child]);
+        node.children.splice(node.children.indexOf(child), 1, host);
+      }
+      walk(child);
+    }
+  };
+  return (tree) => walk(tree);
+}
+
+/** Pagefind index (E06-S02 AC3): built after pages render, never in critical JS.
+ * With a non-root SITE_BASE, index a staged copy nested under the base prefix so
+ * result URLs already start with it; at '/' index dist directly. */
+function buildPagefind(distPath, base) {
+  const bin = join(here, 'node_modules/.bin/pagefind');
+  const outPath = join(distPath, 'pagefind');
+  const trimmed = base.replace(/^\/|\/$/g, '');
+  if (!trimmed) {
+    execFileSync(bin, ['--site', distPath], { cwd: here, stdio: 'inherit' });
+    return;
+  }
+  const stage = mkdtempSync(join(tmpdir(), 'skott-pagefind-'));
+  try {
+    const nested = join(stage, trimmed);
+    cpSync(distPath, nested, { recursive: true });
+    execFileSync(bin, ['--site', stage, '--output-path', outPath], { cwd: here, stdio: 'inherit' });
+  } finally {
+    rmSync(stage, { recursive: true, force: true });
+  }
+}
 
 /** F-2 build guard: mock fixture values and gallery-only sample numbers must never reach dist. */
 function mockGuard(dirPath) {
@@ -52,10 +130,21 @@ export default defineConfig({
             throw new Error(`dev-only route leaked into dist: ${target}`);
           }
           mockGuard(dir.pathname);
+          buildPagefind(dir.pathname, siteBase());
         },
       },
     },
   ],
+  markdown: {
+    processor: unified({ rehypePlugins: [rehypeCodeHeaders] }),
+    syntaxHighlight: 'shiki',
+    shikiConfig: {
+      theme: synTheme,
+      langs: [skottGrammar],
+      transformers: [fenceMetaTransformer()],
+      wrap: false,
+    },
+  },
   vite: { plugins: [tailwindcss()] },
   server: { host: '0.0.0.0', port: 4321 },
 });

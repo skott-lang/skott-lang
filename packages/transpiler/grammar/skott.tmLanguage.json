@@ -1,0 +1,32 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "skott",
+  "scopeName": "source.skott",
+  "fileTypes": ["skott"],
+  "patterns": [
+    { "name": "comment.line.double-slash.skott", "match": "//.*$" },
+    { "name": "comment.block.skott", "match": "/\\*[\\s\\S]*?\\*/" },
+    { "name": "string.quoted.double.skott", "match": "\"([^\"\\\\]|\\\\.)*\"" },
+    { "name": "constant.character.skott", "match": "'(\\\\.|[^'\\\\])'" },
+    { "name": "meta.attribute.skott", "match": "#!?\\[[^\\]]*\\]" },
+    { "name": "keyword.control.contract.skott", "match": "\\b(requires|ensures|old)\\b" },
+    { "name": "keyword.declaration.skott", "match": "\\b(fn|record|enum|trait|impl|pub|mod|namespace|using|const|type|let|static|total|partial)\\b" },
+    { "name": "keyword.modifier.skott", "match": "\\b(mut|own)\\b" },
+    { "name": "keyword.control.flow.skott", "match": "\\b(if|else|while|for|loop|break|continue|return|switch|match)\\b" },
+    { "name": "keyword.operator.borrow.skott", "match": "\\b(in|ref)\\b" },
+    { "name": "keyword.other.skott", "match": "\\b(where|dyn|as|self|this|super|crate)\\b" },
+    { "name": "keyword.control.alias.skott", "match": "\\b(struct|use)\\b" },
+    { "name": "constant.language.skott", "match": "\\b(true|false)\\b" },
+    { "name": "constant.numeric.skott", "match": "\\b(0[xX][0-9a-fA-F_]+|0[bB][01_]+|\\d[\\d_]*(\\.\\d[\\d_]*)?([eE][+-]?\\d+)?)(u8|u16|u32|u64|u128|i8|i16|i32|i64|i128|f32|f64|isize|usize)?\\b" },
+    { "name": "variable.language.lifetime.skott", "match": "'[A-Za-z_][A-Za-z0-9_]*" },
+    { "name": "entity.name.type.skott", "match": "\\b[A-Z][A-Za-z0-9_]*\\b" },
+    { "name": "entity.name.function.skott", "match": "\\b[A-Za-z_][A-Za-z0-9_]*(?=\\s*\\()" },
+    { "name": "keyword.operator.assignment.skott", "match": ":=|\\+=|-=|\\*=|/=|%=|<<=|>>=" },
+    { "name": "keyword.operator.arrow.skott", "match": "=>|->" },
+    { "name": "punctuation.separator.skott", "match": "[{}()\\[\\];,:.]" },
+    { "name": "keyword.operator.comparison.skott", "match": "==|!=|<=|>=|&&|\\|\\|" },
+    { "name": "keyword.operator.arithmetic.skott", "match": "[-+*/%<>]" },
+    { "name": "keyword.operator.address.skott", "match": "[&|!*?]" },
+    { "name": "punctuation.accessor.skott", "match": "::" }
+  ]
+}

@@ -1,67 +1,297 @@
 ---
-import { LoaderCircle } from '@lucide/astro';
+import { LoaderCircle, Search as SearchIcon } from '@lucide/astro';
 import Input from '../ui/Input.astro';
 import { withBase } from '../../data';
-/** Search field + dropdown. state: idle|results|loading|empty|error|nojs. static: gallery/static positioning (relative wrapper). query: current query text. */
+/**
+ * Search field + dropdown. Default: static specimen (state idle|results|
+ * loading|empty|error|nojs) for the design-system gallery. `live`: real
+ * Pagefind search (E06-S02 AC3) — the index module loads lazily on first
+ * focus/input, never in critical JS; results carry the SITE_BASE prefix.
+ */
 interface Props {
   state?: 'idle' | 'results' | 'loading' | 'empty' | 'error' | 'nojs';
   query?: string;
   label?: string;
   static?: boolean;
+  live?: boolean;
   class?: string;
 }
-const { state = 'idle', query = '', label = 'Search the docs', static: isStatic = false, class: cls = '' } = Astro.props;
+const { state = 'idle', query = '', label = 'Search the docs', static: isStatic = false, live = false, class: cls = '' } = Astro.props;
+const baseUrl = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : `${import.meta.env.BASE_URL}/`;
 const results = [
   { href: withBase('/docs/#contracts'), title: 'Contracts · requires and ensures', excerpt: 'requires amount > 0 must hold for every call.' },
   { href: withBase('/docs/#install'), title: 'Getting started · install', excerpt: 'Install the CLI and run your first check.' },
   { href: withBase('/docs/#mcp'), title: 'MCP · check tool', excerpt: 'The check tool proves contracts over MCP.' },
 ] as const;
+const panelCls = `glass-popover animate-pop-in z-dropdown mt-2 max-h-[26rem] overflow-y-auto rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`;
+const uid = Math.random().toString(36).slice(2, 8);
 ---
-<div class={`relative ${cls}`}>
-  <Input label={label} id={undefined} value={query || undefined} placeholder="Search the docs" />
-  {
-    state === 'results' && (
-      <div class={`glass-popover animate-pop-in z-dropdown mt-2 max-h-[26rem] overflow-y-auto rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`}>
-        <p class="px-3 py-1.5 font-sans text-caption text-ink-300" role="status">{results.length} results</p>
-        <div role="listbox" aria-label="Search results">
-          {results.map((r, i) => (
-            <a href={r.href} role="option" aria-selected={i === 0 ? 'true' : 'false'} class={`block min-h-11 rounded-sm px-3 py-2.5 transition-colors duration-150 hover:bg-fill-ghost focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${i === 0 ? 'bg-fill-current' : ''}`}>
-              <span class="block font-sans text-small font-semibold text-ink-100">{r.title}</span>
-              <span class="mt-0.5 line-clamp-2 block font-sans text-caption text-ink-300">{r.excerpt}</span>
-            </a>
-          ))}
-        </div>
+{
+  live ? (
+    <div class={`relative ${cls}`} data-search data-base={baseUrl}>
+      <div class="relative w-full">
+        <label for={`search-${uid}`} class="sr-only">{label}</label>
+        <span class="pointer-events-none absolute inset-y-0 left-3 flex items-center text-ink-300" aria-hidden="true">
+          <SearchIcon size={16} stroke-width={1.75} />
+        </span>
+        <input
+          id={`search-${uid}`}
+          type="search"
+          data-search-input
+          placeholder="Search the docs"
+          autocomplete="off"
+          role="combobox"
+          aria-expanded="false"
+          aria-controls={`search-results-${uid}`}
+          aria-haspopup="listbox"
+          aria-label={label}
+          class="h-11 w-full rounded-sm border border-line-control bg-input-fill pl-10 pr-12 font-sans text-body text-ink-100 placeholder:text-ink-300 transition-colors duration-150 hover:bg-fill-rest focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus"
+        />
+        <kbd class="pointer-events-none absolute inset-y-0 right-3 hidden items-center font-mono text-caption text-ink-300 [@media(pointer:fine)]:flex" aria-hidden="true">/</kbd>
       </div>
-    )
-  }
-  {
-    state === 'loading' && (
-      <div class={`glass-popover animate-pop-in z-dropdown mt-2 rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`}>
-        <p class="flex items-center gap-2 px-3 py-2.5 font-sans text-small text-ink-100" role="status">
+      <div data-search-panel class="glass-popover animate-pop-in z-dropdown relative mt-2 max-h-[26rem] overflow-y-auto rounded-md p-2" hidden>
+        <p data-search-loading class="flex items-center gap-2 px-3 py-2.5 font-sans text-small text-ink-100" role="status" hidden>
           <LoaderCircle size={16} stroke-width={1.75} aria-hidden="true" class="animate-spin motion-reduce:animate-none" />Loading search…
         </p>
+        <p data-search-count class="px-3 py-1.5 font-sans text-caption text-ink-300" role="status" hidden></p>
+        <div data-search-list id={`search-results-${uid}`} role="listbox" aria-label="Search results" class="-mx-2"></div>
+        <p data-search-empty class="px-3 py-2.5 font-sans text-small text-ink-100" role="status" hidden></p>
+        <p data-search-error class="px-3 py-2.5 font-sans text-small text-ink-100" role="alert" hidden>Search is unavailable. Browse the docs index in the sidebar.</p>
       </div>
-    )
-  }
-  {
-    state === 'empty' && (
-      <div class={`glass-popover animate-pop-in z-dropdown mt-2 rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`} role="status">
-        <p class="px-3 py-2.5 font-sans text-small text-ink-100">No pages match “{query || 'zzz'}”. Try “requires”, “install” or “macOS”.</p>
-      </div>
-    )
-  }
-  {
-    state === 'error' && (
-      <div class={`glass-popover animate-pop-in z-dropdown mt-2 rounded-md p-2 ${isStatic ? 'relative' : 'absolute inset-x-0 top-[calc(100%+.5rem)]'}`} role="alert">
-        <p class="px-3 py-2.5 font-sans text-small text-ink-100">Search is unavailable. Browse the docs index in the sidebar.</p>
-      </div>
-    )
-  }
-  {
-    state === 'nojs' && (
-      <div class="glass-popover mt-2 rounded-md p-2" role="status">
-        <p class="px-3 py-2.5 font-sans text-small text-ink-100">Search needs JavaScript. <a href={withBase('/docs/')} class="text-ink-100 underline underline-offset-[3px] decoration-focus/45 hover:decoration-focus">Docs index</a></p>
-      </div>
-    )
-  }
-</div>
+      <noscript>
+        <div class={`${panelCls} relative`} role="status">
+          <p class="px-3 py-2.5 font-sans text-small text-ink-100">Search needs JavaScript. <a href={withBase('/docs/')} class="text-ink-100 underline underline-offset-[3px] decoration-focus/45 hover:decoration-focus">Docs index</a></p>
+        </div>
+      </noscript>
+    </div>
+  ) : (
+    <div class={`relative ${cls}`}>
+      <Input label={label} id={undefined} value={query || undefined} placeholder="Search the docs" />
+      {state === 'results' && (
+        <div class={panelCls}>
+          <p class="px-3 py-1.5 font-sans text-caption text-ink-300" role="status">{results.length} results</p>
+          <div role="listbox" aria-label="Search results">
+            {results.map((r, i) => (
+              <a href={r.href} role="option" aria-selected={i === 0 ? 'true' : 'false'} class={`block min-h-11 rounded-sm px-3 py-2.5 transition-colors duration-150 hover:bg-fill-ghost focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus ${i === 0 ? 'bg-fill-current' : ''}`}>
+                <span class="block font-sans text-small font-semibold text-ink-100">{r.title}</span>
+                <span class="mt-0.5 line-clamp-2 block font-sans text-caption text-ink-300">{r.excerpt}</span>
+              </a>
+            ))}
+          </div>
+        </div>
+      )}
+      {state === 'loading' && (
+        <div class={panelCls}>
+          <p class="flex items-center gap-2 px-3 py-2.5 font-sans text-small text-ink-100" role="status">
+            <LoaderCircle size={16} stroke-width={1.75} aria-hidden="true" class="animate-spin motion-reduce:animate-none" />Loading search…
+          </p>
+        </div>
+      )}
+      {state === 'empty' && (
+        <div class={panelCls} role="status">
+          <p class="px-3 py-2.5 font-sans text-small text-ink-100">No pages match “{query || 'zzz'}”. Try “requires”, “install” or “macOS”.</p>
+        </div>
+      )}
+      {state === 'error' && (
+        <div class={panelCls} role="alert">
+          <p class="px-3 py-2.5 font-sans text-small text-ink-100">Search is unavailable. Browse the docs index in the sidebar.</p>
+        </div>
+      )}
+      {state === 'nojs' && (
+        <div class="glass-popover mt-2 rounded-md p-2" role="status">
+          <p class="px-3 py-2.5 font-sans text-small text-ink-100">Search needs JavaScript. <a href={withBase('/docs/')} class="text-ink-100 underline underline-offset-[3px] decoration-focus/45 hover:decoration-focus">Docs index</a></p>
+        </div>
+      )}
+    </div>
+  )
+}
+{
+  live && (
+    <script>
+      // Pagefind search (E06-S02 AC3/AC4): lazy module load on first focus,
+      // debounced queries, stale-response guard, APG combobox keys.
+      for (const root of document.querySelectorAll<HTMLElement>('[data-search]')) {
+        const base = root.dataset.base ?? '/';
+        const input = root.querySelector<HTMLInputElement>('[data-search-input]');
+        const panel = root.querySelector<HTMLElement>('[data-search-panel]');
+        const list = root.querySelector<HTMLElement>('[data-search-list]');
+        const loadingEl = root.querySelector<HTMLElement>('[data-search-loading]');
+        const countEl = root.querySelector<HTMLElement>('[data-search-count]');
+        const emptyEl = root.querySelector<HTMLElement>('[data-search-empty]');
+        const errorEl = root.querySelector<HTMLElement>('[data-search-error]');
+        if (!input || !panel || !list || !loadingEl || !countEl || !emptyEl || !errorEl) continue;
+
+        type PfResult = { url: string; meta: Record<string, string>; excerpt: string };
+        let pf: { search: (q: string) => Promise<{ results: { data: () => Promise<PfResult> }[] }> } | null = null;
+        let loadPromise: Promise<boolean> | null = null;
+        let seq = 0;
+        let timer: ReturnType<typeof setTimeout> | undefined;
+        let activeIdx = -1;
+
+        const withBasePath = (url: string) => (url.startsWith(base) ? url : `${base.replace(/\/$/, '')}/${url.replace(/^\//, '')}`);
+        const show = (which: 'loading' | 'count' | 'empty' | 'error' | 'list' | 'none') => {
+          panel.hidden = which === 'none';
+          loadingEl.hidden = which !== 'loading';
+          countEl.hidden = which !== 'count' && which !== 'list';
+          emptyEl.hidden = true;
+          errorEl.hidden = which !== 'error';
+          list.hidden = which !== 'list' && which !== 'empty';
+          input.setAttribute('aria-expanded', String(which !== 'none'));
+        };
+        const setActive = (idx: number) => {
+          const opts = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
+          activeIdx = idx;
+          opts.forEach((el, i) => {
+            const on = i === idx;
+            el.setAttribute('aria-selected', String(on));
+            el.classList.toggle('bg-fill-current', on);
+          });
+          const current = opts[idx];
+          input.setAttribute('aria-activedescendant', current && idx >= 0 ? (current.id || '') : '');
+          if (current) current.scrollIntoView({ block: 'nearest' });
+        };
+        const excerptNode = (html: string): Node[] => {
+          // Pagefind excerpts are its own markup (<mark> highlights): keep text
+          // plus <mark> only, drop every other element wrapper.
+          const span = document.createElement('span');
+          span.innerHTML = html;
+          const walk = (node: ChildNode): Node[] => {
+            if (node.nodeType === Node.TEXT_NODE) return [document.createTextNode(node.textContent ?? '')];
+            if (!(node instanceof HTMLElement)) return [];
+            const inner = [...node.childNodes].flatMap(walk);
+            if (node.tagName === 'MARK') {
+              const mark = document.createElement('mark');
+              mark.className = 'bg-transparent font-semibold text-ink-100 underline';
+              mark.append(...inner);
+              return [mark];
+            }
+            return inner;
+          };
+          return [...span.childNodes].flatMap(walk);
+        };
+        const render = (query: string, results: PfResult[]) => {
+          list.replaceChildren();
+          if (results.length === 0) {
+            emptyEl.textContent = '';
+            emptyEl.append(`No pages match “${query}”. Try “requires”, “install” or “macOS”.`);
+            const emptyOpt = document.createElement('div');
+            emptyOpt.setAttribute('role', 'option');
+            emptyOpt.setAttribute('aria-selected', 'false');
+            emptyOpt.tabIndex = -1;
+            emptyOpt.id = `${input.id}-empty`;
+            emptyOpt.className = 'block min-h-11 rounded-sm px-3 py-2.5 font-sans text-small text-ink-100';
+            emptyOpt.textContent = `No pages match “${query}”. Try “requires”, “install” or “macOS”.`;
+            list.appendChild(emptyOpt);
+            show('empty');
+            setActive(-1);
+            return;
+          }
+          countEl.textContent = `${results.length} ${results.length === 1 ? 'result' : 'results'}`;
+          results.slice(0, 8).forEach((r, i) => {
+            const a = document.createElement('a');
+            a.href = withBasePath(r.url);
+            a.setAttribute('role', 'option');
+            a.id = `${input.id}-option-${i}`;
+            a.setAttribute('aria-selected', 'false');
+            a.className = 'block min-h-11 rounded-sm px-3 py-2.5 transition-colors duration-150 hover:bg-fill-ghost focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-focus';
+            const title = document.createElement('span');
+            title.className = 'block font-sans text-small font-semibold text-ink-100';
+            title.textContent = r.meta.title || r.url;
+            const excerpt = document.createElement('span');
+            excerpt.className = 'mt-0.5 line-clamp-2 block font-sans text-caption text-ink-300';
+            excerpt.append(...excerptNode(r.excerpt));
+            a.append(title, excerpt);
+            list.appendChild(a);
+          });
+          show('list');
+          // No auto-selected option: Enter toggles the panel unless the user
+          // arrowed to an option (manual-select combobox), so Enter never
+          // navigates away from a just-typed query by surprise.
+          setActive(-1);
+        };
+        const load = (): Promise<boolean> => {
+          loadPromise ??= (async () => {
+            try {
+              // @ts-expect-error -- runtime URL under SITE_BASE; Vite must not bundle it.
+              const mod = await import(/* @vite-ignore */ `${base}pagefind/pagefind.js`);
+              pf = mod;
+              return true;
+            } catch {
+              return false;
+            }
+          })();
+          return loadPromise;
+        };
+        const runSearch = async (query: string) => {
+          const mySeq = ++seq;
+          show('loading');
+          const ok = pf ? true : await load();
+          if (mySeq !== seq) return;
+          if (!ok || !pf) { show('error'); return; }
+          try {
+            const res = await pf.search(query);
+            if (mySeq !== seq) return;
+            const datas = await Promise.all(res.results.slice(0, 8).map((r) => r.data()));
+            if (mySeq !== seq) return;
+            render(query, datas as PfResult[]);
+          } catch {
+            if (mySeq === seq) show('error');
+          }
+        };
+        const onInput = () => {
+          clearTimeout(timer);
+          const query = input.value.trim();
+          if (!query) { seq++; show('none'); return; }
+          show('loading');
+          timer = setTimeout(() => void runSearch(query), 150);
+        };
+        input.addEventListener('focus', () => { void load(); });
+        input.addEventListener('input', onInput);
+        const focusFirstOption = () => {
+          const first = list.querySelector<HTMLElement>('[role="option"]');
+          if (first) first.focus();
+        };
+        const openFromKeyboard = () => {
+          const query = input.value.trim();
+          if (!query) { seq++; render('', []); focusFirstOption(); return; }
+          void runSearch(query).then(focusFirstOption);
+        };
+        input.addEventListener('keydown', (e) => {
+          const opts = [...list.querySelectorAll<HTMLElement>('[role="option"]')];
+          if (e.key === 'Enter' && panel.hidden) {
+            e.preventDefault();
+            openFromKeyboard();
+          } else if (e.key === 'Enter' && activeIdx < 0) {
+            e.preventDefault();
+            seq++;
+            show('none');
+          } else if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+            if (opts.length === 0) return;
+            e.preventDefault();
+            const nextIdx = e.key === 'ArrowDown'
+              ? Math.min(activeIdx + 1, opts.length - 1)
+              : Math.max(activeIdx - 1, 0);
+            setActive(nextIdx);
+          } else if (e.key === 'Enter' && activeIdx >= 0 && opts[activeIdx]) {
+            e.preventDefault();
+            window.location.href = opts[activeIdx].getAttribute('href') ?? '/';
+          } else if (e.key === 'Escape') {
+            seq++;
+            show('none');
+          }
+        });
+        panel.addEventListener('keydown', (e) => {
+          if (e.key === 'Escape') {
+            e.preventDefault();
+            seq++;
+            show('none');
+            input.focus();
+          }
+        });
+        root.addEventListener('focusout', (e) => {
+          if (!root.contains(e.relatedTarget as Node | null)) { seq++; show('none'); }
+        });
+      }
+    </script>
+  )
+}
