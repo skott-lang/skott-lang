@@ -133,12 +133,15 @@ export function slotsToArgv(slots: RoutingSlots): string[] {
     throw new TypeError("narrowed routing: slots must be an object");
   }
   if (!(COMMAND_NAMES as readonly string[]).includes(slots.command)) {
-    throw new Error(`narrowed routing: command ${JSON.stringify(slots.command)} is outside the closed list`);
+    throw new Error(
+      `narrowed routing: command ${JSON.stringify(slots.command)} is outside the closed list`,
+    );
   }
   const command = slots.command as CommandName;
   const path = pathSlot(slots.path);
   const mode = modeSlot(slots.mode);
-  const withMode = (argv: string[]): string[] => (mode !== undefined ? [...argv, "--mode", mode] : argv);
+  const withMode = (argv: string[]): string[] =>
+    mode !== undefined ? [...argv, "--mode", mode] : argv;
   const withFlags = (argv: string[]): string[] => {
     let out = argv;
     if (slots.json === true) out = [...out, "--json"];
@@ -168,12 +171,7 @@ export function slotsToArgv(slots: RoutingSlots): string[] {
     case "config-get":
       return [command, required("key", slots.key)];
     case "config-set":
-      return [
-        command,
-        required("key", slots.key),
-        required("value", slots.value),
-        "--yes",
-      ];
+      return [command, required("key", slots.key), required("value", slots.value), "--yes"];
     case "init":
     case "setup":
       return [command, "--yes"];

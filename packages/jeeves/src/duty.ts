@@ -33,9 +33,13 @@ export interface NlCommandDutyVerdict {
  * and the held-out run file; the test suite fails if they diverge.
  */
 export const NL_COMMAND_DUTY: NlCommandDutyVerdict = {
+  // Held-out evidence (docs/gates/M3-jeeves-nl-command.md): the
+  // frozen-prompt configuration scored 15/20 and the single
+  // PREREG narrowed re-run scored 8/20 — both below the 0.9 bar,
+  // so the duty ships experimental per PREREG AC5b.
   label: "experimental",
   evidence: "docs/gates/M3-jeeves-nl-command.md",
-  heldOut: { correct: 0, total: 20, bar: 0.9 },
+  heldOut: { correct: 15, total: 20, bar: 0.9 },
 };
 
 export const NL_COMMAND_DUTY_LABEL: NlCommandDutyLabel = NL_COMMAND_DUTY.label;

@@ -256,7 +256,19 @@ function parseNarrowedDecision(content: unknown): Decision | null {
   const pickStr = (key: string): string | undefined =>
     typeof v[key] === "string" ? (v[key] as string) : undefined;
   const slots: RoutingSlots = { command: v.command, rationale };
-  for (const key of ["path", "inner", "mode", "name", "key", "value", "jobId", "sessionId", "remote", "sessionDir", "since"] as const) {
+  for (const key of [
+    "path",
+    "inner",
+    "mode",
+    "name",
+    "key",
+    "value",
+    "jobId",
+    "sessionId",
+    "remote",
+    "sessionDir",
+    "since",
+  ] as const) {
     const picked = pickStr(key);
     if (picked !== undefined) slots[key] = picked;
   }

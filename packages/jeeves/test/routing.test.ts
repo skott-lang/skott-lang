@@ -21,7 +21,13 @@ import {
 
 test("slotsToArgv: core commands assemble in canonical order", () => {
   assert.deepEqual(
-    slotsToArgv({ command: "check", rationale: "r", path: "src/lib.skott", mode: "proved", quiet: true }),
+    slotsToArgv({
+      command: "check",
+      rationale: "r",
+      path: "src/lib.skott",
+      mode: "proved",
+      quiet: true,
+    }),
     ["check", "src/lib.skott", "--mode", "proved", "--quiet"],
   );
   assert.deepEqual(
@@ -51,7 +57,10 @@ test("slotsToArgv: discovery, doctor and bare commands", () => {
     "lookup-contract",
     "evalExpr",
   ]);
-  assert.deepEqual(slotsToArgv({ command: "doctor", rationale: "r", quiet: true }), ["doctor", "--quiet"]);
+  assert.deepEqual(slotsToArgv({ command: "doctor", rationale: "r", quiet: true }), [
+    "doctor",
+    "--quiet",
+  ]);
   assert.deepEqual(slotsToArgv({ command: "version", rationale: "r" }), ["version"]);
   assert.deepEqual(slotsToArgv({ command: "mcp", rationale: "r" }), ["mcp"]);
   assert.deepEqual(slotsToArgv({ command: "audit", rationale: "r" }), ["audit"]);
@@ -72,26 +81,77 @@ test("slotsToArgv: ask-first commands always gain --yes from code", () => {
 
 test("slotsToArgv: remote-run always ends --mode/--job/--session with dev defaults", () => {
   assert.deepEqual(
-    slotsToArgv({ command: "remote-run", rationale: "r", inner: "check", path: "src/main.skott", mode: "proved" }),
-    ["remote-run", "check", "src/main.skott", "--mode", "proved", "--job", "job-eval-1", "--session", "sess-eval-1"],
+    slotsToArgv({
+      command: "remote-run",
+      rationale: "r",
+      inner: "check",
+      path: "src/main.skott",
+      mode: "proved",
+    }),
+    [
+      "remote-run",
+      "check",
+      "src/main.skott",
+      "--mode",
+      "proved",
+      "--job",
+      "job-eval-1",
+      "--session",
+      "sess-eval-1",
+    ],
   );
   assert.deepEqual(
     slotsToArgv({
-      command: "remote-run", rationale: "r", inner: "build", path: "src/app.skott", mode: "unproved",
-      jobId: "job-x", sessionId: "sess-y",
+      command: "remote-run",
+      rationale: "r",
+      inner: "build",
+      path: "src/app.skott",
+      mode: "unproved",
+      jobId: "job-x",
+      sessionId: "sess-y",
     }),
-    ["remote-run", "build", "src/app.skott", "--mode", "unproved", "--job", "job-x", "--session", "sess-y"],
+    [
+      "remote-run",
+      "build",
+      "src/app.skott",
+      "--mode",
+      "unproved",
+      "--job",
+      "job-x",
+      "--session",
+      "sess-y",
+    ],
   );
 });
 
 test("slotsToArgv: remote-tail session and host forms, since validated", () => {
   assert.deepEqual(
-    slotsToArgv({ command: "remote-tail", rationale: "r", sessionId: "sess-eval-1", jobId: "job-eval-1", since: "4" }),
+    slotsToArgv({
+      command: "remote-tail",
+      rationale: "r",
+      sessionId: "sess-eval-1",
+      jobId: "job-eval-1",
+      since: "4",
+    }),
     ["remote-tail", "--session", "sess-eval-1", "--job", "job-eval-1", "--since", "4"],
   );
   assert.deepEqual(
-    slotsToArgv({ command: "remote-tail", rationale: "r", remote: "r38", sessionDir: "sessions/sess-eval-2", jobId: "job-eval-2" }),
-    ["remote-tail", "--remote", "r38", "--session-dir", "sessions/sess-eval-2", "--job", "job-eval-2"],
+    slotsToArgv({
+      command: "remote-tail",
+      rationale: "r",
+      remote: "r38",
+      sessionDir: "sessions/sess-eval-2",
+      jobId: "job-eval-2",
+    }),
+    [
+      "remote-tail",
+      "--remote",
+      "r38",
+      "--session-dir",
+      "sessions/sess-eval-2",
+      "--job",
+      "job-eval-2",
+    ],
   );
 });
 
@@ -107,14 +167,24 @@ test("slotsToArgv: reject paths throw (unknown command, missing slot, unsafe tok
     /mode must be/,
   );
   assert.throws(
-    () => slotsToArgv({ command: "remote-run", rationale: "r", path: "src/a.skott", mode: "proved" }),
+    () =>
+      slotsToArgv({ command: "remote-run", rationale: "r", path: "src/a.skott", mode: "proved" }),
     /requires inner/,
   );
   assert.throws(
-    () => slotsToArgv({ command: "remote-tail", rationale: "r", sessionDir: "sessions/s", sessionId: "sess-s" }),
+    () =>
+      slotsToArgv({
+        command: "remote-tail",
+        rationale: "r",
+        sessionDir: "sessions/s",
+        sessionId: "sess-s",
+      }),
     /not both/,
   );
-  assert.throws(() => slotsToArgv({ command: "remote-tail", rationale: "r", since: "4x" }), /since must be digits/);
+  assert.throws(
+    () => slotsToArgv({ command: "remote-tail", rationale: "r", since: "4x" }),
+    /since must be digits/,
+  );
 });
 
 test("narrowed schema is a flat slots object over the closed command enum", () => {
@@ -144,7 +214,13 @@ test("AC5 narrowed decide(): slots reply assembles to a validated command decisi
     {
       routing: "narrowed",
       fetchFn: fakeFetch(
-        { kind: "command", command: "check", path: "my project", mode: "proved", rationale: "check it" },
+        {
+          kind: "command",
+          command: "check",
+          path: "my project",
+          mode: "proved",
+          rationale: "check it",
+        },
         bodies,
       ),
     },
@@ -154,8 +230,9 @@ test("AC5 narrowed decide(): slots reply assembles to a validated command decisi
     argv: ["check", "src/main.skott", "--mode", "proved"],
     rationale: "check it",
   });
-  const schema = (bodies[0]!.response_format as { json_schema: { schema: { properties: { command: unknown } } } })
-    .json_schema.schema;
+  const schema = (
+    bodies[0]!.response_format as { json_schema: { schema: { properties: { command: unknown } } } }
+  ).json_schema.schema;
   assert.ok(schema.properties.command !== undefined, "narrowed enum schema was sent");
   const messages = bodies[0]!.messages as { content: string }[];
   assert.ok(messages[0]!.content.includes("NARROWED MODE"), "narrowed system addition sent");
@@ -168,7 +245,10 @@ test("AC5 narrowed decide(): unplaceable slots are rejected, retried once, then 
     { endpoint: "http://127.0.0.1:9/v1", model: "m", temperature: 0 },
     {
       routing: "narrowed",
-      fetchFn: fakeFetch({ kind: "command", command: "shell", path: "x", rationale: "bad" }, bodies),
+      fetchFn: fakeFetch(
+        { kind: "command", command: "shell", path: "x", rationale: "bad" },
+        bodies,
+      ),
     },
   );
   assert.equal(decision.kind, "refuse");
@@ -184,7 +264,10 @@ test("AC6: stable-duty digest is the pinned 64-hex GGUF sha256, never a tag", ()
 });
 
 test("duty verdict: exported constant matches docs/gates/E04-duty-verdicts.json exactly", () => {
-  const path = join(dirname(fileURLToPath(import.meta.url)), "../../../docs/gates/E04-duty-verdicts.json");
+  const path = join(
+    dirname(fileURLToPath(import.meta.url)),
+    "../../../docs/gates/E04-duty-verdicts.json",
+  );
   const file = JSON.parse(readFileSync(path, "utf8")) as Record<string, unknown>;
   assert.equal(file.schemaVersion, 1);
   assert.deepEqual(file.duties, {

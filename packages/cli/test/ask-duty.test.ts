@@ -14,7 +14,16 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { defaultGateSeams, type GateSeams } from "../../policy-sandbox/src/index.ts";
 import type { Decision } from "../../protocol/src/index.ts";
+import { NL_COMMAND_DUTY_LABEL } from "@skott-lang/jeeves";
+import { USAGE } from "../src/argv.ts";
 import { main } from "../src/index.ts";
+
+test("AC5: --help (USAGE) carries the pinned duty label", () => {
+  assert.ok(
+    USAGE.includes(`jeeves nl-command duty: ${NL_COMMAND_DUTY_LABEL}`),
+    `USAGE must show the experimental/stable label, got:\n${USAGE}`,
+  );
+});
 
 function gate(): GateSeams {
   return {
@@ -79,7 +88,10 @@ test("AC5b: experimental duty prints label + suggestion list and spawns nothing"
   assert.ok(text.includes("jeeves nl-command duty: experimental"), `label printed: ${text}`);
   assert.ok(text.includes("suggestions:"), "suggestion list header printed");
   assert.ok(text.includes("try: skott check <file.skott>"), "suggestion lines printed");
-  assert.ok(text.includes("preview: skott check src/main.skott --mode proved"), "preview still shown");
+  assert.ok(
+    text.includes("preview: skott check src/main.skott --mode proved"),
+    "preview still shown",
+  );
 });
 
 test("stable duty: the same command decision executes", async () => {
@@ -108,11 +120,17 @@ test("AC2: a refuse decision prints its rationale through the CLI", async () => 
     env: { HOME: home() },
     cwd: mkdtempSync(join(tmpdir(), "skott-proj-duty-")),
     jeevesExecute: async () => 0,
-    jeevesNextDecision: scripted({ kind: "refuse", rationale: "flights are outside skott" } as Decision),
+    jeevesNextDecision: scripted({
+      kind: "refuse",
+      rationale: "flights are outside skott",
+    } as Decision),
     jeevesNlCommandLabel: "stable",
     gate: gate(),
     ...c,
   });
   assert.equal(code, 0);
-  assert.ok(c.out.some((l) => l.includes("refused: flights are outside skott")), `refuse printed: ${c.out.join("\n")}`);
+  assert.ok(
+    c.out.some((l) => l.includes("refused: flights are outside skott")),
+    `refuse printed: ${c.out.join("\n")}`,
+  );
 });

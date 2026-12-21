@@ -300,9 +300,7 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
       writeErr: seams.writeErr,
     });
     if (experimental) {
-      seams.writeOut(
-        "jeeves nl-command duty: experimental — preview only, nothing executed",
-      );
+      seams.writeOut("jeeves nl-command duty: experimental — preview only, nothing executed");
       if (sawCommandDecision) {
         seams.writeOut("suggestions:");
         for (const line of NL_COMMAND_SUGGESTIONS) seams.writeOut(line);
