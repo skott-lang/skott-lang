@@ -4,7 +4,7 @@
  *
  * Walks the pinned Rattle tree (`rattle/` subtree) and counts
  * licence-clean `.antt` files and (goal, lemmas used) pairs, where
- * a pair is one tactic invocation (`grind`, `simp`, `rw`, `omega`,
+ * a pair is one tactic invocation (`grind`, `simp`, `rw`,
  * `search`, ...) whose lemma list contains at least one name that
  * resolves in the lemma universe (a name declared `pub`/`abbrev`/
  * `unfoldable`/`instance` somewhere in the tree, or imported via a
@@ -275,6 +275,7 @@ export function inventory(root) {
   const uniquePairKeys = new Set();
   const lemmaFreq = new Map();
   let filesWithPairs = 0;
+  let pairsDroppedNullGoal = 0;
   for (const f of kept) {
     const text = texts.get(f.rel);
     const head = text.slice(0, 4000);
@@ -303,6 +304,10 @@ export function inventory(root) {
       const lemmas = [...new Set(lemmaCandidates(inv.args).filter((n) => universe.has(n)))].sort();
       if (lemmas.length === 0) continue;
       const { declaration, goal } = enclosingGoal(lines, starts, inv.offset);
+      if (goal === null || goal.trim() === "") {
+        pairsDroppedNullGoal++;
+        continue;
+      }
       pairs.push({ file: f.rel, declaration, goal, tactic: inv.tactic, lemmas });
       filePairs++;
       if (declaration) declPairKeys.add(`${f.rel}::${declaration}`);
@@ -381,6 +386,7 @@ export function inventory(root) {
     byLicence,
     filesWithPairs,
     pairsInvocationLevel: pairs.length,
+    pairsDroppedNullGoal,
     pairsDeclarationLevel: declPairKeys.size,
     pairsUniqueGoalLemmas: uniquePairKeys.size,
     distinctLemmas: lemmaFreq.size,

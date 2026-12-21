@@ -26,12 +26,19 @@
  *
  * Usage:
  *   node jeeves/eval/score-spk2.mjs \
- *     --pairs <heldout-pairs.jsonl> --lemma-index <lemma-index.jsonl> \
+ *     --pairs <heldout-pairs.jsonl> --manifest <pairs.manifest.json> \
+ *     --lemma-index <lemma-index.jsonl> \
  *     --cases jeeves/eval/spk2-cases.jsonl \
  *     [--finetune-predictions <predictions.jsonl>] \
  *     [--limit-cases N] [--gate docs/gates/M3-spk2.md] \
  *     [--ledger bench-ledger.json] [--spend-json '<json>'] \
  *     [--dry-run]
+ * --manifest is required: every scored pair must belong to a
+ * held-out crate of the manifest (exit 1 otherwise), fine-tune
+ * picks are filtered to the lemma-index names (the same candidate
+ * set BM25 gets), and a `stable` verdict is refused when fewer
+ * than 20 cases were scored (--limit-cases runs report
+ * `smoke/no-verdict` only).
  * Exit 0 when scoring ran; 1 on IO/usage failure (fail closed —
  * a missing input is never a silent experimental verdict).
  */
@@ -166,9 +173,37 @@ export function roundsToClose(closingLemma, pickList, k = TOP_K) {
   return rank >= 0 ? rank + 1 : k + 1;
 }
 
-/** AC2 verdict rule. */
-export function verdict(recall, roundsWith, roundsWithout) {
+export const MIN_CASES_FOR_VERDICT = 20;
+
+/** AC2 verdict rule; `stable` additionally requires >=20 scored cases. */
+export function verdict(recall, roundsWith, roundsWithout, caseCount = MIN_CASES_FOR_VERDICT) {
+  if (caseCount < MIN_CASES_FOR_VERDICT) return "experimental";
   return recall >= RECALL_BAR && roundsWith < roundsWithout ? "stable" : "experimental";
+}
+
+/** Held-out crate of a tree-relative file path, or null (tests/programs/<crate>, examples/<crate>). */
+export function heldOutCrate(file) {
+  const seg = String(file ?? "").split("/");
+  if (seg[0] === "tests" && seg[1] === "programs" && seg[2]) return seg.slice(0, 3).join("/");
+  if (seg[0] === "examples" && seg[1]) return seg.slice(0, 2).join("/");
+  return null;
+}
+
+/** Failures for pairs not bound to a manifest held-out crate (empty = bound). */
+export function heldOutViolations(pairs, heldOutCrates) {
+  const held = new Set(heldOutCrates ?? []);
+  const failures = [];
+  for (const p of pairs) {
+    const crate = heldOutCrate(p.file);
+    if (crate === null || !held.has(crate)) failures.push(`pair ${p.file ?? "(no file)"} is not in a manifest held-out crate`);
+  }
+  return failures;
+}
+
+/** Filter picks to the lemma-index name set (same candidate set BM25 uses). */
+export function filterToIndex(picks, indexNames) {
+  if (!indexNames) return [...(picks ?? [])];
+  return (picks ?? []).filter((n) => indexNames.has(n));
 }
 
 /** triage_repair: closed-enum strategy for one case (AC3). */
@@ -188,11 +223,11 @@ export function selectStrategy(caseRow, pickList) {
   return strategy;
 }
 
-export function scoreCases(cases, bm25, finetuneByKey) {
+export function scoreCases(cases, bm25, finetuneByKey, indexNames = null) {
   return cases.map((c) => {
     const query = c.goalSignature ?? (c.failingGoal ?? []).join(" ");
     const bm25Picks = bm25 ? bm25.search(query, TOP_K) : [];
-    const ftPicks = finetuneByKey.get(caseKey(c)) ?? [];
+    const ftPicks = filterToIndex(finetuneByKey.get(caseKey(c)) ?? [], indexNames);
     return {
       id: c.id,
       lemmaThatCloses: c.lemmaThatCloses,
@@ -209,9 +244,9 @@ export function caseKey(row) {
   return row.id ?? `${row.file ?? ""}::${row.declaration ?? ""}::${row.goal ?? row.goalSignature ?? ""}`;
 }
 
-export function predictionsByKey(predictions) {
+export function predictionsByKey(predictions, indexNames = null) {
   const map = new Map();
-  for (const p of predictions) map.set(caseKey(p), p.lemmas);
+  for (const p of predictions) map.set(caseKey(p), filterToIndex(p.lemmas ?? [], indexNames));
   return map;
 }
 
@@ -223,7 +258,9 @@ export function renderResultsBlock({ finetuneRecall, bm25Recall, pairCount, case
     "",
     "## SPK2 results (AC1/AC2/AC3)",
     "",
-    `Held-out pairs scored: ${pairCount}. Top-10 lemma recall:`,
+    `Held-out pairs scored: ${pairCount}. Top-10 recall = fraction of scored pairs with at least one gold lemma among the top 10 picks (any-gold-per-pair). Top-10 lemma recall:`,
+    "",
+    `Stable requires >= ${MIN_CASES_FOR_VERDICT} scored cases; fewer (e.g. --limit-cases smoke runs) report smoke/no-verdict only.`,
     "",
     "| Arm | Top-10 recall |",
     "| --- | --- |",
@@ -238,7 +275,7 @@ export function renderResultsBlock({ finetuneRecall, bm25Recall, pairCount, case
     "| --- | --- | --- | --- | --- |",
     ...caseResults.map((c) => `| ${c.id} | ${c.lemmaThatCloses} | ${c.roundsWith} | ${c.roundsWithout} | ${c.strategy} |`),
     "",
-    `**Verdict: ${verdictLabel}** (stable iff fine-tune top-10 recall >= ${RECALL_BAR} AND rounds-with < rounds-without; AC2).`,
+    `**Verdict: ${verdictLabel}** (stable iff fine-tune top-10 recall >= ${RECALL_BAR}, rounds-with < rounds-without, and >= ${MIN_CASES_FOR_VERDICT} cases scored; AC2/AC3).`,
     "",
     RESULTS_END,
   ];
@@ -255,10 +292,11 @@ export function spliceResults(gateText, block) {
 }
 
 export function parseArgs(argv) {
-  const out = { pairs: null, lemmaIndex: null, cases: null, predictions: null, limitCases: 0, gate: null, ledger: null, spendJson: null, dryRun: false };
+  const out = { pairs: null, manifest: null, lemmaIndex: null, cases: null, predictions: null, limitCases: 0, gate: null, ledger: null, spendJson: null, dryRun: false };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
     if (a === "--pairs") out.pairs = argv[++i] ?? null;
+    else if (a === "--manifest") out.manifest = argv[++i] ?? null;
     else if (a === "--lemma-index") out.lemmaIndex = argv[++i] ?? null;
     else if (a === "--cases") out.cases = argv[++i] ?? null;
     else if (a === "--finetune-predictions") out.predictions = argv[++i] ?? null;
@@ -274,25 +312,39 @@ export function parseArgs(argv) {
 
 function main() {
   const args = parseArgs(process.argv.slice(2));
-  if (!args.pairs || !args.lemmaIndex || !args.cases) fail1("--pairs, --lemma-index and --cases are required");
+  if (!args.pairs || !args.manifest || !args.lemmaIndex || !args.cases) fail1("--pairs, --manifest, --lemma-index and --cases are required");
+  let manifest;
+  try {
+    manifest = JSON.parse(readFileSync(resolve(args.manifest), "utf8"));
+  } catch (error) {
+    console.error(`[score-spk2] cannot read manifest ${args.manifest}`, error);
+    fail1("manifest unreadable");
+  }
+  if (!Array.isArray(manifest.heldOutCrates) || manifest.heldOutCrates.length === 0) fail1("manifest heldOutCrates missing/empty — scorer cannot bind pairs to held-out crates");
   const pairs = readJsonl(resolve(args.pairs), "pairs");
+  const bindingFailures = heldOutViolations(pairs, manifest.heldOutCrates);
+  if (bindingFailures.length > 0) {
+    for (const f of bindingFailures.slice(0, 5)) console.error(`[score-spk2] ${f}`);
+    fail1(`scored pairs must all belong to manifest held-out crates (${bindingFailures.length} violations)`);
+  }
   const index = readJsonl(resolve(args.lemmaIndex), "lemma index");
   let cases = readJsonl(resolve(args.cases), "cases");
   if (args.limitCases > 0) cases = cases.slice(0, args.limitCases);
   const predictions = args.predictions ? readJsonl(resolve(args.predictions), "predictions") : [];
   const finetunePresent = predictions.length > 0;
   const bm25 = buildBm25(index);
-  const ftByKey = predictionsByKey(predictions);
+  const indexNames = new Set(index.map((r) => r.name));
+  const ftByKey = predictionsByKey(predictions, indexNames);
   // Pair predictions join on the same caseKey shape predict-spk2.py emits.
   const goldSets = pairs.map((p) => p.lemmas ?? []);
   const bm25Picks = pairs.map((p) => bm25.search(p.goal ?? p.declaration ?? "", TOP_K));
-  const ftPicks = pairs.map((p) => ftByKey.get(caseKey(p)) ?? []);
+  const ftPicks = pairs.map((p) => filterToIndex(ftByKey.get(caseKey(p)) ?? [], indexNames));
   const finetuneRecall = finetunePresent ? recallAtK(goldSets, ftPicks) : 0;
   const bm25Recall = recallAtK(goldSets, bm25Picks);
-  const caseResults = scoreCases(cases, bm25, ftByKey);
+  const caseResults = scoreCases(cases, bm25, ftByKey, indexNames);
   const roundsWith = caseResults.reduce((s, c) => s + c.roundsWith, 0);
   const roundsWithout = caseResults.reduce((s, c) => s + c.roundsWithout, 0);
-  const verdictLabel = finetunePresent ? verdict(finetuneRecall, roundsWith, roundsWithout) : "experimental";
+  const verdictLabel = cases.length < MIN_CASES_FOR_VERDICT ? "smoke/no-verdict" : finetunePresent ? verdict(finetuneRecall, roundsWith, roundsWithout, cases.length) : "experimental";
   console.log(`held-out pairs: ${pairs.length}; cases: ${cases.length}`);
   console.log(`fine-tune top-${TOP_K} recall: ${finetunePresent ? finetuneRecall.toFixed(4) : "n/a (no predictions)"}`);
   console.log(`BM25 top-${TOP_K} recall: ${bm25Recall.toFixed(4)}`);
@@ -332,10 +384,10 @@ function main() {
       }
     }
     ledger.push({
-      tag: "jeeves-spk2",
-      date: new Date().toISOString().slice(0, 10),
       kind: spend.kind ?? "big-model-eval",
       ...spend,
+      tag: "jeeves-spk2",
+      date: new Date().toISOString().slice(0, 10),
       finetuneRecall: finetunePresent ? finetuneRecall : null,
       bm25Recall,
       roundsWith, roundsWithout, verdict: verdictLabel,

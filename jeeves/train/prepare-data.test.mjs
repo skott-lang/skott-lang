@@ -56,8 +56,10 @@ try {
   check("LICENSES.csv lists source with sha256", /^path,licence,sha256\nlibrary\/demo\/proofs\/Lib\.antt,Apache-2.0,[0-9a-f]{64}\n/.test(readFileSync(join(outDir, "LICENSES.csv"), "utf8")));
   check("checkManifest clean", checkManifest({ pairsText, manifest }).length === 0);
   check("checkManifest rejects tampered pairs", checkManifest({ pairsText: pairsText + "{}\n", manifest }).length > 0);
-  const built = buildManifest({ rev, extractorCommand: "x", pairCount: 1, pairsSha256: "b".repeat(64), heldOutCrates: ["examples/zlib", "examples/zlib"], licenceCleanCount: 1 });
+  const built = buildManifest({ rev, extractorCommand: "x", pairCount: 1, pairsSha256: "b".repeat(64), heldOutCrates: ["examples/zlib", "examples/zlib"], licenceCleanCount: 1, droppedNullGoalCount: 7 });
   check("buildManifest dedupes+sorts held-out", built.heldOutCrates.length === 1);
+  check("buildManifest records dropped null-goal count", built.pairsDroppedNullGoal === 7, JSON.stringify(built.pairsDroppedNullGoal));
+  check("regenerated manifest carries pairsDroppedNullGoal", manifest.pairsDroppedNullGoal === 0, JSON.stringify(manifest.pairsDroppedNullGoal));
 
   const bad = spawnSync(process.execPath, [PREP, "--check", "--pairs", join(outDir, "pairs.jsonl"), "--manifest", join(outDir, "pairs.manifest.json")], { encoding: "utf8" });
   check("--check passes on generated data", bad.status === 0, bad.stderr);

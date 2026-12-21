@@ -67,6 +67,14 @@ allOk &= runCase("missing manifest fails", (d) => {
   writeFileSync(join(d, "LICENSES.csv"), `${HEADER}library/x/Lib.antt,Apache-2.0,${SHA}\n`);
 }, 1);
 allOk &= runCase("missing LICENSES.csv fails", () => {}, 1);
+allOk &= runCase("negative pairsDroppedNullGoal fails", (d) => {
+  base(d, `${HEADER}library/x/Lib.antt,Apache-2.0,${SHA}\n`);
+  writeFileSync(join(d, "pairs.manifest.json"), JSON.stringify({ pairsSha256: "b".repeat(64), licenceCleanCount: 1, pairsDroppedNullGoal: -1 }));
+}, 1);
+allOk &= runCase("valid pairsDroppedNullGoal passes", (d) => {
+  base(d, `${HEADER}library/x/Lib.antt,Apache-2.0,${SHA}\n`);
+  writeFileSync(join(d, "pairs.manifest.json"), JSON.stringify({ pairsSha256: "b".repeat(64), licenceCleanCount: 1, pairsDroppedNullGoal: 3685 }));
+}, 0);
 allOk &= runCase("symlink entry fails", (d) => {
   base(d, `${HEADER}library/x/Lib.antt,Apache-2.0,${SHA}\n`);
   writeFileSync(join(d, "real.jsonl"), "{}\n");

@@ -32,6 +32,7 @@ Usage (r141, detached):
     > /data/bulk/spk2/logs/train.log 2>&1 &
 """
 import argparse
+import hashlib
 import json
 import os
 import random
@@ -55,14 +56,65 @@ def is_held_out(file, held_out_crates):
     return crate is not None and crate in set(held_out_crates)
 
 
+def _prefix_crate_independent(file):
+    """Held-out crate derived by raw path segments, independently of
+    held_out_crate/is_held_out, so the post-filter leak check below
+    does not reuse the filter's own predicate."""
+    seg = file.split("/")
+    if len(seg) >= 3 and seg[0] == "tests" and seg[1] == "programs":
+        return "/".join(seg[:3])
+    if len(seg) >= 2 and seg[0] == "examples":
+        return "/".join(seg[:2])
+    return None
+
+
 def filter_train_pairs(pairs, held_out_crates):
     """Training pool = manifest complement. Returns (kept, dropped)."""
-    kept = [p for p in pairs if not is_held_out(p.get("file", ""), held_out_crates)]
+    held = set(held_out_crates)
+    kept = [p for p in pairs if not is_held_out(p.get("file", ""), held)]
     dropped = len(pairs) - len(kept)
-    leaks = [p for p in kept if is_held_out(p.get("file", ""), held_out_crates)]
+    kept_crates = {_prefix_crate_independent(p.get("file", "")) for p in kept}
+    leaks = kept_crates & held
     if leaks:
-        raise ValueError(f"split guard leak: {len(leaks)} held-out pairs in train pool")
+        raise ValueError(f"split guard leak: held-out crates in train pool: {sorted(leaks)}")
     return kept, dropped
+
+
+def verify_pairs_against_manifest(data_bytes, manifest):
+    """Fail closed (ValueError) unless --data bytes/count match the manifest."""
+    expected_sha = manifest.get("pairsSha256")
+    if not isinstance(expected_sha, str) or len(expected_sha) != 64:
+        raise ValueError("manifest pairsSha256 missing/invalid — cannot bind --data to the committed manifest")
+    actual_sha = hashlib.sha256(data_bytes).hexdigest()
+    if actual_sha != expected_sha:
+        raise ValueError(f"pairs sha256 {actual_sha} != manifest {expected_sha} (stale/wrong --data file; refusing to train)")
+    count = sum(1 for line in data_bytes.decode("utf8").splitlines() if line.strip())
+    expected_count = manifest.get("pairCount")
+    if not isinstance(expected_count, int) or count != expected_count:
+        raise ValueError(f"pair count {count} != manifest pairCount {expected_count} (refusing to train)")
+    return actual_sha
+
+
+def load_or_create_box_start(out_dir, now=None):
+    """Return the persisted 3-day box start epoch under --out.
+
+    First launch writes box-start.json; every resume reuses it, so
+    the deadline (start + --wall-clock-seconds) is never extended
+    by relaunching. Corrupt state fails closed (ValueError)."""
+    if now is None:
+        now = time.time()
+    os.makedirs(out_dir, exist_ok=True)
+    path = os.path.join(out_dir, "box-start.json")
+    if os.path.exists(path):
+        with open(path, encoding="utf8") as fh:
+            data = json.load(fh)
+        start = data.get("boxStartEpoch")
+        if not isinstance(start, (int, float)):
+            raise ValueError(f"corrupt box-start.json at {path}: boxStartEpoch missing")
+        return float(start)
+    with open(path, "w", encoding="utf8") as fh:
+        json.dump({"boxStartEpoch": now}, fh)
+    return float(now)
 
 
 def format_example(pair):
@@ -128,14 +180,24 @@ def main():
     if not isinstance(held_out, list) or not held_out:
         fail("manifest heldOutCrates missing/empty — split guard cannot run (fail closed)")
 
-    pairs = []
     try:
-        with open(args.data, encoding="utf8") as fh:
-            for line in fh:
-                if line.strip():
-                    pairs.append(json.loads(line))
+        with open(args.data, "rb") as fh:
+            data_bytes = fh.read()
     except Exception as exc:
         print(f"[train-spk2] cannot read data {args.data}: {exc}", file=sys.stderr)
+        sys.exit(2)
+    try:
+        verify_pairs_against_manifest(data_bytes, manifest)
+    except Exception as exc:
+        print(f"[train-spk2] manifest binding failed: {exc}", file=sys.stderr)
+        sys.exit(2)
+    pairs = []
+    try:
+        for line in data_bytes.decode("utf8").splitlines():
+            if line.strip():
+                pairs.append(json.loads(line))
+    except Exception as exc:
+        print(f"[train-spk2] cannot parse data {args.data}: {exc}", file=sys.stderr)
         sys.exit(2)
     if not pairs:
         fail("empty pairs file")
@@ -168,7 +230,13 @@ def main():
         def on_step_end(self, targs, state, control, **kwargs):
             return DeadlineCallback(deadline).on_step_end(targs, state, control, **kwargs)
 
-    deadline = time.time() + args.wall_clock_seconds
+    try:
+        box_start = load_or_create_box_start(args.out)
+    except Exception as exc:
+        print(f"[train-spk2] cannot load/create box start: {exc}", file=sys.stderr)
+        sys.exit(2)
+    deadline = box_start + args.wall_clock_seconds
+    print(f"[train-spk2] box start={box_start} deadline={deadline} (persisted under --out; resumes never extend it)", file=sys.stderr)
     tokenizer = AutoTokenizer.from_pretrained(args.base)
     if tokenizer.pad_token_id is None:
         tokenizer.pad_token = tokenizer.eos_token

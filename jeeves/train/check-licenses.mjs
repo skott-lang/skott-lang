@@ -62,6 +62,9 @@ export function evaluateLicenses({ csvText, manifestText, presentFiles }) {
     if (typeof manifest.pairsSha256 !== "string" || !SHA256_RE.test(manifest.pairsSha256)) {
       fail("pairs.manifest.json: pairsSha256 must be 64-hex sha256 of the deterministic pairs.jsonl");
     }
+    if (manifest.pairsDroppedNullGoal !== undefined && (!Number.isInteger(manifest.pairsDroppedNullGoal) || manifest.pairsDroppedNullGoal < 0)) {
+      fail("pairs.manifest.json: pairsDroppedNullGoal must be a non-negative integer (null-goal pairs dropped at extraction)");
+    }
   }
   const lines = csvText.split(/\r?\n/).filter((l) => l.trim().length > 0);
   if (lines.length === 0 || lines[0].trim() !== HEADER) fail(`header must be exactly "${HEADER}"`);

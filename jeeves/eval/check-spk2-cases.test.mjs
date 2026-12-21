@@ -60,6 +60,11 @@ runCase("duplicate id fails", makeCases(20, (rs) => { rs[1].id = rs[0].id; }), 1
 runCase("missing lemmaThatCloses fails", makeCases(20, (rs) => { rs[2].lemmaThatCloses = ""; }), 1);
 runCase("unreadable file fails closed", null, 1);
 runCase("invalid JSON line fails", makeCases(20) + "not json\n", 1);
+runCase("malformed id fails", makeCases(20, (rs) => { rs[0].id = "case-01"; }), 1);
+runCase("non-.dev target fails", makeCases(20, (rs) => { rs[0].target = rs[0].target.replace(".dev", ""); }), 1);
+runCase("non-.antt file fails", makeCases(20, (rs) => { rs[0].file = rs[0].file.replace(".antt", ".txt"); }), 1);
+runCase("empty-string goal fails", makeCases(20, (rs) => { rs[0].failingGoal = [""]; }), 1);
+runCase("fewer than 10 crates fails", makeCases(20, (rs) => { for (const r of rs) r.crate = "tests/programs/crate-1"; }), 1);
 
 console.log(allOk ? "PASS: check-spk2-cases tests" : "FAIL: check-spk2-cases tests");
 process.exitCode = allOk ? 0 : 1;

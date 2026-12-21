@@ -36,19 +36,20 @@ def main():
     parser.add_argument("--adapter", required=True)
     parser.add_argument("--input", required=True, help="pairs.jsonl or spk2-cases.jsonl")
     parser.add_argument("--out", required=True)
-    parser.add_argument("--lemma-index", default="", help="optional name set to filter picks")
+    parser.add_argument("--lemma-index", required=True, help="lemma-index.jsonl: name set every pick is filtered to (same candidate set as BM25)")
     parser.add_argument("--limit", type=int, default=0)
     parser.add_argument("--qlora", action="store_true")
     parser.add_argument("--max-new-tokens", type=int, default=80)
     args = parser.parse_args()
 
-    valid = None
-    if args.lemma_index:
-        valid = set()
-        with open(args.lemma_index, encoding="utf8") as fh:
-            for line in fh:
-                if line.strip():
-                    valid.add(json.loads(line)["name"])
+    valid = set()
+    with open(args.lemma_index, encoding="utf8") as fh:
+        for line in fh:
+            if line.strip():
+                valid.add(json.loads(line)["name"])
+    if not valid:
+        print("[predict-spk2] lemma index is empty — refusing unfiltered picks", file=sys.stderr)
+        sys.exit(2)
     rows = []
     with open(args.input, encoding="utf8") as fh:
         for line in fh:
@@ -88,8 +89,7 @@ def main():
                                            pad_token_id=tokenizer.pad_token_id)
             text = tokenizer.decode(generated[0][ids.shape[1]:], skip_special_tokens=True)
             rec = {"file": row.get("file"), "declaration": row.get("declaration"), "goal": row.get("goal"),
-                   "id": row.get("id"), "lemmas": parse_lemmas(text, valid) if valid is not None else
-                   [t for t in dict.fromkeys(re.findall(r"[A-Za-z_][\w'-]*(?:\.[A-Za-z_][\w'-]*)*", text))][:10]}
+                   "id": row.get("id"), "lemmas": parse_lemmas(text, valid)}
             out.write(json.dumps(rec) + "\n")
             out.flush()
     print(f"[predict-spk2] wrote {len(rows)} predictions to {args.out}", file=sys.stderr)

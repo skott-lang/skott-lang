@@ -51,14 +51,17 @@ try {
   writeFileSync(vendored, "pub v : Nat = 1\nv = grind (append-nil)\n");
   const mathlibFile = join(dir, "library", "demo", "proofs", "M.antt");
   writeFileSync(mathlibFile, "from Mathlib.Foo use bar\npub m : Nat = 1\nm = grind (bar)\n");
+  const topFile = join(dir, "library", "demo", "proofs", "Top.antt");
+  writeFileSync(topFile, "-- SPDX-License-Identifier: Apache-2.0\ngrind (append-nil)\n");
 
   const r = run(dir);
   check("fixture run exits 0", r.status === 0, r.err);
   const inv = JSON.parse(r.out);
   check("third_party file excluded", inv.excluded.thirdParty === 1, JSON.stringify(inv.excluded));
   check("Mathlib-importing file excluded", inv.excluded.mathlib === 1, JSON.stringify(inv.excluded));
-  check("exactly one licence-clean file", inv.filesLicenceClean === 1, String(inv.filesLicenceClean));
-  check("one invocation pair (append-nil only)", inv.pairsInvocationLevel === 1, String(inv.pairsInvocationLevel));
+  check("two licence-clean files (incl. top-level tactic)", inv.filesLicenceClean === 2, String(inv.filesLicenceClean));
+  check("one invocation pair (null-goal pair dropped)", inv.pairsInvocationLevel === 1, String(inv.pairsInvocationLevel));
+  check("null-goal pair counted separately", inv.pairsDroppedNullGoal === 1, String(inv.pairsDroppedNullGoal));
   check("declaration pair counted", inv.pairsDeclarationLevel === 1, String(inv.pairsDeclarationLevel));
 
   const missing = run(join(dir, "does-not-exist"));

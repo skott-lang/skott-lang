@@ -73,12 +73,13 @@ export function assertNoHeldOut(pairs, heldOutCrates) {
   return leaks;
 }
 
-export function buildManifest({ rev, extractorCommand, pairCount, pairsSha256, heldOutCrates, licenceCleanCount }) {
+export function buildManifest({ rev, extractorCommand, pairCount, pairsSha256, heldOutCrates, licenceCleanCount, droppedNullGoalCount = 0 }) {
   return {
     schemaVersion: 1,
     compilerRev: rev,
     extractorCommand,
     pairCount,
+    pairsDroppedNullGoal: droppedNullGoalCount,
     pairsSha256,
     licenceCleanCount,
     heldOutCrates: [...new Set(heldOutCrates)].sort(),
@@ -204,6 +205,7 @@ function main() {
     rev: args.rev,
     extractorCommand,
     pairCount: inv.pairsInvocationLevel,
+    droppedNullGoalCount: inv.pairsDroppedNullGoal ?? 0,
     pairsSha256: hashes[0],
     heldOutCrates: [...heldOutCrates],
     licenceCleanCount: inv.filesLicenceClean,

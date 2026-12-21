@@ -2,8 +2,9 @@
   "schemaVersion": 1,
   "compilerRev": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
   "extractorCommand": "node jeeves/train/extract-pairs.mjs --root /data/skott-run/e02s07/tree/rattle --out pairs.jsonl --licenses-csv LICENSES.csv --lemma-index lemma-index.jsonl",
-  "pairCount": 40468,
-  "pairsSha256": "f44587786b6c5ca69693704de5b8c256ffad778732fe36eb6abfff8c2121bb84",
+  "pairCount": 36783,
+  "pairsDroppedNullGoal": 3685,
+  "pairsSha256": "2a963da6512cb5294842b730967240bed875d7f07dfbd03e633b5f7c817b0e1d",
   "licenceCleanCount": 20353,
   "heldOutCrates": [
     "examples/chunks",

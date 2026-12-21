@@ -28,7 +28,7 @@ A pair is one tactic invocation (`grind`, `grind_qf`, `simp`, `rw`,
 ruleset aliases and hypothesis facts (`known.*`, `way.*`, ...).
 Round 2 licence/IP fix (CLAUDE.md: no upstream `.rs`/`.rt` —
 and by extension no verbatim upstream text — is committed or
-redistributed): `pairs.jsonl` (40,468 invocation-level pairs) is
+redistributed): `pairs.jsonl` (36,783 invocation-level pairs; 3,685 null-goal pairs dropped at extraction and counted in the manifest as `pairsDroppedNullGoal`) is
 generated and gitignored, never committed. The committed lock
 files are `jeeves/train/data/pairs.manifest.json` (compiler rev,
 extractor command, pair count, sha256 of the deterministic
@@ -38,7 +38,7 @@ SOURCE file: `path,licence,sha256`, 20,353 rows;
 `node jeeves/train/check-licenses.mjs` PASS and fails if
 pairs.jsonl is ever committed). Determinism was proved on r38:
 two extractor runs produced byte-identical pairs.jsonl,
-sha256 `f44587786b6c5ca69693704de5b8c256ffad778732fe36eb6abfff8c2121bb84`; verify anywhere with
+sha256 `2a963da6512cb5294842b730967240bed875d7f07dfbd03e633b5f7c817b0e1d` (round 3: null-goal pairs dropped; two r38 runs byte-identical); verify anywhere with
 `node jeeves/train/prepare-data.mjs --check --pairs <pairs.jsonl> --manifest jeeves/train/data/pairs.manifest.json`.
 Regenerate + rsync to r141 with `prepare-data.mjs --root <pinned tree> --out-dir <dir> --rev <rev> --runs 2 --sync-r141`.
 
@@ -51,11 +51,12 @@ Regenerate + rsync to r141 with `prepare-data.mjs --root <pinned tree> --out-dir
 | Excluded: Mathlib-derived | 0 |
 | Licence-clean files (SPDX Apache-2.0) | 20,226 |
 | Licence-clean files (tree Apache-2.0, no SPDX header) | 127 |
-| Files with >= 1 pair | 6,122 |
-| Pairs, invocation level | 40,468 |
+| Files with >= 1 pair | 5,608 |
+| Pairs, invocation level | 36,783 |
+| Pairs dropped (null goal, counted separately) | 3,685 |
 | Pairs, declaration level | 16,906 |
-| Pairs, unique (goal, lemmas) | 31,462 |
-| Distinct lemmas used | 6,985 |
+| Pairs, unique (goal, lemmas) | 29,511 |
+| Distinct lemmas used | 6,748 |
 
 Crate pools (dirs at the pool root holding `.antt` files):
 `library/` 9 crates / 2,086 files, `logic/` 24 / 1,984,
@@ -79,8 +80,8 @@ need none.
 
 Gate (AC0): >= 2,000 pairs AND >= 10 held-out crates.
 
-- Pairs: 40,468 invocation-level / 16,906 declaration-level /
-  31,462 unique — passes by > 8x under every counting unit.
+- Pairs: 36,783 invocation-level / 16,906 declaration-level /
+  29,511 unique — passes by > 8x under every counting unit.
 - Held-out crates: reserved below, 59 crate dirs.
 
 **Verdict: gate PASSED. Training is permitted (not run in this
@@ -93,8 +94,8 @@ verdicts and any `--help` label change wait for the AC1/AC2 eval.**
 Held-out reservation (excluded from any training split, by crate):
 all of `tests/programs/*` (54 crates) and all of `examples/*`
 (5 crates: chunks, exprc, ray_tracer, rounding, zlib) — 59 crates.
-Held-out pairs at invocation level: 1,204 (35 + 1,169); training
-pool is therefore 39,264 pairs from `library/` + `logic/` +
+Held-out pairs at invocation level: 1,083; training
+pool is therefore 35,700 pairs from `library/` + `logic/` +
 `compiler/`.
 
 ## AC3a: held-out lemma-needing cases (21)
@@ -137,13 +138,24 @@ bf16). 3-day box; schedule away from E05 benchmark timing runs
 (AC3b) and log big-model spend to `bench-ledger.json` tag
 `jeeves-spk2` with the training dates recorded here.
 
-Prerequisite (round-2 finding): on r141 `/data/bulk` is
-root-owned and unprivileged `skott` cannot create
-`/data/bulk/spk2` (no sudo). MAIN/root must first run
-`install -d -o skott -g skott /data/bulk/spk2/{data,hf-cache,ckpt,logs}`
-(or equivalent). Data is regenerated on r38 by
-`prepare-data.mjs --sync-r141` (rsyncs pairs.jsonl + manifest +
-LICENSES.csv + lemma-index.jsonl to `/data/bulk/spk2/data`).
+Prerequisite resolved (round 3): `/data/bulk/spk2/{data,hf-cache,ckpt,logs}`
+exists on r141 owned by skott, so `--require-bulk` works. Round-3
+data (36,783 pairs, sha256 `2a963da6…`) was regenerated on r38
+(two byte-identical runs) and relayed Mac-side to
+`/data/bulk/spk2/data/` (r38->r141 has no key auth); the sha256
+was verified on r141 after the copy. `train-spk2.py` now verifies
+the sha256 + pair count of `--data` against `--manifest` before
+training (exit 2 on mismatch), and persists the 3-day box start
+in `<out>/box-start.json` on first launch — the deadline is
+box-start + `--wall-clock-seconds` on every resume, so relaunching
+never extends it. `score-spk2.mjs` requires `--manifest`, asserts
+every scored pair is in a manifest held-out crate, filters
+fine-tune picks to lemma-index names (same candidate set as
+BM25; `predict-spk2.py --lemma-index` is likewise required), and
+refuses `stable` below 20 cases (`--limit-cases` runs report
+`smoke/no-verdict` only). Top-10 recall = fraction of scored
+pairs with at least one gold lemma among the top 10 picks
+(any-gold-per-pair).
 Training env: system `python3` on r141 has NO torch; use the
 E04-S04 venv `/data/skott-run/jeeves-train/venv/bin/python`
 (torch 2.5.1+cu124, transformers 4.46.3, peft 0.13.2,
@@ -154,7 +166,7 @@ Detached launch (survives the launching session; MAIN starts it):
 ```
 ssh skott@192.168.1.141
 HF_HOME=/data/bulk/spk2/hf-cache nohup bash -c \
-  '/data/skott-run/jeeves-train/venv/bin/python /data/skott-run/spk2/train-spk2.py \
+  '/data/skott-run/jeeves-train/venv/bin/python /data/bulk/spk2/train-spk2.py \
     --data /data/bulk/spk2/data/pairs.jsonl \
     --manifest /data/bulk/spk2/data/pairs.manifest.json \
     --base Qwen/Qwen2.5-1.5B-Instruct \
@@ -169,7 +181,8 @@ inside; 0 = trained). `train-spk2.py` QLoRA-SFTs (goal -> lemmas)
 with a manifest held-out split guard (fail-closed), Trainer
 checkpoints every 200 steps under `--out` (`--resume auto`
 resumes the last one), and stops cleanly at the 3-day wall clock
-(`--wall-clock-seconds`, default 259200).
+(`--wall-clock-seconds`, default 259200, measured from the
+persisted box start under `--out`).
 
 Eval after training (AC1/AC2/AC3):
 
@@ -182,6 +195,7 @@ Eval after training (AC1/AC2/AC3):
 # 2) score both arms, write this file's results block + ledger
 node jeeves/eval/score-spk2.mjs \
   --pairs <heldout-pairs.jsonl> \
+  --manifest /data/bulk/spk2/data/pairs.manifest.json \
   --lemma-index /data/bulk/spk2/data/lemma-index.jsonl \
   --cases jeeves/eval/spk2-cases.jsonl \
   --finetune-predictions predictions.jsonl \
@@ -194,7 +208,8 @@ embedding baseline), held-out top-10 recall on the 59 reserved
 crates, repair rounds with (fine-tune rank) vs without
 (BM25-only) on the 21 AC3a cases, and per-case `triage_repair`
 strategies from the closed Decision enum. Verdict rule (AC2):
-stable only if top-10 recall >= 30% AND repair rounds fall;
+stable only if top-10 recall >= 30%, repair rounds fall, and
+>= 20 cases were scored;
 otherwise `experimental`, BM25 stays, and the label lands in
 `E04-duty-verdicts.json`, `packages/jeeves/src/duty.ts` and
 `--help` in that round. (AC3c rerank wiring follows the verdict.)
@@ -225,3 +240,24 @@ writable tree and omitted `--require-bulk`):
   model quality; **no AC2 verdict is taken from the smoke**
   (the experimental label lands only if the full-training eval
   misses the bar).
+
+## Smoke (round 3, r141 — manifest binding proof, not a result)
+
+Run 2026-12-21 on r141 under `/data/bulk/spk2/smoke` with
+`--require-bulk`, against the round-3 data (sha256 verified on
+r141 after the Mac relay copy):
+
+- Train `--limit 200 --max-steps 20` QLoRA fp16 exit 0;
+  `TRAIN_RESULT pairs_total=36783 held_out_dropped=1083`
+  with `pairs_sha256=2a963da6…`, checkpoint-20 +
+  `box-start.json` written under the smoke `--out`.
+- Predict (required `--lemma-index`) on 5 held-out pairs + 5
+  cases exit 0, 10 predictions.
+- Score with `--manifest` exit 0: recall 0.0000/0.0000,
+  rounds 55/55, verdict `smoke/no-verdict` (5 cases < 20);
+  ledger entry tag stayed `jeeves-spk2` even with
+  `--spend-json '{"tag":"evil"…}'`. Negative control: scoring
+  the full `pairs.jsonl` (train pool included) was refused
+  exit 1 by the manifest held-out assertion.
+
+Full training was NOT started (MAIN launches per the plan above).
