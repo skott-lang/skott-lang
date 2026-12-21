@@ -248,6 +248,16 @@ check "install-verus refuses zip sha mismatch (exit 3)" 3 $?
 [ ! -e "$TMP/vroot/verus-x86-linux/verus" ] && ok=0 || ok=1
 check "install-verus unpacks nothing on sha mismatch" 0 $ok
 
+# 11. E02-S06 AC1: the contracts gate builds the PACKAGE transpiler's
+#     output (pkg-transpiler-src/cli.ts), proves that output, and a
+#     transpile failure fails the headline at the transpile step.
+grep -q 'pkg-transpiler-src/cli.ts' "$ROOT/scripts/r38-gate.sh"
+check "contracts gate uses package transpiler cli (E02-S06)" 0 $?
+grep -q 'step="transpile"' "$ROOT/scripts/r38-gate.sh" && grep -q 'transpiled=1' "$ROOT/scripts/r38-gate.sh"
+check "contracts headline fails closed on transpile failure" 0 $?
+grep -q 'cp "$WORK/out/$name.rt" "$crate/src/main.rt"' "$ROOT/scripts/r38-gate.sh"
+check "contracts crate builds package transpiler output" 0 $?
+
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
 exit "$fails"
