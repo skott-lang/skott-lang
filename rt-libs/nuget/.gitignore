@@ -1,0 +1,6 @@
+# Built native library and NuGet build output (E07-S03 AC6):
+# the .so is built on r38 and copied in by build-package.sh.
+SkottLang.Json/runtimes/linux-x64/native/libskott_json.so
+**/bin/
+**/obj/
+*.nupkg
