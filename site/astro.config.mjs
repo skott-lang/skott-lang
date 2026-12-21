@@ -25,10 +25,16 @@ function mockGuard(dirPath) {
   }
 }
 
+/** SITE_BASE (E06-S01 AC1): '/skott-lang/' on GitHub Pages, '/' for a custom domain or local dev. Normalised to leading+trailing slash. */
+function siteBase() {
+  const raw = (process.env.SITE_BASE ?? '/').trim();
+  const withLead = raw.startsWith('/') ? raw : `/${raw}`;
+  return withLead.endsWith('/') ? withLead : `${withLead}/`;
+}
+
 export default defineConfig({
-  redirects: {
-    '/docs/': '/docs/getting-started/',
-  },
+  output: 'static',
+  base: siteBase(),
   integrations: [
     svelte(),
     {

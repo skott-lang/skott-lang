@@ -2,16 +2,17 @@
 /** Gallery-only frame. on="still": brightest-still band (bg layer clipped, content shadow unclipped); on="live": plain flow. Title/caption always sit on a glass chip so they stay readable over bright frames. */
 interface Props { on?: 'still' | 'live'; title?: string; caption?: string; class?: string }
 const { on = 'live', title, caption, class: cls = '' } = Astro.props;
+const baseUrl = import.meta.env.BASE_URL.endsWith('/') ? import.meta.env.BASE_URL : import.meta.env.BASE_URL + '/';
 ---
 <figure class={`relative ${cls}`}>
   {on === 'still' && (
     <span class="absolute inset-0 overflow-hidden rounded-md" aria-hidden="true">
-      <img src="/stills/still-L04.jpg" alt="" class="h-full w-full object-cover" />
+      <img src={`${baseUrl}stills/still-L04.jpg`} alt="" class="h-full w-full object-cover" />
     </span>
   )}
   <div class={`relative min-w-0 ${on === 'still' ? 'p-5 sm:p-8' : ''}`}>
-    {title && <figcaption class="mb-3"><span class="glass-chip inline-flex rounded-[15px] px-3 py-2 font-mono text-caption text-ink-100">{title}</span></figcaption>}
+    {title && <figcaption class="mb-3"><span class="glass-chip inline-flex rounded-full px-3 py-2 font-mono text-caption text-ink-100">{title}</span></figcaption>}
     <slot />
-    {caption && <p class="mt-3"><span class="glass-chip inline-flex rounded-[15px] px-3 py-2 font-sans text-caption text-ink-100">{caption}</span></p>}
+    {caption && <p class="mt-3"><span class="glass-chip inline-flex rounded-full px-3 py-2 font-sans text-caption text-ink-100">{caption}</span></p>}
   </div>
 </figure>

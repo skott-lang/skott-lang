@@ -71,7 +71,17 @@ export function getBenchResults(): BenchResults | null {
 
 export function getDocs(): DocPage[] {
   // MOCK: E06-S06 replaces this import (docs collection)
-  return [...docsFixture].sort((a, b) => a.order - b.order);
+  // Fixture prose links are written root-relative; rebase them under SITE_BASE here (the seam).
+  return [...docsFixture]
+    .sort((a, b) => a.order - b.order)
+    .map((d) => ({
+      ...d,
+      blocks: d.blocks.map((b) =>
+        'html' in b && typeof b.html === 'string'
+          ? { ...b, html: b.html.replace(/href="\//g, `href="${base}/`) }
+          : b,
+      ),
+    }));
 }
 
 export function getDoc(slug: string): DocPage | undefined {
