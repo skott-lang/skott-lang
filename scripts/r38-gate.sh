@@ -42,7 +42,8 @@ case "$SET" in
   so-build) DIR=so-build; BAR=0 ;;  # E07-S01 SPK9 step 0 (own block below)
   json) DIR=json; BAR=0 ;;  # E07-S02 JSON core (own block below)
   json-boundary) DIR=json-boundary; BAR=0 ;;  # E07-S02 boundary runs on r141 (own block below)
-  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build|json|json-boundary" >&2; exit 2 ;;
+  incremental) DIR=incremental; BAR=0 ;;  # E05-S01 SPK11 timings (guard below; timings land with S01)
+  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build|json|json-boundary|incremental" >&2; exit 2 ;;
 esac
 
 # Fork-PR guard: never run on CI for a fork PR.
@@ -58,6 +59,20 @@ if [ "${CI:-}" = "true" ] && [ "${GITHUB_EVENT_NAME:-}" = "pull_request" ]; then
 fi
 
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
+
+# E05-S03 AC2a: the benchmark host decision is a human prerequisite.
+# While docs/bench-host.md is absent this gate fails closed (exit 3)
+# before any ssh, for every set; SKOTT_BENCH_HOST_DOC overrides the
+# path (used by scripts/r38-gate.test.sh to exercise the absent leg).
+BENCH_HOST_DOC="${SKOTT_BENCH_HOST_DOC:-$ROOT/docs/bench-host.md}"
+if [ ! -f "$BENCH_HOST_DOC" ]; then
+  echo "r38-gate: docs/bench-host.md absent ($BENCH_HOST_DOC); benchmark host decision not recorded — E05-S01+ blocked (exit 3)" >&2
+  exit 3
+fi
+if [ "$SET" = incremental ]; then
+  echo "r38-gate: incremental proved-build timings are E05-S01 (not implemented in this script yet); host decision recorded in $BENCH_HOST_DOC" >&2
+  exit 3
+fi
 HOST="${SKOTT_R38_HOST:-192.168.1.40}"
 SSH="ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR skott@$HOST"
 GATE_DIR="/data/skott-run/skott-gate"
