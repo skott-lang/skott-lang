@@ -1,0 +1,54 @@
+# Grammar coverage (grammar-v1)
+
+Generated from the `PRODUCTIONS` registry in `packages/transpiler/src/parser.ts`
+by `pnpm --filter transpiler gen-table`. Do not edit by hand: CI regenerates
+and diffs this file, so a stale table fails the build.
+
+Productions: 40 (one row per registry entry; alias spellings are surface-grammar productions in their own rows).
+
+Status: `lowered` = Skott spelling lowers to the Rattle form; `passthrough` =
+accepted and emitted as written; `rejected` = raises a `SKOTT-T1xx` diagnostic
+with a span (alias policy, E02-S03 AC2).
+
+| Production | Status | Syntax | Notes |
+| --- | --- | --- | --- |
+| `parseFile` | lowered | `file := item*` | Top level items in source order. |
+| `parseAttrs` | passthrough | `#![...] / #[...]` | Attributes emitted verbatim. |
+| `parseItem` | lowered | `item := pub? (namespace \| mod \| using \| record \| enum \| trait \| impl \| const \| type \| fn)` | Dispatches on the leading keyword; unknown items are a parse error. |
+| `parseItemList` | lowered | `items until '}'` | Module bodies. |
+| `parseUsePath` | lowered | `using a::b::{c, d};` | Emits Rust `use` with the leading namespace snake-cased. |
+| `parseRecord` | lowered | `record Name<T> { f: T, ... } / record Name(T, ...); / record Name {}` | Emits `struct`; an empty field list is a unit struct (`struct Name;`). Fields snake-cased. |
+| `parseEnum` | lowered | `enum Name { V, V(T), V { f: T } }` | Variants keep PascalCase; struct-variant fields snake-cased. |
+| `parseTrait` | lowered | `trait Name<T>: Supers { ... }` | Super-trait bounds pass through raw. |
+| `parseImpl` | lowered | `impl<T> Head { ... } / impl<T> Trait for Head where ... { ... }` | Inline impl bounds stay inline, except a bound carrying an associated-type binding (`Mul<Output = T>`) which lowers to a `where` clause; a written `where` passes through. Associated types keep `type X = T;`. |
+| `parseWhereClause` | passthrough | `where T: Bound + Bound2` | Bounds captured raw up to the body block and emitted verbatim. |
+| `tryParseFn` | lowered | `(pub)? (total\|partial\|static\|mut\|own)* fn Name<T>(params): Ret requires/ensures ... { }` | `total` emits #[total]; `mut fn` = &mut self; implicit method receiver = &self; `static fn` = no receiver; `own fn Name(this, ...)` = owned self (`mut self` when the body mutates through this). Contracts lower per docs/contract-subset.md. An iterator factory (`fn CollatzChain(..): Collatz` building a Collatz that implements Iterator) emits as `fn collatz(..) -> impl Iterator<Item = ..>` with call sites renamed. |
+| `parseParam` | lowered | `(in\|ref)? (mut)? name: Type` | `in T` = &T, `ref T` = &mut T; lifetimes retained. Receiver spellings: see alias rows. |
+| `parseType` | lowered | `Type := path<args> \| (tuple) \| [T] \| [T; len] \| dyn T \| in T \| ref T` | Array lengths may be identifiers or numeric literals. Numeric consts used only as lengths are inlined and their declarations dropped. A complex type used (>=3x) only as whole parameter/let types under one binding name factors into a synthesised `type Name = ...;` alias. |
+| `parseTypeArg` | lowered | `generic argument (type \| lifetime \| number)` | Associated bindings (Item = T) pass through the type parser. |
+| `parseBlock` | lowered | `{ stmt* }` |  |
+| `parseStmt` | lowered | `let (mut)? pat (: Type)? (= expr)? (else block)?; \| return expr?; \| break/continue; \| expr;?` | `break <value>` is outside the subset and rejected. |
+| `parseExpr` | lowered | `assignment expression` | Entry point delegating to parseAssign. |
+| `parseAssign` | lowered | `expr (:= \| += \| -= \| *= \| /= \| %= \| <<= \| >>=) expr` | Right-associative. |
+| `parseRange` | lowered | `lo..hi \| lo..=hi \| ..hi \| lo..` | Leading-elision ranges (`..hi`) pass through; an index range starting at literal 0 elides the 0 (s[0..n] -> s[..n]). |
+| `parseBinary` | lowered | `Pratt binary operators incl. `as` casts` | Contract clauses remap &&/\|\|/==/<=/>= to AnTT operators at emit time. |
+| `parseUnary` | lowered | `(- \| ! \| *) expr \| (in\|ref) expr` | `in e` = &e, `ref e` = &mut e. |
+| `parsePostfix` | lowered | `expr (call \| index \| ? \| .field \| .method(args) \| .Method<args>(args))` | Turbofish with or without `::`. Method/field names snake-cased. |
+| `tryParseClosureParen` | lowered | `(a, b) => body` | Speculative: only a parenthesised bare-name list followed by `=>` is a closure. Dereferences of a closure parameter in the body hoist onto the emitted Rust pattern ((n) => f[*n] emits \|&n\| f[n]; **x likewise becomes &&x). |
+| `parsePrimary` | lowered | `literals \| paths \| tuples \| arrays \| [elem; len] \| struct literals \| macros \| if/while/for/loop/block \| closures` | Array repeat `[elem; len]` lowers verbatim. Macros are captured as balanced token runs and re-emitted with the casing/borrow token rewrite. `this`/PascalCase fields and free functions snake-case at emit time. |
+| `parseIf` | lowered | `if (let pat = expr)? { } (else (if \| { }))?` | Emits Rust if / if let. |
+| `parseMatch` | lowered | `switch (expr) { pat (if guard)? => body, ... }` | Emits Rust `match`; guards and or-patterns supported. |
+| `parsePattern` | lowered | `ident \| _ \| literal/range \| (tuple) \| [slice] \| &pat \| Path(args) \| Path { fields } \| a \| b` | `mut pat` and `ref pat` bind mutably. |
+| `parseSource` | lowered | `whole file` | Public entry point: lex + parseFile. |
+| `alias:match` | passthrough | `match expr { ... }` | Rust `match` spelling accepted as-is (emits `match`); the native Skott spelling is `switch`. SKOTT-T101 reserved, unused. |
+| `alias:pipe-closure` | rejected | `\|a, b\| body` | SKOTT-T102 with span; write `(a, b) => body`. |
+| `alias:amp-type` | rejected | `&T / &mut T (types and parameters)` | SKOTT-T103 with span; write `in T` / `ref T`. `&pat` patterns and `&e` borrow expressions are not this alias. |
+| `alias:arrow-return` | rejected | `fn f(...) -> T` | SKOTT-T104 with span; write `): T`. |
+| `alias:struct` | rejected | `struct Name { ... }` | SKOTT-T105 with span; write `record`. |
+| `alias:use` | rejected | `use a::b;` | SKOTT-T106 with span; write `using`. |
+| `alias:owned-receiver-bare-this` | rejected | `fn f(this, ...)` | SKOTT-T110 with span; the one owned form is `own fn Name(this, ...)`. |
+| `alias:owned-receiver-own-without-this` | rejected | `own fn f(...)` | SKOTT-T111 with span; `own fn` requires the explicit `(this, ...)` receiver parameter. |
+| `alias:receiver-rust-self` | rejected | `(self) / (&self) / (&mut self) / (mut self) / (&this)` | SKOTT-T112 with span; receivers are implicit, `mut fn`, `static fn`, or `own fn Name(this, ...)`. |
+| `alias:receiver-ref-this` | rejected | `(ref this)` | SKOTT-T113 with span; write `mut fn Name(...)`. |
+| `alias:receiver-mut-static-this` | rejected | `mut fn f(this) / static fn f(this)` | SKOTT-T114 with span; `mut fn`/`static fn` take no receiver parameter. |
+| `alias:receiver-in-this` | passthrough | `(in 'a this)` | Shared receiver with a named lifetime, emitted as `&'a self`; kept because the lifetime is load-bearing. The unadorned `(in this)` also passes through as &self. |

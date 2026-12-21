@@ -1,10 +1,10 @@
 // Held-out golden tests (E02-S02 AC1, as amended): all 16 held-out corpus
 // programs run against the upstream originals from the sha256-verified
-// cache (./originals.ts). Token-equal programs print PASS, the rest DIFF
-// (the spike parser lacks e.g. `mut self`, `where`, `[x; n]`, closures);
-// 16/16 token-equal is NOT required here (moved to E02-S03 AC5). The
-// token-equal count is printed and must not drop below the committed
-// baseline in ./heldout-baseline.json.
+// cache (./originals.ts). E02-S03 AC5: all 16 programs are token-equal
+// with 0 failures (`mut self`, `where`, `[x; n]`, closures and the other
+// port spellings lower per docs/grammar-coverage.md). The token-equal
+// count is printed and must not drop below the committed baseline (16)
+// in ./heldout-baseline.json.
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
