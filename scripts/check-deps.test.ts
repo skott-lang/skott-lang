@@ -94,6 +94,30 @@ test("failing fixture: a tree adding such an import makes check-deps exit non-ze
   assert.equal(good.status, 0, good.stderr);
 });
 
+test("cap F1 sibling: an unreadable subdir inside an existing src tree fails check-deps (never a truncated-scan pass)", async (t) => {
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    t.skip("chmod 0o000 is ineffective as root");
+    return;
+  }
+  const { spawnSync } = await import("node:child_process");
+  const { chmodSync, mkdtempSync, mkdirSync, writeFileSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const { join } = await import("node:path");
+  const root = mkdtempSync(join(tmpdir(), "skott-check-deps-unreadable-"));
+  const src = join(root, "packages", "cli", "src");
+  mkdirSync(join(src, "secret"), { recursive: true });
+  writeFileSync(join(src, "index.ts"), "export const ok = 1;\n");
+  writeFileSync(join(src, "secret", "hidden.ts"), "export const hidden = 1;\n");
+  const script = new URL("./check-deps.ts", import.meta.url).pathname;
+  chmodSync(join(src, "secret"), 0o000);
+  try {
+    const bad = spawnSync(process.execPath, [script, root], { encoding: "utf8" });
+    assert.notEqual(bad.status, 0, "scan failure must not exit 0 on a truncated tree");
+  } finally {
+    chmodSync(join(src, "secret"), 0o755);
+  }
+});
+
 test("non-literal dynamic import fails closed (round-2 regression)", () => {
   const violations = checkFiles([
     file("cli", 'const spec = "node:child_process"; const m = await import(spec);\n'),
