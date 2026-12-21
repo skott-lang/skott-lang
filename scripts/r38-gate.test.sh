@@ -363,6 +363,12 @@ if grep -q '{{#include ' "$ROOT/bench-tasks/guides/verus.md"; then ok=1; else ok
 check "verus guide has no unexpanded mdBook include (static pin)" 0 $ok
 grep -q 'host=r141 build_host=r38' "$ROOT/scripts/bench-run-r141.sh" && grep -q 'bench-run-r141' "$ROOT/docs/gates/M4-bench-tasks.md"
 check "r141 run driver records build_host=r38 rows (static pin)" 0 $?
+# Behavioural: with ssh stubbed to fail, the r141 driver must fail
+# closed (exit 3, missing r38-built binary) — never fabricate rows.
+RUN_STUB="$TMP/run-stubbin"; mkdir -p "$RUN_STUB"
+printf '#!/bin/sh\nexit 1\n' > "$RUN_STUB/ssh"; chmod +x "$RUN_STUB/ssh"
+PATH="$RUN_STUB:$PATH" bash "$ROOT/scripts/bench-run-r141.sh" tempband >/dev/null 2>&1
+check "bench-run-r141 fails closed (exit 3) when r38 binary unreachable" 3 $?
 
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
