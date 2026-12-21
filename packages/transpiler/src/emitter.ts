@@ -1363,7 +1363,9 @@ export function emit(ast: FileAst, sourceText?: string): TranspileResult {
   const lexGenerated = (part: string): { v: string; col: number }[] => {
     if (!/[≡≢×∨≤≥∧⊎∀∃→]/.test(part)) {
       try {
-        return lex(part).filter((t) => t.t !== "eof").map((t) => ({ v: t.v, col: t.col }));
+        return lex(part)
+          .filter((t) => t.t !== "eof")
+          .map((t) => ({ v: t.v, col: t.col }));
       } catch (err) {
         console.error("[emitter.emit] generated line did not lex; tolerant scan", err);
       }
@@ -1399,12 +1401,19 @@ export function emit(ast: FileAst, sourceText?: string): TranspileResult {
         if (srcCol < 0) {
           srcCol = Math.min(genCol, srcContent.length + 1);
         }
-        const srcEndCol = srcContent.length > 0
-          ? Math.max(srcCol, Math.min(srcCol + tok.v.length, srcContent.length + 1))
-          : srcCol + tok.v.length;
+        const srcEndCol =
+          srcContent.length > 0
+            ? Math.max(srcCol, Math.min(srcCol + tok.v.length, srcContent.length + 1))
+            : srcCol + tok.v.length;
         segments.push({
-          genLine, genCol, genEndLine: genLine, genEndCol,
-          srcLine: c.src, srcCol, srcEndLine: c.src, srcEndCol,
+          genLine,
+          genCol,
+          genEndLine: genLine,
+          genEndCol,
+          srcLine: c.src,
+          srcCol,
+          srcEndLine: c.src,
+          srcEndCol,
         });
       }
       cursorBySrcLine.set(c.src, cursor);
@@ -1440,10 +1449,14 @@ export function emit(ast: FileAst, sourceText?: string): TranspileResult {
               endCol: Math.max(...chunkSegs.map((s) => s.srcEndCol)),
             };
         segments.splice(chunkSegStart, 0, {
-          genLine: genSpan0.startLine, genCol: genSpan0.startCol,
-          genEndLine: genSpan0.endLine, genEndCol: genSpan0.endCol,
-          srcLine: srcSpan0.startLine, srcCol: srcSpan0.startCol,
-          srcEndLine: srcSpan0.endLine, srcEndCol: srcSpan0.endCol,
+          genLine: genSpan0.startLine,
+          genCol: genSpan0.startCol,
+          genEndLine: genSpan0.endLine,
+          genEndCol: genSpan0.endCol,
+          srcLine: srcSpan0.startLine,
+          srcCol: srcSpan0.startCol,
+          srcEndLine: srcSpan0.endLine,
+          srcEndCol: srcSpan0.endCol,
         });
       }
     }

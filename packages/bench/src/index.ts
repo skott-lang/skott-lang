@@ -2,11 +2,7 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { posix } from "node:path";
 import { z } from "zod";
-import {
-  ToolchainPinsSchema,
-  type BenchArm,
-  type ToolchainPins,
-} from "@skott-lang/protocol";
+import { ToolchainPinsSchema, type BenchArm, type ToolchainPins } from "@skott-lang/protocol";
 
 /** Benchmark harness (E05). Run/entry points land in later E05 stories. */
 export const PACKAGE_NAME = "@skott-lang/bench" as const;
@@ -29,28 +25,43 @@ export function normalizeToolchainPath(path: string): string {
   return normalized.length > 1 ? normalized.replace(/\/+$/, "") : normalized;
 }
 
-const toolchainPathFields = ["verusBinary", "z3Binary", "releaseZip", "rustcBinary", "verusRustupHome", "verusCargoHome", "rattleRustupHome", "rattleCargoHome"] as const;
+const toolchainPathFields = [
+  "verusBinary",
+  "z3Binary",
+  "releaseZip",
+  "rustcBinary",
+  "verusRustupHome",
+  "verusCargoHome",
+  "rattleRustupHome",
+  "rattleCargoHome",
+] as const;
 
-export const ToolchainPathsSchema = z.strictObject({
-  verusBinary: z.string().min(1),
-  z3Binary: z.string().min(1),
-  /** Path of the downloaded release zip on the run host. Required: dropping it must not silently drop the zip checksum check (AC1). */
-  releaseZip: z.string().min(1),
-  rustcBinary: z.string().min(1),
-  verusRustupHome: z.string().min(1),
-  verusCargoHome: z.string().min(1),
-  verusToolchain: z.string().min(1),
-  rattleRustupHome: z.string().min(1),
-  rattleCargoHome: z.string().min(1),
-  rattleToolchain: z.string().min(1),
-}).superRefine((p, ctx) => {
-  for (const field of toolchainPathFields) {
-    const value = p[field];
-    if (!posix.isAbsolute(value) || normalizeToolchainPath(value) !== value) {
-      ctx.addIssue({ code: "custom", path: [field], message: `${field} must be an absolute, normalized path (no .., ., // or trailing /)` });
+export const ToolchainPathsSchema = z
+  .strictObject({
+    verusBinary: z.string().min(1),
+    z3Binary: z.string().min(1),
+    /** Path of the downloaded release zip on the run host. Required: dropping it must not silently drop the zip checksum check (AC1). */
+    releaseZip: z.string().min(1),
+    rustcBinary: z.string().min(1),
+    verusRustupHome: z.string().min(1),
+    verusCargoHome: z.string().min(1),
+    verusToolchain: z.string().min(1),
+    rattleRustupHome: z.string().min(1),
+    rattleCargoHome: z.string().min(1),
+    rattleToolchain: z.string().min(1),
+  })
+  .superRefine((p, ctx) => {
+    for (const field of toolchainPathFields) {
+      const value = p[field];
+      if (!posix.isAbsolute(value) || normalizeToolchainPath(value) !== value) {
+        ctx.addIssue({
+          code: "custom",
+          path: [field],
+          message: `${field} must be an absolute, normalized path (no .., ., // or trailing /)`,
+        });
+      }
     }
-  }
-});
+  });
 export type ToolchainPaths = z.infer<typeof ToolchainPathsSchema>;
 
 export const BenchManifestSchema = z.strictObject({
@@ -117,7 +128,11 @@ export async function preflightToolchainPins(
   const fileCheck = async (label: string, path: string, want: string): Promise<void> => {
     try {
       const got = await sha256File(path);
-      checks.push({ label, ok: got === want, detail: got === want ? `${path} sha256 ${got}` : `${path} sha256 ${got} != pinned ${want}` });
+      checks.push({
+        label,
+        ok: got === want,
+        detail: got === want ? `${path} sha256 ${got}` : `${path} sha256 ${got} != pinned ${want}`,
+      });
     } catch (error) {
       console.error(`[bench.preflightToolchainPins] cannot read ${label} at ${path}`, error);
       checks.push({ label, ok: false, detail: `${path} unreadable (pinned ${want})` });
@@ -133,15 +148,21 @@ export async function preflightToolchainPins(
   checks.push({
     label: "rustc-version-output",
     ok: outSha === pins.rust.rustcVersionOutputSha256,
-    detail: outSha === pins.rust.rustcVersionOutputSha256 ? `rustc -vV sha256 ${outSha}` : `rustc -vV sha256 ${outSha} != pinned ${pins.rust.rustcVersionOutputSha256}`,
+    detail:
+      outSha === pins.rust.rustcVersionOutputSha256
+        ? `rustc -vV sha256 ${outSha}`
+        : `rustc -vV sha256 ${outSha} != pinned ${pins.rust.rustcVersionOutputSha256}`,
   });
 
   const wantVersion = pins.rust.toolchain.split("-")[0] ?? "";
-  const versionAgrees = wantVersion.length > 0 && options.rustcVersionOutput.includes(`rustc ${wantVersion}`);
+  const versionAgrees =
+    wantVersion.length > 0 && options.rustcVersionOutput.includes(`rustc ${wantVersion}`);
   checks.push({
     label: "rustc-version-agreement",
     ok: versionAgrees,
-    detail: versionAgrees ? `rustc -vV reports ${wantVersion}` : `rustc -vV does not report pinned version ${wantVersion}`,
+    detail: versionAgrees
+      ? `rustc -vV reports ${wantVersion}`
+      : `rustc -vV does not report pinned version ${wantVersion}`,
   });
 
   const mismatches = checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.detail}`);
@@ -170,14 +191,17 @@ export function armToolchainEnv(manifest: BenchManifest, arm: BenchArm): Record<
     rattleCargoHome: normalizeToolchainPath(raw.rattleCargoHome),
     verusBinary: normalizeToolchainPath(raw.verusBinary),
   };
-  const overlaps = (a: string, b: string): boolean => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  const overlaps = (a: string, b: string): boolean =>
+    a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
   if (
     overlaps(p.verusRustupHome, p.rattleRustupHome) ||
     overlaps(p.verusCargoHome, p.rattleCargoHome) ||
     overlaps(p.verusRustupHome, p.rattleCargoHome) ||
     overlaps(p.verusCargoHome, p.rattleRustupHome)
   ) {
-    throw new Error("armToolchainEnv: verus and rattle toolchain roots overlap; refusing to build an arm env (fail closed)");
+    throw new Error(
+      "armToolchainEnv: verus and rattle toolchain roots overlap; refusing to build an arm env (fail closed)",
+    );
   }
   if (arm === "verus") {
     return {
@@ -197,10 +221,19 @@ export function armToolchainEnv(manifest: BenchManifest, arm: BenchArm): Record<
 }
 
 /** Parse the load averages out of `uptime` output; throws on anything malformed (boundary validation). */
-export function parseUptimeLoad(uptimeText: string): { load1m: number; load5m: number; load15m: number } {
-  const m = /load averages?:\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)/.exec(uptimeText);
+export function parseUptimeLoad(uptimeText: string): {
+  load1m: number;
+  load5m: number;
+  load15m: number;
+} {
+  const m =
+    /load averages?:\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)/.exec(
+      uptimeText,
+    );
   if (m === null) {
-    throw new RangeError(`parseUptimeLoad: no load average in ${JSON.stringify(uptimeText.slice(0, 120))}`);
+    throw new RangeError(
+      `parseUptimeLoad: no load average in ${JSON.stringify(uptimeText.slice(0, 120))}`,
+    );
   }
   const load1m = Number(m[1]);
   const load5m = Number(m[2]);
@@ -213,13 +246,23 @@ export function parseUptimeLoad(uptimeText: string): { load1m: number; load5m: n
 
 /** AC3: above the recorded threshold the CPU-seconds fallback applies. */
 export function needsCpuSecondsFallback(load1m: number, thresholdLoad1m: number): boolean {
-  if (!Number.isFinite(load1m) || load1m < 0 || !Number.isFinite(thresholdLoad1m) || thresholdLoad1m <= 0) {
-    throw new RangeError(`needsCpuSecondsFallback: invalid load ${load1m} / threshold ${thresholdLoad1m}`);
+  if (
+    !Number.isFinite(load1m) ||
+    load1m < 0 ||
+    !Number.isFinite(thresholdLoad1m) ||
+    thresholdLoad1m <= 0
+  ) {
+    throw new RangeError(
+      `needsCpuSecondsFallback: invalid load ${load1m} / threshold ${thresholdLoad1m}`,
+    );
   }
   return load1m > thresholdLoad1m;
 }
 
-export function timingBasisForLoad(load1m: number, thresholdLoad1m: number): "wall" | "cpu-seconds" {
+export function timingBasisForLoad(
+  load1m: number,
+  thresholdLoad1m: number,
+): "wall" | "cpu-seconds" {
   return needsCpuSecondsFallback(load1m, thresholdLoad1m) ? "cpu-seconds" : "wall";
 }
 

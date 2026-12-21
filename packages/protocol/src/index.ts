@@ -58,9 +58,7 @@ export const ContractLinkSchema = z.strictObject({
 });
 export type ContractLink = z.infer<typeof ContractLinkSchema>;
 
-const sha256HexSchema = z
-  .string()
-  .regex(/^[0-9a-f]{64}$/, "sha256 must be 64 lowercase hex chars");
+const sha256HexSchema = z.string().regex(/^[0-9a-f]{64}$/, "sha256 must be 64 lowercase hex chars");
 
 export const SourceMapV1Schema = z
   .strictObject({
@@ -92,8 +90,7 @@ export const SourceMapV1Schema = z
       }
       if (
         prev !== null &&
-        (seg.genLine < prev.genLine ||
-          (seg.genLine === prev.genLine && seg.genCol < prev.genCol))
+        (seg.genLine < prev.genLine || (seg.genLine === prev.genLine && seg.genCol < prev.genCol))
       ) {
         ctx.addIssue({
           code: "custom",
@@ -150,11 +147,7 @@ function posCmp(aLine: number, aCol: number, bLine: number, bCol: number): numbe
  * (start == end) is enclosed when it lies in `[genStart, genEnd)`;
  * a non-empty span must lie within `[genStart, genEnd]`.
  */
-export function mapDiagnostic(
-  map: SourceMapV1,
-  rtSpan: Span,
-  rtText?: string,
-): MappedRtSpan {
+export function mapDiagnostic(map: SourceMapV1, rtSpan: Span, rtText?: string): MappedRtSpan {
   if (map === null || typeof map !== "object" || !Array.isArray(map.segments)) {
     throw new TypeError("mapDiagnostic: map must be a SourceMapV1 with a segments array");
   }
@@ -179,12 +172,10 @@ export function mapDiagnostic(
     let enclosed: boolean;
     if (isPoint) {
       enclosed =
-        afterStart &&
-        posCmp(rtSpan.startLine, rtSpan.startCol, seg.genEndLine, seg.genEndCol) < 0;
+        afterStart && posCmp(rtSpan.startLine, rtSpan.startCol, seg.genEndLine, seg.genEndCol) < 0;
     } else {
       enclosed =
-        afterStart &&
-        posCmp(rtSpan.endLine, rtSpan.endCol, seg.genEndLine, seg.genEndCol) <= 0;
+        afterStart && posCmp(rtSpan.endLine, rtSpan.endCol, seg.genEndLine, seg.genEndCol) <= 0;
     }
     if (!enclosed) continue;
     const size: [number, number] = [seg.genEndLine - seg.genLine, seg.genEndCol - seg.genCol];
@@ -892,9 +883,17 @@ export type BenchMedianTokenBuckets = z.infer<typeof BenchMedianTokenBucketsSche
 export const BenchTokenBucketsSchema = z
   .strictObject(benchTokenBucketsShape)
   .superRefine((b, ctx) => {
-    const sum = b.inputUncachedTokens + b.cacheWriteTokens + b.cacheReadTokens + b.outputTokens + b.reasoningTokens;
+    const sum =
+      b.inputUncachedTokens +
+      b.cacheWriteTokens +
+      b.cacheReadTokens +
+      b.outputTokens +
+      b.reasoningTokens;
     if (sum !== b.totalTokens) {
-      ctx.addIssue({ code: "custom", message: `totalTokens (${b.totalTokens}) must equal the bucket sum (${sum})` });
+      ctx.addIssue({
+        code: "custom",
+        message: `totalTokens (${b.totalTokens}) must equal the bucket sum (${sum})`,
+      });
     }
   });
 export type BenchTokenBuckets = z.infer<typeof BenchTokenBucketsSchema>;
@@ -964,20 +963,47 @@ export const BenchResultSchema = z
   })
   .superRefine((r, ctx) => {
     if (r.success !== (r.status === "succeeded")) {
-      ctx.addIssue({ code: "custom", path: ["success"], message: "success must be true exactly when status is succeeded" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["success"],
+        message: "success must be true exactly when status is succeeded",
+      });
     }
     if (r.success && r.failureReasons.length > 0) {
-      ctx.addIssue({ code: "custom", path: ["failureReasons"], message: "a succeeded run carries no failure reasons" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["failureReasons"],
+        message: "a succeeded run carries no failure reasons",
+      });
     }
     if (!r.success && r.failureReasons.length === 0) {
-      ctx.addIssue({ code: "custom", path: ["failureReasons"], message: "a failed/capped run must list its failure reasons" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["failureReasons"],
+        message: "a failed/capped run must list its failure reasons",
+      });
     }
     const above = r.hostLoad.loadAverage1m > r.hostLoad.thresholdLoad1m;
     if (r.timingBasis === "cpu-seconds") {
-      if (!above) ctx.addIssue({ code: "custom", path: ["hostLoad"], message: "cpu-seconds basis requires loadAverage1m above thresholdLoad1m" });
-      if (r.cpuSeconds === undefined) ctx.addIssue({ code: "custom", path: ["cpuSeconds"], message: "cpu-seconds basis requires cpuSeconds beside wall time" });
+      if (!above)
+        ctx.addIssue({
+          code: "custom",
+          path: ["hostLoad"],
+          message: "cpu-seconds basis requires loadAverage1m above thresholdLoad1m",
+        });
+      if (r.cpuSeconds === undefined)
+        ctx.addIssue({
+          code: "custom",
+          path: ["cpuSeconds"],
+          message: "cpu-seconds basis requires cpuSeconds beside wall time",
+        });
     } else if (above) {
-      ctx.addIssue({ code: "custom", path: ["timingBasis"], message: "wall basis forbids a loadAverage1m above the recorded threshold; use cpu-seconds basis" });
+      ctx.addIssue({
+        code: "custom",
+        path: ["timingBasis"],
+        message:
+          "wall basis forbids a loadAverage1m above the recorded threshold; use cpu-seconds basis",
+      });
     }
   });
 export type BenchResult = z.infer<typeof BenchResultSchema>;
@@ -1037,10 +1063,24 @@ export const BenchReportSchema = z
   })
   .superRefine((r, ctx) => {
     r.cells.forEach((c, i) => {
-      if (r.timingComparability !== "wall" && c.medianCpuSeconds === undefined) ctx.addIssue({ code: "custom", path: ["cells", i, "medianCpuSeconds"], message: "cpu-seconds/mixed comparability requires medianCpuSeconds per cell" });
-      if (c.successCount > c.seeds) ctx.addIssue({ code: "custom", path: ["cells", i, "successCount"], message: "successCount exceeds seeds" });
+      if (r.timingComparability !== "wall" && c.medianCpuSeconds === undefined)
+        ctx.addIssue({
+          code: "custom",
+          path: ["cells", i, "medianCpuSeconds"],
+          message: "cpu-seconds/mixed comparability requires medianCpuSeconds per cell",
+        });
+      if (c.successCount > c.seeds)
+        ctx.addIssue({
+          code: "custom",
+          path: ["cells", i, "successCount"],
+          message: "successCount exceeds seeds",
+        });
       if (!(c.minTotalTokens <= c.medianTotalTokens && c.medianTotalTokens <= c.maxTotalTokens)) {
-        ctx.addIssue({ code: "custom", path: ["cells", i], message: "min <= median <= max total tokens required" });
+        ctx.addIssue({
+          code: "custom",
+          path: ["cells", i],
+          message: "min <= median <= max total tokens required",
+        });
       }
     });
   });

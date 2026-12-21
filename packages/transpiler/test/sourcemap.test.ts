@@ -86,26 +86,39 @@ for (const fx of FIXTURES) {
       if (i > 0) {
         const prev = parsed.segments[i - 1]!;
         assert.ok(
-          seg.genLine > prev.genLine ||
-            (seg.genLine === prev.genLine && seg.genCol >= prev.genCol),
+          seg.genLine > prev.genLine || (seg.genLine === prev.genLine && seg.genCol >= prev.genCol),
           `segments unsorted at ${i}`,
         );
       }
-      assert.ok(spanText(rt, {
-        startLine: seg.genLine, startCol: seg.genCol,
-        endLine: seg.genEndLine, endCol: seg.genEndCol,
-      }).length > 0, `segment ${i} has no .rt text`);
-      assert.ok(seg.genEndCol - 1 <= (rtLines[seg.genEndLine - 1] ?? "").length + 0 || seg.genEndLine > seg.genLine);
+      assert.ok(
+        spanText(rt, {
+          startLine: seg.genLine,
+          startCol: seg.genCol,
+          endLine: seg.genEndLine,
+          endCol: seg.genEndCol,
+        }).length > 0,
+        `segment ${i} has no .rt text`,
+      );
+      assert.ok(
+        seg.genEndCol - 1 <= (rtLines[seg.genEndLine - 1] ?? "").length + 0 ||
+          seg.genEndLine > seg.genLine,
+      );
     }
     assert.ok(parsed.segments.length > 0);
     // AC3: exactly N links, kinds in order, genSpan text present in .rt.
     assert.equal(parsed.contractLinks.length, fx.kinds.length);
-    assert.deepEqual(parsed.contractLinks.map((l) => l.kind), fx.kinds);
+    assert.deepEqual(
+      parsed.contractLinks.map((l) => l.kind),
+      fx.kinds,
+    );
     const srcLines = fx.src.split("\n");
     parsed.contractLinks.forEach((link, i) => {
       const text = spanText(rt, link.genSpan);
       assert.ok(text.length > 0 && rt.includes(text), `link ${i} text absent from .rt`);
-      assert.ok(text.includes(link.kind), `link ${i} text ${JSON.stringify(text)} lacks ${link.kind}`);
+      assert.ok(
+        text.includes(link.kind),
+        `link ${i} text ${JSON.stringify(text)} lacks ${link.kind}`,
+      );
       const srcText = srcLines.slice(link.srcSpan.startLine - 1, link.srcSpan.endLine).join("\n");
       assert.ok(srcText.includes(link.kind), `link ${i} srcSpan does not cover the clause`);
       assert.equal(link.srcSpan.startLine, link.srcSpan.endLine);
@@ -138,18 +151,126 @@ const HAND_MAP: SourceMapV1 = {
   sourceSha256: "a".repeat(64),
   generatedSha256: "b".repeat(64),
   segments: [
-    { genLine: 1, genCol: 1, genEndLine: 1, genEndCol: 3, srcLine: 1, srcCol: 1, srcEndLine: 1, srcEndCol: 3 },
-    { genLine: 1, genCol: 4, genEndLine: 1, genEndCol: 8, srcLine: 1, srcCol: 4, srcEndLine: 1, srcEndCol: 8 },
-    { genLine: 2, genCol: 5, genEndLine: 2, genEndCol: 13, srcLine: 2, srcCol: 3, srcEndLine: 2, srcEndCol: 11 },
-    { genLine: 2, genCol: 16, genEndLine: 2, genEndCol: 21, srcLine: 2, srcCol: 12, srcEndLine: 2, srcEndCol: 17 },
-    { genLine: 2, genCol: 16, genEndLine: 2, genEndCol: 17, srcLine: 2, srcCol: 12, srcEndLine: 2, srcEndCol: 13 },
-    { genLine: 2, genCol: 18, genEndLine: 2, genEndCol: 19, srcLine: 2, srcCol: 14, srcEndLine: 2, srcEndCol: 15 },
-    { genLine: 2, genCol: 20, genEndLine: 2, genEndCol: 21, srcLine: 2, srcCol: 16, srcEndLine: 2, srcEndCol: 17 },
-    { genLine: 3, genCol: 5, genEndLine: 3, genEndCol: 12, srcLine: 3, srcCol: 3, srcEndLine: 3, srcEndCol: 10 },
-    { genLine: 4, genCol: 5, genEndLine: 4, genEndCol: 10, srcLine: 4, srcCol: 5, srcEndLine: 4, srcEndCol: 10 },
-    { genLine: 4, genCol: 5, genEndLine: 4, genEndCol: 6, srcLine: 4, srcCol: 5, srcEndLine: 4, srcEndCol: 6 },
-    { genLine: 4, genCol: 9, genEndLine: 4, genEndCol: 10, srcLine: 4, srcCol: 9, srcEndLine: 4, srcEndCol: 10 },
-    { genLine: 5, genCol: 1, genEndLine: 5, genEndCol: 2, srcLine: 5, srcCol: 1, srcEndLine: 5, srcEndCol: 2 },
+    {
+      genLine: 1,
+      genCol: 1,
+      genEndLine: 1,
+      genEndCol: 3,
+      srcLine: 1,
+      srcCol: 1,
+      srcEndLine: 1,
+      srcEndCol: 3,
+    },
+    {
+      genLine: 1,
+      genCol: 4,
+      genEndLine: 1,
+      genEndCol: 8,
+      srcLine: 1,
+      srcCol: 4,
+      srcEndLine: 1,
+      srcEndCol: 8,
+    },
+    {
+      genLine: 2,
+      genCol: 5,
+      genEndLine: 2,
+      genEndCol: 13,
+      srcLine: 2,
+      srcCol: 3,
+      srcEndLine: 2,
+      srcEndCol: 11,
+    },
+    {
+      genLine: 2,
+      genCol: 16,
+      genEndLine: 2,
+      genEndCol: 21,
+      srcLine: 2,
+      srcCol: 12,
+      srcEndLine: 2,
+      srcEndCol: 17,
+    },
+    {
+      genLine: 2,
+      genCol: 16,
+      genEndLine: 2,
+      genEndCol: 17,
+      srcLine: 2,
+      srcCol: 12,
+      srcEndLine: 2,
+      srcEndCol: 13,
+    },
+    {
+      genLine: 2,
+      genCol: 18,
+      genEndLine: 2,
+      genEndCol: 19,
+      srcLine: 2,
+      srcCol: 14,
+      srcEndLine: 2,
+      srcEndCol: 15,
+    },
+    {
+      genLine: 2,
+      genCol: 20,
+      genEndLine: 2,
+      genEndCol: 21,
+      srcLine: 2,
+      srcCol: 16,
+      srcEndLine: 2,
+      srcEndCol: 17,
+    },
+    {
+      genLine: 3,
+      genCol: 5,
+      genEndLine: 3,
+      genEndCol: 12,
+      srcLine: 3,
+      srcCol: 3,
+      srcEndLine: 3,
+      srcEndCol: 10,
+    },
+    {
+      genLine: 4,
+      genCol: 5,
+      genEndLine: 4,
+      genEndCol: 10,
+      srcLine: 4,
+      srcCol: 5,
+      srcEndLine: 4,
+      srcEndCol: 10,
+    },
+    {
+      genLine: 4,
+      genCol: 5,
+      genEndLine: 4,
+      genEndCol: 6,
+      srcLine: 4,
+      srcCol: 5,
+      srcEndLine: 4,
+      srcEndCol: 6,
+    },
+    {
+      genLine: 4,
+      genCol: 9,
+      genEndLine: 4,
+      genEndCol: 10,
+      srcLine: 4,
+      srcCol: 9,
+      srcEndLine: 4,
+      srcEndCol: 10,
+    },
+    {
+      genLine: 5,
+      genCol: 1,
+      genEndLine: 5,
+      genEndCol: 2,
+      srcLine: 5,
+      srcCol: 1,
+      srcEndLine: 5,
+      srcEndCol: 2,
+    },
   ],
   contractLinks: [],
 };
@@ -164,7 +285,10 @@ interface Case {
   snippet?: string;
 }
 const S = (startLine: number, startCol: number, endLine: number, endCol: number): Span => ({
-  startLine, startCol, endLine, endCol,
+  startLine,
+  startCol,
+  endLine,
+  endCol,
 });
 const CASES: Case[] = [
   { name: "fn token exact", span: S(1, 1, 1, 3), origin: "skott", src: [1, 1, 1, 3] },
@@ -176,27 +300,77 @@ const CASES: Case[] = [
   { name: "requires keyword exact", span: S(2, 5, 2, 13), origin: "skott", src: [2, 3, 2, 11] },
   { name: "inside requires keyword", span: S(2, 9, 2, 12), origin: "skott", src: [2, 3, 2, 11] },
   { name: "point at requires start", span: S(2, 5, 2, 5), origin: "skott", src: [2, 3, 2, 11] },
-  { name: "whole contract expr picks wide segment", span: S(2, 16, 2, 21), origin: "skott", src: [2, 12, 2, 17] },
-  { name: "x token smallest enclosing", span: S(2, 16, 2, 17), origin: "skott", src: [2, 12, 2, 13] },
-  { name: "point inside x token picks token not wide", span: S(2, 16, 2, 16), origin: "skott", src: [2, 12, 2, 13] },
+  {
+    name: "whole contract expr picks wide segment",
+    span: S(2, 16, 2, 21),
+    origin: "skott",
+    src: [2, 12, 2, 17],
+  },
+  {
+    name: "x token smallest enclosing",
+    span: S(2, 16, 2, 17),
+    origin: "skott",
+    src: [2, 12, 2, 13],
+  },
+  {
+    name: "point inside x token picks token not wide",
+    span: S(2, 16, 2, 16),
+    origin: "skott",
+    src: [2, 12, 2, 13],
+  },
   { name: "> token smallest", span: S(2, 18, 2, 19), origin: "skott", src: [2, 14, 2, 15] },
   { name: "0 token smallest", span: S(2, 20, 2, 21), origin: "skott", src: [2, 16, 2, 17] },
-  { name: "x > 0 picks wide over tokens", span: S(2, 16, 2, 19), origin: "skott", src: [2, 12, 2, 17] },
+  {
+    name: "x > 0 picks wide over tokens",
+    span: S(2, 16, 2, 19),
+    origin: "skott",
+    src: [2, 12, 2, 17],
+  },
   { name: "ensures keyword", span: S(3, 5, 3, 12), origin: "skott", src: [3, 3, 3, 10] },
   { name: "inside ensures keyword", span: S(3, 6, 3, 9), origin: "skott", src: [3, 3, 3, 10] },
   { name: "body wide segment whole", span: S(4, 5, 4, 10), origin: "skott", src: [4, 5, 4, 10] },
   { name: "body x token smallest", span: S(4, 5, 4, 6), origin: "skott", src: [4, 5, 4, 6] },
-  { name: "body operator area picks wide", span: S(4, 7, 4, 8), origin: "skott", src: [4, 5, 4, 10] },
+  {
+    name: "body operator area picks wide",
+    span: S(4, 7, 4, 8),
+    origin: "skott",
+    src: [4, 5, 4, 10],
+  },
   { name: "body 1 token smallest", span: S(4, 9, 4, 10), origin: "skott", src: [4, 9, 4, 10] },
-  { name: "point at body 1 start picks token", span: S(4, 9, 4, 9), origin: "skott", src: [4, 9, 4, 10] },
-  { name: "point at wide end exclusive unmapped-in-wide but in token? x+1 end", span: S(4, 6, 4, 9), origin: "skott", src: [4, 5, 4, 10] },
+  {
+    name: "point at body 1 start picks token",
+    span: S(4, 9, 4, 9),
+    origin: "skott",
+    src: [4, 9, 4, 10],
+  },
+  {
+    name: "point at wide end exclusive unmapped-in-wide but in token? x+1 end",
+    span: S(4, 6, 4, 9),
+    origin: "skott",
+    src: [4, 5, 4, 10],
+  },
   { name: "closing brace exact", span: S(5, 1, 5, 2), origin: "skott", src: [5, 1, 5, 2] },
   { name: "point at closing brace", span: S(5, 1, 5, 1), origin: "skott", src: [5, 1, 5, 2] },
-  { name: "point at fn token end (exclusive) between segments", span: S(1, 3, 1, 3), origin: "rt", snippet: "" },
+  {
+    name: "point at fn token end (exclusive) between segments",
+    span: S(1, 3, 1, 3),
+    origin: "rt",
+    snippet: "",
+  },
   { name: "gap space between fn and main", span: S(1, 3, 1, 4), origin: "rt", snippet: " " },
-  { name: "synthesised line unmapped snippet", span: S(6, 1, 6, 6), origin: "rt", snippet: "synth" },
+  {
+    name: "synthesised line unmapped snippet",
+    span: S(6, 1, 6, 6),
+    origin: "rt",
+    snippet: "synth",
+  },
   { name: "after last segment", span: S(7, 1, 7, 4), origin: "rt", snippet: "" },
-  { name: "span crossing segment boundary", span: S(4, 5, 5, 2), origin: "rt", snippet: "x + 1\n}" },
+  {
+    name: "span crossing segment boundary",
+    span: S(4, 5, 5, 2),
+    origin: "rt",
+    snippet: "x + 1\n}",
+  },
 ];
 
 test("AC2 mapDiagnostic: 30 table-driven cases incl. exactly 5 unmapped", () => {
@@ -251,7 +425,9 @@ test("AC4 deleting a contract in the emitter fixture raises SKOTT-T900", () => {
   assert.throws(
     () => assertContractPreservation(ast, emitted.code, emitted.contractLinks),
     (err: unknown) =>
-      err instanceof ContractDroppedError && err.code === "SKOTT-T900" && /SKOTT-T900/.test(err.message),
+      err instanceof ContractDroppedError &&
+      err.code === "SKOTT-T900" &&
+      /SKOTT-T900/.test(err.message),
   );
   // Also: deleting a link from an otherwise-good emission is caught.
   const good = emit(ast, src);
@@ -275,7 +451,10 @@ test("parser captures contract clause spans; truncated clause still rejects", ()
     assert.deepEqual([req!.line, req!.col, req!.endLine, req!.endCol], [2, 3, 2, 18]);
     assert.deepEqual([ens!.line, ens!.col, ens!.endLine, ens!.endCol], [3, 3, 3, 26]);
   }
-  assert.throws(() => parseSource("fn F(): i64 requires a > 0 { 1 }"), /SKOTT|expected|unexpected|;/);
+  assert.throws(
+    () => parseSource("fn F(): i64 requires a > 0 { 1 }"),
+    /SKOTT|expected|unexpected|;/,
+  );
 });
 
 test("AC4 no .rt is written when transpilation fails (cli exit 1, output absent)", () => {

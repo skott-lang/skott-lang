@@ -16,8 +16,26 @@ const sample: SourceMapV1 = {
   sourceSha256: "a".repeat(64),
   generatedSha256: "b".repeat(64),
   segments: [
-    { genLine: 1, genCol: 1, genEndLine: 1, genEndCol: 4, srcLine: 1, srcCol: 1, srcEndLine: 1, srcEndCol: 4 },
-    { genLine: 1, genCol: 5, genEndLine: 1, genEndCol: 9, srcLine: 1, srcCol: 5, srcEndLine: 1, srcEndCol: 9 },
+    {
+      genLine: 1,
+      genCol: 1,
+      genEndLine: 1,
+      genEndCol: 4,
+      srcLine: 1,
+      srcCol: 1,
+      srcEndLine: 1,
+      srcEndCol: 4,
+    },
+    {
+      genLine: 1,
+      genCol: 5,
+      genEndLine: 1,
+      genEndCol: 9,
+      srcLine: 1,
+      srcCol: 5,
+      srcEndLine: 1,
+      srcEndCol: 9,
+    },
   ],
   contractLinks: [
     {
@@ -42,16 +60,16 @@ test("SourceMapV1 rejects bad kind, version, sha256, unknown keys and unsorted s
   assert.equal(SourceMapV1Schema.safeParse({ ...sample, version: 2 }).success, false);
   assert.equal(SourceMapV1Schema.safeParse({ ...sample, schemaVersion: 2 }).success, false);
   assert.equal(SourceMapV1Schema.safeParse({ ...sample, sourceSha256: "xyz" }).success, false);
-  assert.equal(SourceMapV1Schema.safeParse({ ...sample, generatedSha256: "A".repeat(64) }).success, false);
+  assert.equal(
+    SourceMapV1Schema.safeParse({ ...sample, generatedSha256: "A".repeat(64) }).success,
+    false,
+  );
   assert.equal(SourceMapV1Schema.safeParse({ ...sample, lines: {} }).success, false);
   const unsorted = { ...sample, segments: [sample.segments[1]!, sample.segments[0]!] };
   assert.equal(SourceMapV1Schema.safeParse(unsorted).success, false);
   const backwards = {
     ...sample,
-    segments: [
-      { ...sample.segments[0]!, genCol: 2, genEndCol: 1 },
-      sample.segments[1]!,
-    ],
+    segments: [{ ...sample.segments[0]!, genCol: 2, genEndCol: 1 }, sample.segments[1]!],
   };
   assert.equal(SourceMapV1Schema.safeParse(backwards).success, false);
 });
@@ -81,8 +99,5 @@ test("snapshot: SourceMapV1 JSON schema matches test/sourcemap-snapshot.json", (
 test("spanText extracts single- and multi-line spans (end-exclusive)", () => {
   const text = "abcdef\nghijkl\nmnop";
   assert.equal(spanText(text, { startLine: 1, startCol: 2, endLine: 1, endCol: 5 }), "bcd");
-  assert.equal(
-    spanText(text, { startLine: 1, startCol: 4, endLine: 2, endCol: 3 }),
-    "def\ngh",
-  );
+  assert.equal(spanText(text, { startLine: 1, startCol: 4, endLine: 2, endCol: 3 }), "def\ngh");
 });

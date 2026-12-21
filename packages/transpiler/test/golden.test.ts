@@ -63,7 +63,10 @@ for (const name of PROGRAMS) {
     const coveredGenLines = new Set<number>();
     for (const seg of parsedMap.segments) {
       coveredGenLines.add(seg.genLine);
-      assert.ok(seg.srcLine >= 1 && seg.srcLine <= skottLines, `${name}: segment srcLine ${seg.srcLine} out of range`);
+      assert.ok(
+        seg.srcLine >= 1 && seg.srcLine <= skottLines,
+        `${name}: segment srcLine ${seg.srcLine} out of range`,
+      );
     }
     assert.ok(coveredGenLines.size > 0);
   });
