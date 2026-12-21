@@ -336,3 +336,79 @@ test("AC4 boundaries: exactly 200 refuses the next run; stale month resets; tamp
     RangeError,
   );
 });
+
+test("AC4: the monthly hard stop is pinned -- a ledger file edited to capUsd 2000 (or any other value) is refused", async () => {
+  const dir = await mkdtemp(join(tmpdir(), "bench-monthly-cap-"));
+  for (const editedCap of [2000, 199.99, 0]) {
+    const path = join(dir, `cap-${editedCap}.json`);
+    await writeFile(
+      path,
+      JSON.stringify({
+        schemaVersion: 1,
+        month: "2026-12",
+        capUsd: editedCap,
+        entries: [],
+        totalUsd: 0,
+        overageUsd: null,
+      }),
+    );
+    await assert.rejects(
+      () => MonthlyLedger.load(path, { now: decNow }),
+      /capUsd/,
+      `capUsd=${editedCap} must fail closed`,
+    );
+  }
+  // Constructor/fresh refuse a non-pinned cap even bypassing the schema.
+  assert.throws(
+    () =>
+      new MonthlyLedger(
+        {
+          schemaVersion: 1,
+          month: "2026-12",
+          capUsd: 2000,
+          entries: [],
+          totalUsd: 0,
+          overageUsd: null,
+        },
+        { now: decNow },
+      ),
+    /not the pinned monthly hard cap 200/,
+  );
+  assert.throws(() => MonthlyLedger.fresh({ now: decNow, capUsd: 2000 }), /pinned/);
+  assert.equal(MonthlyLedger.fresh({ now: decNow }).capUsd, 200);
+});
+
+test("AC4: parallel saves merge under lock -- two instances recording different runs both survive (no last-rename-wins)", async () => {
+  const path = await seededLedgerFile(10, "2026-12");
+  const a = await MonthlyLedger.load(path, { now: decNow });
+  const b = await MonthlyLedger.load(path, { now: decNow });
+  a.recordRun({
+    taskId: "task-a",
+    arm: "skott",
+    modelSnapshotId: "stub-model-20260101",
+    seed: 0,
+    costUsd: 1.5,
+    status: "completed",
+    source: "bench",
+    ts: "2026-12-21T01:00:00.000Z",
+  });
+  b.recordRun({
+    taskId: "task-b",
+    arm: "rt",
+    modelSnapshotId: "stub-model-20260101",
+    seed: 1,
+    costUsd: 2.5,
+    status: "completed",
+    source: "bench",
+    ts: "2026-12-21T02:00:00.000Z",
+  });
+  await Promise.all([a.save(path), b.save(path)]);
+  const merged = await MonthlyLedger.load(path, { now: decNow });
+  assert.equal(merged.totalUsd(), 14, "seed 10 + A 1.5 + B 2.5 -- neither entry lost");
+  assert.deepEqual(merged.entries.map((e) => e.taskId).sort(), ["clampval", "task-a", "task-b"]);
+  // And a sequential save afterwards does not resurrect duplicates.
+  await merged.save(path);
+  const again = await MonthlyLedger.load(path, { now: decNow });
+  assert.equal(again.entries.length, 3);
+  assert.equal(again.totalUsd(), 14);
+});

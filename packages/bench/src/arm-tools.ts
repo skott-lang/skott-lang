@@ -10,7 +10,7 @@ import {
   type LlmToolDefinition,
 } from "@skott-lang/protocol";
 import { buildSandboxArgv, type RunSpec } from "@skott-lang/policy-sandbox";
-import { buildCheckSandboxArgv, type CheckOptions } from "@skott-lang/compiler-adapter";
+import { buildCheckSandboxArgvForSource, type CheckOptions } from "@skott-lang/compiler-adapter";
 import { armToolchainEnv, type BenchManifest } from "./index.ts";
 
 /**
@@ -337,38 +337,70 @@ export interface ArmDryRun {
 }
 
 export interface DryRunOptions extends ArmSandboxOptions {
-  /** When set, rattle-based arms use the compiler-adapter's own check argv builder. */
+  /**
+   * Compiler-adapter check options for the rattle-based arms:
+   * REQUIRED there, because the executor runs `checkSources`/
+   * `buildSource` through the adapter and the dry-run argv is
+   * derived from the adapter's own per-source spec builder — a
+   * divergent bazel argv is never substituted. The arm toolchain
+   * env is injected exactly as the executor injects it.
+   */
   compiler?: Omit<CheckOptions, "actor" | "seams" | "runner">;
+  /** Representative project-relative source for the per-source argv (defaults per arm inside {@link dryRunArm}). */
+  sourcePath?: string;
 }
 
 /**
  * AC1 `--dry-run` data for one arm: the tool list it would receive
  * and the sandbox argv each verifier tool would run under. Spawns
- * nothing (pure argv construction through the one policy-sandbox
- * builder, or the compiler-adapter builder for the check arms).
+ * nothing. Every argv is derived from the SAME spec builder the
+ * executor runs: `buildArmSandboxSpec`+policy-sandbox for verus;
+ * the compiler-adapter's per-source builder (`checkSources` in
+ * both mode runs proved + unproved columns, `buildSource` the
+ * proved column) for the rattle-based arms — dry-run argv cannot
+ * diverge from executed argv.
  */
 export function dryRunArm(manifest: BenchManifest, arm: BenchArm, opts: DryRunOptions): ArmDryRun {
   const tools = armToolDefinitions(arm);
   const sandboxArgv: Record<string, string[]> = {};
   if (arm === "verus") {
     sandboxArgv[VERUS_CHECK_TOOL] = buildSandboxArgv(buildArmSandboxSpec(manifest, arm, opts));
-  } else if (arm === "rattle-nomcp") {
-    sandboxArgv[COMPILE_RAW_TOOL] = dryRunCheckArgv(manifest, arm, opts);
-  } else {
-    sandboxArgv["skott_check"] = dryRunCheckArgv(manifest, arm, opts);
-    sandboxArgv["skott_build"] = dryRunCheckArgv(manifest, arm, opts);
+    return { arm, tools, sandboxArgv };
   }
-  return { arm, tools, sandboxArgv };
-}
-
-function dryRunCheckArgv(manifest: BenchManifest, arm: BenchArm, opts: DryRunOptions): string[] {
-  if (opts.compiler !== undefined) {
-    return buildCheckSandboxArgv(
-      { ...opts.compiler, actor: "bench" },
-      opts.checkTarget ?? DEFAULT_CHECK_TARGET,
+  if (opts.compiler === undefined) {
+    throw new RangeError(
+      `dryRunArm: compiler options are required for the ${arm} arm -- the executor runs through the compiler-adapter, and a divergent bazel argv must never stand in for it`,
     );
   }
-  return buildSandboxArgv(buildArmSandboxSpec(manifest, arm, opts));
+  const compilerOpts: CheckOptions = {
+    ...opts.compiler,
+    actor: "bench",
+    env: { ...armToolchainEnv(manifest, arm), ...(opts.compiler.env ?? {}) },
+  };
+  // Executor transpiles .skott -> .rt before checkSources, so the
+  // representative source is the PREPARED path the adapter crates.
+  const sourcePath = opts.sourcePath ?? "main.rt";
+  if (arm === "rattle-nomcp") {
+    sandboxArgv[COMPILE_RAW_TOOL] = buildCheckSandboxArgvForSource(
+      compilerOpts,
+      sourcePath,
+      "proved",
+    );
+    sandboxArgv[`${COMPILE_RAW_TOOL}_unproved`] = buildCheckSandboxArgvForSource(
+      compilerOpts,
+      sourcePath,
+      "unproved",
+    );
+  } else {
+    sandboxArgv["skott_check"] = buildCheckSandboxArgvForSource(compilerOpts, sourcePath, "proved");
+    sandboxArgv["skott_check_unproved"] = buildCheckSandboxArgvForSource(
+      compilerOpts,
+      sourcePath,
+      "unproved",
+    );
+    sandboxArgv["skott_build"] = buildCheckSandboxArgvForSource(compilerOpts, sourcePath, "proved");
+  }
+  return { arm, tools, sandboxArgv };
 }
 
 /** Human-readable `--dry-run` output: per arm, its tools and sandbox argv. */

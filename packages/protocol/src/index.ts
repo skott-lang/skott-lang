@@ -1246,6 +1246,14 @@ export interface LlmCompletionRequest {
   tools?: readonly LlmToolDefinition[];
   /** Sampling temperature; the provider's configured temperature applies when unset. */
   temperature?: number;
+  /** Sampling top_p in (0, 1]; transmitted on the wire when set, never recorded-only. */
+  topP?: number;
+  /**
+   * Reasoning/thinking token budget (positive integer), or null for
+   * provider-fixed reasoning. Transmitted when set; a provider that
+   * cannot honour a token budget must refuse rather than drop it.
+   */
+  reasoningBudgetTokens?: number | null;
   signal?: AbortSignal;
 }
 
@@ -1257,6 +1265,10 @@ export interface LlmCompletionResult {
   /** Dated snapshot id of the model that answered, as reported by the provider. */
   modelSnapshotId: string;
   temperature: number;
+  /** top_p actually sent on this call, when the provider echoes it. */
+  topP?: number;
+  /** Reasoning token budget actually sent on this call, when echoed. */
+  reasoningBudgetTokens?: number | null;
 }
 
 export interface LlmProvider {

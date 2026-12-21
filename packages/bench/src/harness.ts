@@ -22,7 +22,7 @@ import {
 } from "@skott-lang/compiler-adapter";
 import { transpile } from "@skott-lang/transpiler";
 import type { LlmProvider } from "@skott-lang/jeeves";
-import type { BenchManifest } from "./index.ts";
+import { armToolchainEnv, type BenchManifest } from "./index.ts";
 import {
   armToolDefinitions,
   buildArmSandboxSpec,
@@ -99,12 +99,32 @@ export interface BenchToolExecutor {
   execute(input: ToolExecuteInput): Promise<string>;
 }
 
+/**
+ * An MCP tool was called with no executor wired for it. The
+ * default executor throws this (fail fast, named) instead of
+ * returning an error result the agent could mistake for a tool
+ * failure; the harness turns it into a terminal `failed` outcome
+ * naming the missing `mcpToolExecutor` injection.
+ */
+export class ToolNotWiredError extends Error {
+  readonly toolName: string;
+  readonly arm: BenchArm;
+  constructor(toolName: string, arm: BenchArm) {
+    super(
+      `${toolName}: tool is not wired in the bench default executor for arm ${arm}; pass mcpToolExecutor (or a custom toolExecutor) to runAgentHarness`,
+    );
+    this.name = "ToolNotWiredError";
+    this.toolName = toolName;
+    this.arm = arm;
+  }
+}
+
 export interface DefaultExecutorOptions {
   manifest: BenchManifest;
   compiler?: BenchCompilerConfig;
   sandboxRunner?: SandboxRunner;
   gateSeams?: GateSeams;
-  /** MCP read/job tools delegate (wired by the bench-run command); unset = named error result. */
+  /** MCP read/job tools delegate; unset = {@link ToolNotWiredError} (fail fast) for the 7 read/job MCP tools. */
   mcpToolExecutor?: (toolName: string, args: unknown, projectRoot: string) => Promise<string>;
 }
 
@@ -165,6 +185,8 @@ function compilerOpts(
   config: BenchCompilerConfig,
   runner: SandboxRunner | undefined,
   projectRoot: string,
+  manifest: BenchManifest,
+  arm: BenchArm,
 ): CheckOptions {
   return {
     rev: config.rev,
@@ -173,6 +195,8 @@ function compilerOpts(
     outputUserRoot: config.outputUserRoot,
     projectRoot,
     actor: "bench",
+    // Same env dryRunArm injects, so dry-run argv == executed argv.
+    env: armToolchainEnv(manifest, arm),
     ...(config.compilerCacheDir !== undefined ? { compilerCacheDir: config.compilerCacheDir } : {}),
     ...(config.timeoutMs !== undefined ? { timeoutMs: config.timeoutMs } : {}),
     ...(runner !== undefined ? { runner } : {}),
@@ -283,7 +307,10 @@ export function createDefaultToolExecutor(opts: DefaultExecutorOptions): BenchTo
             rawChunks.push(`${ran.stdout}${ran.stderr}`);
             return ran;
           };
-          await checkSources(prepared, compilerOpts(opts.compiler, captureRunner, projectRoot));
+          await checkSources(
+            prepared,
+            compilerOpts(opts.compiler, captureRunner, projectRoot, manifest, arm),
+          );
           return capToolResult(rawChunks.join("\n"));
         }
         if (toolName === "skott_check" || toolName === "skott_build") {
@@ -308,7 +335,13 @@ export function createDefaultToolExecutor(opts: DefaultExecutorOptions): BenchTo
             opts.compiler.edition ?? "0.1",
           );
           if (failed) return capToolResult(JSON.stringify({ accepted: false, diagnostics }));
-          const copts: CheckOptions = compilerOpts(opts.compiler, runner, projectRoot);
+          const copts: CheckOptions = compilerOpts(
+            opts.compiler,
+            runner,
+            projectRoot,
+            manifest,
+            arm,
+          );
           if (toolName === "skott_check") {
             const result = await checkSources(prepared, copts);
             return capToolResult(
@@ -339,11 +372,12 @@ export function createDefaultToolExecutor(opts: DefaultExecutorOptions): BenchTo
         if (opts.mcpToolExecutor !== undefined) {
           return capToolResult(await opts.mcpToolExecutor(toolName, input.args, projectRoot));
         }
-        return errorText(
-          toolName,
-          "tool is not wired in the bench default executor (the bench-run command wires the CLI core/MCP runners)",
-        );
+        // Fail fast (named throw), never a plausible-looking error
+        // result: skott/rt runs without an injected MCP executor
+        // must not silently lose 7 of their 9 verifier tools.
+        throw new ToolNotWiredError(toolName, arm);
       } catch (error) {
+        if (error instanceof ToolNotWiredError) throw error;
         if (error instanceof SandboxRefusal) {
           console.error(`[bench.tool.${toolName}] sandbox refused (exit ${error.exitCode})`, error);
           return errorText(toolName, "sandbox refused the verifier run; nothing was executed");
@@ -386,6 +420,12 @@ export interface RunAgentHarnessOptions {
   guideText?: string;
   env?: Record<string, string | undefined>;
   toolExecutor?: BenchToolExecutor;
+  /** Forwarded to the default executor when no `toolExecutor` is given. */
+  compiler?: BenchCompilerConfig;
+  sandboxRunner?: SandboxRunner;
+  gateSeams?: GateSeams;
+  /** MCP read/job executor for skott/rt arms; without it those tools fail fast (see {@link ToolNotWiredError}). */
+  mcpToolExecutor?: (toolName: string, args: unknown, projectRoot: string) => Promise<string>;
   maxRounds?: number;
   perRunCapUsd?: number;
   /** Provider-failure retries on the same call (default 2; PREREG). */
@@ -488,7 +528,15 @@ export async function runAgentHarness(opts: RunAgentHarnessOptions): Promise<Run
     ]);
   }
   const priceRow = lookupPriceRow(opts.prices, model.modelId);
-  const executor = opts.toolExecutor ?? createDefaultToolExecutor({ manifest: opts.manifest });
+  const executor =
+    opts.toolExecutor ??
+    createDefaultToolExecutor({
+      manifest: opts.manifest,
+      ...(opts.compiler !== undefined ? { compiler: opts.compiler } : {}),
+      ...(opts.sandboxRunner !== undefined ? { sandboxRunner: opts.sandboxRunner } : {}),
+      ...(opts.gateSeams !== undefined ? { gateSeams: opts.gateSeams } : {}),
+      ...(opts.mcpToolExecutor !== undefined ? { mcpToolExecutor: opts.mcpToolExecutor } : {}),
+    });
   const now = opts.now ?? ((): string => new Date().toISOString());
   const nowMs = opts.nowMs ?? ((): number => Date.now());
   const guideText = opts.guideText ?? extractGuideText(opts.promptText);
@@ -521,7 +569,17 @@ export async function runAgentHarness(opts: RunAgentHarnessOptions): Promise<Run
     { role: "system", content: BENCH_SYSTEM_PROMPT },
     { role: "user", content: opts.promptText },
   ];
-  const toolResultTexts: string[] = [];
+  // Tool-result texts produced since the last priced call: each
+  // call's local parts count only these newly added results (the
+  // prompt itself carries the full history; counting the cumulative
+  // join every round was quadratic in the local cross-check).
+  let pendingToolResultTexts: string[] = [];
+  const pendingParts = () => ({
+    systemPrompt: taskPart,
+    toolSchemas: toolSchemasText,
+    syntaxGuide: guideText,
+    toolResults: pendingToolResultTexts.join("\n"),
+  });
   let costUsd = 0;
   let llmWaitMs = 0;
   let toolTimeMs = 0;
@@ -542,6 +600,8 @@ export async function runAgentHarness(opts: RunAgentHarnessOptions): Promise<Run
           messages: [...messages],
           tools,
           temperature: model.temperature,
+          topP: model.topP,
+          reasoningBudgetTokens: model.reasoningBudgetTokens,
         });
         llmWaitMs += Math.max(0, nowMs() - started);
         break;
@@ -558,17 +618,18 @@ export async function runAgentHarness(opts: RunAgentHarnessOptions): Promise<Run
         });
         const failedUsage = usageFromError(error);
         if (failedUsage !== null) {
-          ledger.recordCall({
-            usage: failedUsage,
-            parts: {
-              systemPrompt: taskPart,
-              toolSchemas: toolSchemasText,
-              syntaxGuide: guideText,
-              toolResults: toolResultTexts.join("\n"),
-            },
-            kind: "retry",
-          });
+          ledger.recordCall({ usage: failedUsage, parts: pendingParts(), kind: "retry" });
           costUsd = roundUsd(costUsd + priceUsageUsd(failedUsage, priceRow));
+          // AC3: cap evaluated after pricing EVERY call, retries
+          // included — an over-cap retry must not buy another attempt.
+          if (costUsd >= perRunCapUsd) {
+            status = "capped";
+            failureReasons.push(
+              `per-run USD cap hit: ${costUsd} USD >= ${perRunCapUsd} USD cap in round ${round}`,
+            );
+            emit("capped", { round, costUsd, perRunCapUsd });
+            break outer;
+          }
         }
         if (attempt === maxRetries) {
           status = "failed";
@@ -601,7 +662,12 @@ export async function runAgentHarness(opts: RunAgentHarnessOptions): Promise<Run
         firstCallRecord = recordFirstCallParameters(
           model,
           opts.provider.provider,
-          { modelSnapshotId: result.modelSnapshotId, temperature: result.temperature },
+          {
+            modelSnapshotId: result.modelSnapshotId,
+            temperature: result.temperature,
+            topP: result.topP,
+            reasoningBudgetTokens: result.reasoningBudgetTokens,
+          },
           now(),
         );
       } catch (error) {
@@ -610,16 +676,7 @@ export async function runAgentHarness(opts: RunAgentHarnessOptions): Promise<Run
         failureReasons.push(error instanceof Error ? error.message : "snapshot mismatch");
         emit("failed", { round, reason: "provider snapshot mismatch" });
         // Still count this call's tokens before aborting.
-        ledger.recordCall({
-          usage,
-          parts: {
-            systemPrompt: taskPart,
-            toolSchemas: toolSchemasText,
-            syntaxGuide: guideText,
-            toolResults: toolResultTexts.join("\n"),
-          },
-          kind: "normal",
-        });
+        ledger.recordCall({ usage, parts: pendingParts(), kind: "normal" });
         costUsd = roundUsd(costUsd + priceUsageUsd(usage, priceRow));
         break;
       }
@@ -631,16 +688,8 @@ export async function runAgentHarness(opts: RunAgentHarnessOptions): Promise<Run
       console.error("[bench.runAgentHarness] classifyCall failed; attributing as normal", error);
       kind = "normal";
     }
-    ledger.recordCall({
-      usage,
-      parts: {
-        systemPrompt: taskPart,
-        toolSchemas: toolSchemasText,
-        syntaxGuide: guideText,
-        toolResults: toolResultTexts.join("\n"),
-      },
-      kind,
-    });
+    ledger.recordCall({ usage, parts: pendingParts(), kind });
+    pendingToolResultTexts = [];
     costUsd = roundUsd(costUsd + priceUsageUsd(usage, priceRow));
     const toolCalls = [...result.toolCalls];
     emit("llmCall", {
@@ -652,19 +701,21 @@ export async function runAgentHarness(opts: RunAgentHarnessOptions): Promise<Run
       cumulativeCostUsd: costUsd,
     });
 
-    if (toolCalls.length === 0) {
-      status = "completed";
-      emit("completed", { round });
-      break;
-    }
-    // AC3: hard per-run USD cap — abort before executing more tools,
-    // keeping the transcript (persisted below in every terminal path).
+    // AC3: hard per-run USD cap — evaluated after pricing EVERY
+    // call, BEFORE any termination branch: a completing call that
+    // crosses the cap exits `capped`, never `completed`. The
+    // transcript is kept (persisted below in every terminal path).
     if (costUsd >= perRunCapUsd) {
       status = "capped";
       failureReasons.push(
         `per-run USD cap hit: ${costUsd} USD >= ${perRunCapUsd} USD cap in round ${round}`,
       );
       emit("capped", { round, costUsd, perRunCapUsd });
+      break;
+    }
+    if (toolCalls.length === 0) {
+      status = "completed";
+      emit("completed", { round });
       break;
     }
     if (round === maxRounds) {
@@ -699,12 +750,19 @@ export async function runAgentHarness(opts: RunAgentHarnessOptions): Promise<Run
             args: call.arguments,
           });
         } catch (error) {
+          if (error instanceof ToolNotWiredError) {
+            console.error(`[bench.runAgentHarness] ${error.message}`, error);
+            status = "failed";
+            failureReasons.push(error.message);
+            emit("failed", { round, reason: "tool not wired", tool: call.name });
+            break outer;
+          }
           console.error(`[bench.runAgentHarness] tool ${call.name} threw`, error);
           text = errorText(call.name, "tool execution failed; see harness log");
         }
       }
       toolTimeMs += Math.max(0, nowMs() - toolStarted);
-      toolResultTexts.push(text);
+      pendingToolResultTexts.push(text);
       messages.push({ role: "tool", content: text, toolCallId: call.id });
       emit("toolResult", { round, id: call.id, name: call.name, resultChars: text.length });
     }

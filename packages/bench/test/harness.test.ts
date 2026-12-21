@@ -106,6 +106,11 @@ class StubProvider implements LlmProvider {
       usage: step.usage ?? usage(1000, 1000),
       modelSnapshotId: STUB_MODEL,
       temperature: step.temperature ?? this.reportedTemperature,
+      // Echo what the harness actually sent (like the jeeves HTTP provider).
+      ...(request.topP !== undefined ? { topP: request.topP } : {}),
+      ...(request.reasoningBudgetTokens !== undefined
+        ? { reasoningBudgetTokens: request.reasoningBudgetTokens }
+        : {}),
     };
   }
 }
@@ -167,6 +172,90 @@ test("AC3: per-run USD cap 0.01 with a costing stub aborts status:capped, execut
   assert.deepEqual(await readdir(base.projectRoot), []);
 });
 
+test("AC3: a COMPLETING call that crosses the per-run cap exits capped, not completed", async () => {
+  const provider = new StubProvider([{ text: "done", usage: usage(1000, 1000) }]);
+  const outcome = await runAgentHarness({
+    ...(await harnessOpts()),
+    provider,
+    perRunCapUsd: 0.01,
+  } as Parameters<typeof runAgentHarness>[0]);
+  // 0.03 USD > 0.01 cap on the completing call itself.
+  assert.equal(outcome.status, "capped");
+  assert.equal(provider.calls, 1);
+  assert.ok(outcome.transcript.some((e) => e.kind === "capped"));
+  assert.ok(!outcome.transcript.some((e) => e.kind === "completed"));
+});
+
+test("AC3: a usage-carrying RETRY failure that crosses the cap aborts capped before another attempt buys spend", async () => {
+  const provider = new StubProvider([
+    { errorUsage: usage(1000, 1000) },
+    { text: "recovered", usage: usage(10, 10) },
+  ]);
+  const outcome = await runAgentHarness({
+    ...(await harnessOpts()),
+    provider,
+    perRunCapUsd: 0.01,
+  } as Parameters<typeof runAgentHarness>[0]);
+  assert.equal(outcome.status, "capped");
+  assert.equal(provider.calls, 1, "no retry attempt after the cap-hitting failure");
+  assert.equal(outcome.ledger.buckets.retries, 2000);
+});
+
+test("AC1: skott/rt MCP read/job tools fail fast (named) without mcpToolExecutor, and run when it is injected", async () => {
+  const unwired = new StubProvider([
+    { toolCalls: [{ id: "c1", name: "skott_get_job", arguments: { jobId: "j1" } }] },
+    { text: "should not be reached" },
+  ]);
+  const failed = await runAgentHarness({
+    ...(await harnessOpts()),
+    provider: unwired,
+  } as Parameters<typeof runAgentHarness>[0]);
+  assert.equal(failed.status, "failed");
+  assert.match(failed.failureReasons[0] ?? "", /skott_get_job.*not wired.*mcpToolExecutor/);
+  assert.equal(unwired.calls, 1, "fail fast: no further provider spend");
+
+  const seen: string[] = [];
+  const wired = new StubProvider([
+    { toolCalls: [{ id: "c1", name: "skott_get_job", arguments: { jobId: "j1" } }] },
+    { text: "done" },
+  ]);
+  const ok = await runAgentHarness({
+    ...(await harnessOpts()),
+    provider: wired,
+    mcpToolExecutor: async (toolName: string) => {
+      seen.push(toolName);
+      return JSON.stringify({ jobId: "j1", state: "done" });
+    },
+  } as Parameters<typeof runAgentHarness>[0]);
+  assert.equal(ok.status, "completed");
+  assert.deepEqual(seen, ["skott_get_job"]);
+});
+
+test("AC7 guard: plain-object manifests with bad reasoningBudgetTokens or seedMeaning are refused (exit 3)", async () => {
+  const base = JSON.parse(JSON.stringify(await stubManifest())) as {
+    models: Record<string, unknown>[];
+    perRunCapUsd: number;
+    seedMeaning: string;
+  };
+  for (const bad of [-1, 0, 1.5, "4096", undefined] as const) {
+    const plain = structuredClone(base);
+    if (bad === undefined) delete plain.models[0]!.reasoningBudgetTokens;
+    else plain.models[0]!.reasoningBudgetTokens = bad;
+    assert.throws(
+      () => assertHarnessRunnable(plain as never, { ...STUB_ENV }),
+      /reasoningBudgetTokens/,
+      `reasoningBudgetTokens=${String(bad)} must refuse`,
+    );
+  }
+  const badSeed = structuredClone(base);
+  badSeed.seedMeaning = "provider-sampling-seed";
+  assert.throws(() => assertHarnessRunnable(badSeed as never, { ...STUB_ENV }), /seedMeaning/);
+  // Schema-level: reasoning budget 0 is not a budget.
+  const schemaBad = structuredClone(base) as Record<string, unknown>;
+  (schemaBad.models as Record<string, unknown>[])[0]!.reasoningBudgetTokens = 0;
+  assert.equal(BenchManifestSchema.safeParse(schemaBad).success, false);
+});
+
 test("completed loop: write_file executes for real, ledger sums to provider total, first-call record stored", async () => {
   const provider = new StubProvider([
     {
@@ -200,6 +289,12 @@ test("completed loop: write_file executes for real, ledger sums to provider tota
   assert.equal(outcome.firstCallRecord!.modelId, STUB_MODEL);
   assert.equal(outcome.firstCallRecord!.temperatureMatchesManifest, true);
   assert.equal(outcome.firstCallRecord!.reasoningBudgetTokens, 4096);
+  // AC5: the configured top_p/reasoning budget were TRANSMITTED on
+  // the request (not merely recorded) and echoed as sent.
+  assert.equal(provider.lastRequest!.topP, 1);
+  assert.equal(provider.lastRequest!.reasoningBudgetTokens, 4096);
+  assert.equal(outcome.firstCallRecord!.topPSent, true);
+  assert.equal(outcome.firstCallRecord!.reasoningSent, true);
   assert.equal(outcome.wall.llmWaitMs >= 0 && Number.isFinite(outcome.wall.toolTimeMs), true);
 });
 

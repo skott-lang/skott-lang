@@ -65,9 +65,10 @@ const envVarNameSchema = z
  * model at its first live call" — the key must still be present.
  * `placeholder: true` marks the committed rows until the user
  * chooses the 3 dated snapshots; the AC7 guard refuses them.
- * `top_p` is recorded here and in every run record; the shared
- * `LlmProvider` request shape carries no top_p field, so nothing
- * silently pretends to send it (see the first-call record).
+ * `topP` and `reasoningBudgetTokens` are carried on the shared
+ * `LlmProvider` request (protocol `LlmCompletionRequest`) and sent
+ * by the jeeves HTTP provider; the first-call record marks them
+ * sent only when the provider echoes them back.
  */
 export const BenchModelConfigSchema = z.strictObject({
   modelId: DatedSnapshotIdSchema,
@@ -81,7 +82,7 @@ export const BenchModelConfigSchema = z.strictObject({
     .positive()
     .max(1)
     .refine((v) => v > 0, { message: "topP must be in (0, 1]" }),
-  reasoningBudgetTokens: z.number().int().min(0).nullable(),
+  reasoningBudgetTokens: z.number().int().positive().nullable(),
   /** True only for the committed placeholder rows the AC7 guard refuses. */
   placeholder: z.boolean(),
 });
@@ -129,6 +130,8 @@ export class HarnessRefusal extends Error {
 export interface HarnessGuardInput {
   models: readonly BenchModelConfig[];
   perRunCapUsd: number;
+  /** When present (always on a real manifest), must equal {@link SEED_MEANING}. */
+  seedMeaning?: string;
 }
 
 /**
@@ -150,6 +153,11 @@ export function assertHarnessRunnable(
       `manifest must name exactly 3 dated model snapshots, found ${
         Array.isArray(manifest.models) ? models.length : "none"
       }`,
+    );
+  }
+  if (manifest.seedMeaning !== undefined && manifest.seedMeaning !== SEED_MEANING) {
+    reasons.push(
+      `manifest seedMeaning must be ${JSON.stringify(SEED_MEANING)} (seed = independent repetition index), got ${JSON.stringify(manifest.seedMeaning)}`,
     );
   }
   if (!Number.isFinite(manifest.perRunCapUsd) || manifest.perRunCapUsd <= 0) {
@@ -195,6 +203,15 @@ export function assertHarnessRunnable(
     if (!Number.isFinite(model.topP) || model.topP <= 0 || model.topP > 1) {
       reasons.push(`${label}: topP must be in (0, 1]`);
     }
+    const reasoning = (model as { reasoningBudgetTokens?: unknown }).reasoningBudgetTokens;
+    if (
+      reasoning !== null &&
+      !(typeof reasoning === "number" && Number.isInteger(reasoning) && reasoning > 0)
+    ) {
+      reasons.push(
+        `${label}: reasoningBudgetTokens must be null (provider-fixed) or a positive integer token budget, got ${JSON.stringify(reasoning)}`,
+      );
+    }
   });
   if (reasons.length > 0) {
     console.error("[bench.assertHarnessRunnable] refusing to run", reasons);
@@ -229,7 +246,11 @@ export interface FirstCallRecord {
   temperatureAccepted: number;
   temperatureMatchesManifest: boolean;
   topP: number;
+  /** True only when the provider echoed the configured topP it was sent. */
+  topPSent: boolean;
   reasoningBudgetTokens: number | null;
+  /** True only when the provider echoed the configured reasoning budget it was sent. */
+  reasoningSent: boolean;
   recordedAt: string;
 }
 
@@ -243,7 +264,12 @@ export interface FirstCallRecord {
 export function recordFirstCallParameters(
   model: BenchModelConfig,
   provider: string,
-  result: { modelSnapshotId: string; temperature: number },
+  result: {
+    modelSnapshotId: string;
+    temperature: number;
+    topP?: number | undefined;
+    reasoningBudgetTokens?: number | null | undefined;
+  },
   nowIso: string,
 ): FirstCallRecord {
   if (result.modelSnapshotId !== model.modelId) {
@@ -269,7 +295,11 @@ export function recordFirstCallParameters(
     temperatureAccepted: result.temperature,
     temperatureMatchesManifest: result.temperature === model.temperature,
     topP: model.topP,
+    topPSent: result.topP !== undefined && result.topP === model.topP,
     reasoningBudgetTokens: model.reasoningBudgetTokens,
+    reasoningSent:
+      model.reasoningBudgetTokens !== null &&
+      result.reasoningBudgetTokens === model.reasoningBudgetTokens,
     recordedAt: nowIso,
   };
 }

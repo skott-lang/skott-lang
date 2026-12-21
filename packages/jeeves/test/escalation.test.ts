@@ -575,3 +575,53 @@ test("AC2: provider 401 (body echoing the planted key) never shows the key — m
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("AC5: topP and reasoningBudgetTokens are transmitted on the wire (top_p / reasoning.max_tokens) and echoed", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const fakeFetch: typeof fetch = async (_url, init) => {
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return new Response(
+      JSON.stringify({
+        model: "stub-snapshot-2026-01-01",
+        choices: [{ message: { content: "ok", tool_calls: [] } }],
+        usage: { prompt_tokens: 10, completion_tokens: 5 },
+      }),
+      { status: 200, headers: { "content-type": "application/json" } },
+    );
+  };
+  const provider = createHttpLlmProvider({
+    provider: "stub-cloud",
+    endpoint: "https://provider.invalid/v1",
+    modelSnapshotId: "stub-snapshot-2026-01-01",
+    fetchFn: fakeFetch,
+  });
+  const result = await provider.complete({
+    messages: [{ role: "user", content: "hi" }],
+    temperature: 0.5,
+    topP: 0.9,
+    reasoningBudgetTokens: 4096,
+  });
+  assert.equal(bodies.length, 1);
+  assert.equal(bodies[0]!.top_p, 0.9, "top_p must be on the wire");
+  assert.deepEqual(bodies[0]!.reasoning, { max_tokens: 4096 });
+  assert.equal(result.topP, 0.9);
+  assert.equal(result.reasoningBudgetTokens, 4096);
+  // Unset sampling params stay unset on the wire (escalation path unchanged).
+  await provider.complete({ messages: [{ role: "user", content: "hi" }] });
+  assert.ok(!("top_p" in bodies[1]!) && !("reasoning" in bodies[1]!));
+  // Invalid values refuse before anything is sent.
+  const before = bodies.length;
+  await assert.rejects(
+    () => provider.complete({ messages: [{ role: "user", content: "hi" }], topP: 0 }),
+    /topP/,
+  );
+  await assert.rejects(
+    () =>
+      provider.complete({
+        messages: [{ role: "user", content: "hi" }],
+        reasoningBudgetTokens: 0,
+      }),
+    /reasoningBudgetTokens/,
+  );
+  assert.equal(bodies.length, before, "invalid sampling params: nothing sent");
+});

@@ -32,6 +32,7 @@ export {
 } from "./adapter.ts";
 export {
   buildCheckSandboxArgv,
+  buildCheckSandboxArgvForSource,
   buildSource,
   checkSources,
   DEFAULT_CHECK_TIMEOUT_MS,

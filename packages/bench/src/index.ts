@@ -414,6 +414,7 @@ export {
 export {
   BENCH_SYSTEM_PROMPT,
   MAX_TOOL_RESULT_CHARS,
+  ToolNotWiredError,
   createDefaultToolExecutor,
   extractGuideText,
   runAgentHarness,

@@ -1,4 +1,5 @@
-import { readFile, rename, writeFile } from "node:fs/promises";
+import { randomUUID } from "node:crypto";
+import { readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { z } from "zod";
 import type { BenchTokenBuckets, LlmUsage } from "@skott-lang/protocol";
 
@@ -261,7 +262,9 @@ export const MonthlyLedgerFileSchema = z.strictObject({
   schemaVersion: z.literal(1),
   /** Active ledger month (YYYY-MM, UTC). */
   month: z.string().regex(/^\d{4}-\d{2}$/),
-  capUsd: z.number().finite().positive(),
+  // Pinned literal: the hard stop is never read from the guarded file.
+  // A file edited to any other capUsd fails validation (fail closed).
+  capUsd: z.literal(MONTHLY_USD_CAP),
   entries: z.array(MonthlyLedgerEntrySchema),
   totalUsd: z.number().finite().min(0),
   /** Overage above `capUsd` for the active month; null when at/under the cap. */
@@ -293,15 +296,26 @@ export interface MonthlyLedgerOptions {
  * silently carried into a new month's total.
  */
 export class MonthlyLedger {
-  readonly entries: MonthlyLedgerEntry[];
+  /** Replaced by the merged entry set on every locked save. */
+  entries: MonthlyLedgerEntry[];
   readonly month: string;
   readonly capUsd: number;
   private readonly nowFn: () => Date;
 
   constructor(file: MonthlyLedgerFile, opts: MonthlyLedgerOptions = {}) {
+    if (file.capUsd !== MONTHLY_USD_CAP) {
+      throw new Error(
+        `[bench.MonthlyLedger] capUsd ${String(file.capUsd)} is not the pinned monthly hard cap ${MONTHLY_USD_CAP} USD; refusing to trust a ledger that edits its own hard stop`,
+      );
+    }
+    if (opts.capUsd !== undefined && opts.capUsd !== MONTHLY_USD_CAP) {
+      throw new RangeError(
+        `MonthlyLedger: capUsd option ${opts.capUsd} is not the pinned monthly hard cap ${MONTHLY_USD_CAP}`,
+      );
+    }
     this.nowFn = opts.now ?? ((): Date => new Date());
     this.month = monthOf(this.nowFn());
-    this.capUsd = file.capUsd;
+    this.capUsd = MONTHLY_USD_CAP;
     this.entries = [...file.entries];
     const storedForActive = roundUsd(
       file.entries.filter((e) => e.month === file.month).reduce((sum, e) => sum + e.costUsd, 0),
@@ -314,12 +328,17 @@ export class MonthlyLedger {
   }
 
   static fresh(opts: MonthlyLedgerOptions = {}): MonthlyLedger {
+    if (opts.capUsd !== undefined && opts.capUsd !== MONTHLY_USD_CAP) {
+      throw new RangeError(
+        `MonthlyLedger.fresh: capUsd ${opts.capUsd} is not the pinned monthly hard cap ${MONTHLY_USD_CAP}`,
+      );
+    }
     const nowFn = opts.now ?? ((): Date => new Date());
     return new MonthlyLedger(
       {
         schemaVersion: 1,
         month: monthOf(nowFn()),
-        capUsd: opts.capUsd ?? MONTHLY_USD_CAP,
+        capUsd: MONTHLY_USD_CAP,
         entries: [],
         totalUsd: 0,
         overageUsd: null,
@@ -410,17 +429,28 @@ export class MonthlyLedger {
     return {
       schemaVersion: 1,
       month: this.month,
-      capUsd: this.capUsd,
+      capUsd: MONTHLY_USD_CAP,
       entries: this.entries.map((e) => ({ ...e })),
       totalUsd: total,
       overageUsd: total > this.capUsd ? over : null,
     };
   }
 
-  /** Persist atomically (tmp + rename in the same directory); the file names any overage. */
+  /**
+   * Persist under an exclusive advisory lockfile (`<path>.lock`,
+   * created `wx`): re-load the on-disk file and MERGE its entries
+   * with this instance's before writing, so parallel cells cannot
+   * lose entries via last-rename-wins. Totals are always recomputed
+   * from merged entries; the on-disk total is never trusted. The
+   * file names any overage above the pinned cap.
+   */
   async save(path: string): Promise<void> {
-    const tmp = `${path}.tmp-${process.pid}`;
+    const lockPath = `${path}.lock`;
+    await acquireMonthlyLock(lockPath, path);
+    const tmp = `${path}.tmp-${process.pid}-${randomUUID()}`;
     try {
+      const merged = await this.readMergedForSave(path);
+      this.entries = merged;
       await writeFile(tmp, `${JSON.stringify(this.toJSON(), null, 2)}\n`, "utf8");
       await rename(tmp, path);
     } catch (error) {
@@ -428,6 +458,90 @@ export class MonthlyLedger {
       throw new Error(`[bench.MonthlyLedger.save] cannot write monthly ledger at ${path}`, {
         cause: error,
       });
+    } finally {
+      await unlink(lockPath).catch(() => undefined);
+    }
+  }
+
+  private async readMergedForSave(path: string): Promise<MonthlyLedgerEntry[]> {
+    let text: string;
+    try {
+      text = await readFile(path, "utf8");
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "ENOENT") return [...this.entries];
+      console.error(`[bench.MonthlyLedger.save] cannot re-read ${path} under lock`, error);
+      throw new Error(`[bench.MonthlyLedger.save] cannot re-read monthly ledger at ${path}`, {
+        cause: error,
+      });
+    }
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(text) as unknown;
+    } catch (error) {
+      console.error(`[bench.MonthlyLedger.save] ${path} is not valid JSON under lock`, error);
+      throw new Error(`[bench.MonthlyLedger.save] monthly ledger at ${path} is not valid JSON`, {
+        cause: error,
+      });
+    }
+    const result = MonthlyLedgerFileSchema.safeParse(parsed);
+    if (!result.success) {
+      console.error(
+        `[bench.MonthlyLedger.save] ${path} failed validation under lock`,
+        result.error,
+      );
+      throw new Error(
+        `[bench.MonthlyLedger.save] monthly ledger at ${path} failed validation: ${result.error.issues.map((i) => `${i.path.join(".")}: ${i.message}`).join("; ")}`,
+        { cause: result.error },
+      );
+    }
+    const keyOf = (e: MonthlyLedgerEntry): string =>
+      [
+        e.ts,
+        e.month,
+        e.taskId,
+        e.arm,
+        e.modelSnapshotId,
+        String(e.seed),
+        String(e.costUsd),
+        e.status,
+        e.source,
+      ].join("\n");
+    const merged = new Map<string, MonthlyLedgerEntry>();
+    for (const entry of [...result.data.entries, ...this.entries]) {
+      if (!merged.has(keyOf(entry))) merged.set(keyOf(entry), { ...entry });
+    }
+    return [...merged.values()];
+  }
+}
+
+/**
+ * Exclusive advisory lock via `wx` lockfile creation, bounded wait
+ * (10 s, 25 ms polls). Same-host cells are the threat model (the
+ * bench host runs one cell set at a time per ledger); a lock that
+ * cannot be acquired in time fails closed instead of overwriting.
+ */
+async function acquireMonthlyLock(lockPath: string, ledgerPath: string): Promise<void> {
+  const deadline = Date.now() + 10_000;
+  for (;;) {
+    try {
+      await writeFile(lockPath, `${process.pid} ${new Date().toISOString()}\n`, {
+        encoding: "utf8",
+        flag: "wx",
+      });
+      return;
+    } catch (error) {
+      if ((error as { code?: unknown }).code !== "EEXIST") {
+        console.error(`[bench.MonthlyLedger.save] cannot create lock for ${ledgerPath}`, error);
+        throw new Error(`[bench.MonthlyLedger.save] cannot create lock for ${ledgerPath}`, {
+          cause: error,
+        });
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(
+          `[bench.MonthlyLedger.save] timed out acquiring lock ${lockPath} for ${ledgerPath}; refusing to save unguarded`,
+        );
+      }
+      await new Promise((resolve) => setTimeout(resolve, 25));
     }
   }
 }

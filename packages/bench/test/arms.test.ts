@@ -8,6 +8,8 @@ import {
   ARM_VERIFIER_TOOLS,
   BENCH_ARMS,
   BenchManifestSchema,
+  ToolNotWiredError,
+  armToolchainEnv,
   buildArmSandboxSpec,
   confineProjectPath,
   createDefaultToolExecutor,
@@ -16,6 +18,21 @@ import {
   type BenchManifest,
 } from "../src/index.ts";
 import { buildSandboxArgv, type RunSpec } from "@skott-lang/policy-sandbox";
+import { buildCheckSandboxArgvForSource } from "@skott-lang/compiler-adapter";
+
+/** Dry-run compiler opts matching the executor's compilerOpts shape (fake absolute paths; nothing spawns). */
+function dryCompiler(projectRoot: string) {
+  return {
+    rev: "0000000000000000000000000000000000000000",
+    compilerTree: "/tmp/bench-compiler-tree",
+    bazelPath: "/tmp/bench-bin/bazel",
+    outputUserRoot: "/tmp/bench-bazel-out",
+    projectRoot,
+  };
+}
+function dryOpts(projectRoot: string) {
+  return { projectRoot, compiler: dryCompiler(projectRoot) };
+}
 
 async function committedManifest(): Promise<BenchManifest> {
   const url = new URL("../../../bench/manifest.json", import.meta.url);
@@ -37,10 +54,7 @@ const BWRAP_FLAGS = [
 test("AC1: shared write_file/read_file schemas are identical across all 4 arms; skott and rt MCP tools identical", async () => {
   const manifest = await committedManifest();
   const byArm = new Map(
-    BENCH_ARMS.map((arm) => [
-      arm,
-      dryRunArm(manifest, arm, { projectRoot: "/tmp/bench-arm-proj" }),
-    ]),
+    BENCH_ARMS.map((arm) => [arm, dryRunArm(manifest, arm, dryOpts("/tmp/bench-arm-proj"))]),
   );
   const shared = (arm: (typeof BENCH_ARMS)[number]) =>
     byArm.get(arm)!.tools.filter((t) => t.name === "write_file" || t.name === "read_file");
@@ -63,14 +77,39 @@ test("AC1: dry-run tool lists equal the committed expected-differences table", a
   const url = new URL("./fixtures/expected-arm-differences.json", import.meta.url);
   const table = JSON.parse(await readFile(url, "utf8")) as {
     sharedTools: string[];
-    arms: Record<string, { tools: string[]; verifierTools: string[] }>;
+    arms: Record<
+      string,
+      {
+        tools: string[];
+        verifierTools: string[];
+        sandboxArgvTargets: Record<string, string>;
+      }
+    >;
   };
-  const computed: Record<string, { tools: string[]; verifierTools: string[] }> = {};
+  const computed: Record<
+    string,
+    { tools: string[]; verifierTools: string[]; sandboxArgvTargets: Record<string, string> }
+  > = {};
   for (const arm of BENCH_ARMS) {
-    const run = dryRunArm(manifest, arm, { projectRoot: "/tmp/bench-arm-proj" });
+    const run = dryRunArm(manifest, arm, dryOpts("/tmp/bench-arm-proj"));
+    // argv leg: the fixture names, per dry-run argv key, the exact
+    // executed target/binary substring that key's argv must carry.
+    const fixtureTargets = table.arms[arm]!.sandboxArgvTargets;
+    assert.deepEqual(
+      Object.keys(run.sandboxArgv).sort(),
+      Object.keys(fixtureTargets).sort(),
+      `${arm} dry-run argv keys must equal the fixture argv leg`,
+    );
+    for (const [key, needle] of Object.entries(fixtureTargets)) {
+      assert.ok(
+        run.sandboxArgv[key]!.join(" ").includes(needle),
+        `${arm}/${key} argv must carry ${needle}: ${run.sandboxArgv[key]!.join(" ")}`,
+      );
+    }
     computed[arm] = {
       tools: run.tools.map((t) => t.name).sort(),
       verifierTools: [...ARM_VERIFIER_TOOLS[arm]].sort(),
+      sandboxArgvTargets: fixtureTargets,
     };
     const sharedNames = run.tools
       .map((t) => t.name)
@@ -79,9 +118,7 @@ test("AC1: dry-run tool lists equal the committed expected-differences table", a
     assert.deepEqual(sharedNames, [...table.sharedTools].sort(), `${arm} shared tools`);
   }
   assert.deepEqual(computed, table.arms, "dry-run diff must equal the expected-differences table");
-  const text = formatDryRun(
-    BENCH_ARMS.map((arm) => dryRunArm(manifest, arm, { projectRoot: "/tmp/p" })),
-  );
+  const text = formatDryRun(BENCH_ARMS.map((arm) => dryRunArm(manifest, arm, dryOpts("/tmp/p"))));
   for (const arm of BENCH_ARMS) assert.match(text, new RegExp(`arm: ${arm}`));
   assert.match(text, /sandbox argv \(verus_check\)/);
   assert.match(text, /sandbox argv \(compile_raw\)/);
@@ -90,7 +127,7 @@ test("AC1: dry-run tool lists equal the committed expected-differences table", a
 test("AC1: sandbox argv per arm carries identical bwrap flags; verus binds z3+verus read-only, others see no verus paths", async () => {
   const manifest = await committedManifest();
   for (const arm of BENCH_ARMS) {
-    const run = dryRunArm(manifest, arm, { projectRoot: "/tmp/bench-arm-proj" });
+    const run = dryRunArm(manifest, arm, dryOpts("/tmp/bench-arm-proj"));
     for (const [tool, argv] of Object.entries(run.sandboxArgv)) {
       for (const flag of BWRAP_FLAGS) {
         assert.ok(
@@ -131,6 +168,77 @@ test("AC1: sandbox argv per arm carries identical bwrap flags; verus binds z3+ve
   const dry = dryRunArm(manifest, "verus", { projectRoot: "/tmp/bench-arm-proj" });
   assert.deepEqual(dry.sandboxArgv["verus_check"], buildSandboxArgv(spec));
   assert.equal(spec.actor, "bench");
+});
+
+test("AC1: dry-run argv for compiler arms equals the executor's adapter argv (derived, never divergent)", async () => {
+  const manifest = await committedManifest();
+  const projectRoot = "/tmp/bench-arm-proj";
+  // The exact opts the executor builds (compilerOpts in harness.ts):
+  // adapter opts + bench actor + arm toolchain env.
+  const executedOpts = (arm: (typeof BENCH_ARMS)[number]) => ({
+    ...dryCompiler(projectRoot),
+    actor: "bench" as const,
+    env: armToolchainEnv(manifest, arm),
+  });
+  for (const arm of ["skott", "rt", "rattle-nomcp"] as const) {
+    const dry = dryRunArm(manifest, arm, dryOpts(projectRoot));
+    const sourcePath = "main.rt";
+    assert.deepEqual(
+      dry.sandboxArgv[arm === "rattle-nomcp" ? "compile_raw" : "skott_check"],
+      buildCheckSandboxArgvForSource(executedOpts(arm), sourcePath, "proved"),
+      `${arm} dry-run argv must equal checkSources/buildSource argv`,
+    );
+    assert.deepEqual(
+      dry.sandboxArgv[arm === "rattle-nomcp" ? "compile_raw_unproved" : "skott_check_unproved"],
+      buildCheckSandboxArgvForSource(executedOpts(arm), sourcePath, "unproved"),
+    );
+    if (arm !== "rattle-nomcp") {
+      assert.deepEqual(
+        dry.sandboxArgv["skott_build"],
+        buildCheckSandboxArgvForSource(executedOpts(arm), sourcePath, "proved"),
+      );
+    }
+  }
+  // Without compiler opts there is no honest argv: refuse, never substitute a bazel spec.
+  assert.throws(
+    () => dryRunArm(manifest, "skott", { projectRoot }),
+    /compiler options are required/,
+  );
+});
+
+test("AC1 executor: unwired MCP read/job tools throw ToolNotWiredError (fail fast), injected executor serves them", async () => {
+  const manifest = await committedManifest();
+  const root = await mkdtemp(join(tmpdir(), "bench-mcp-"));
+  const bare = createDefaultToolExecutor({ manifest });
+  for (const toolName of [
+    "skott_get_job",
+    "skott_lookup_contract",
+    "skott_lookup_lemma",
+    "skott_pending_proofs",
+    "skott_translate",
+    "skott_audit_proof",
+    "skott_explain_syntax",
+  ]) {
+    await assert.rejects(
+      () => bare.execute({ arm: "skott", projectRoot: root, manifest, toolName, args: {} }),
+      (err: unknown) => err instanceof ToolNotWiredError && err.toolName === toolName,
+      `${toolName} must fail fast unwired`,
+    );
+  }
+  const wired = createDefaultToolExecutor({
+    manifest,
+    mcpToolExecutor: async (toolName) => `served:${toolName}`,
+  });
+  assert.equal(
+    await wired.execute({
+      arm: "rt",
+      projectRoot: root,
+      manifest,
+      toolName: "skott_lookup_lemma",
+      args: {},
+    }),
+    "served:skott_lookup_lemma",
+  );
 });
 
 test("AC1 confinement: write/read inside the root work; .., absolute and symlink escapes are refused", async () => {

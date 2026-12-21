@@ -219,6 +219,23 @@ export function buildCheckSandboxArgv(opts: CheckOptions, target: string): strin
 }
 
 /**
+ * `--dry-run` argv for checking/building ONE source: derives the
+ * generated-crate target with the same `sanitizedCrateName` +
+ * `specFor` path `checkSources`/`buildSource` execute, so the
+ * dry-run argv is byte-identical to the executed argv for that
+ * column (`proved` default; `unproved` is the `both`-mode twin).
+ */
+export function buildCheckSandboxArgvForSource(
+  opts: CheckOptions,
+  sourcePath: string,
+  column: "proved" | "unproved" = "proved",
+): string[] {
+  const crateName = sanitizedCrateName(sourcePath, new Set());
+  const target = `//tests/skott_e02s07/${crateName}:${crateName}${column === "unproved" ? "_unproved" : ""}`;
+  return buildSandboxArgv(specFor(opts, target));
+}
+
+/**
  * Authorize BEFORE generating the crate in the compiler tree: a
  * refused check (non-cli actor, remote, no flag, declined) must not
  * mutate the tree outside the project. Returns the minted
