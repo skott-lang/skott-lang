@@ -81,9 +81,9 @@ test('AC5: bundled stage chunk keeps the /*! legal header with the copyright not
 test('AC6: P6 lists font/icon licences and links the collected files', { skip }, () => {
   const text = textOf(aboutHtml);
   assert.match(text, /Syncopate[^]*?Apache-2\.0/, 'Syncopate / Apache-2.0 missing');
-  assert.match(text, /Geist[^]*?OFL-1\.1/, 'Geist / OFL-1.1 missing');
+  assert.ok(text.includes('Geist and Geist Mono, SIL OFL 1.1'), 'Geist / SIL OFL 1.1 exact string missing');
   assert.match(text, /Lucide[^]*?ISC/, 'Lucide / ISC missing');
-  for (const f of ['syncopate-LICENSE', 'geist-sans-LICENSE', 'geist-mono-LICENSE', 'lucide-LICENSE', 'pagefind-LICENSE', 'black_hole_shader-LICENSE.txt', 'gaia_sky_map-LICENSE.md', 'gaia_stills-LICENSE.md']) {
+  for (const f of ['syncopate-LICENSE', 'geist-sans-LICENSE', 'geist-mono-LICENSE', 'lucide-LICENSE', 'pagefind-LICENSE', 'pagefind-LICENSE-vscode-ripgrep', 'black_hole_shader-LICENSE.txt', 'gaia_sky_map-LICENSE.md', 'gaia_stills-LICENSE.md']) {
     assert.ok(aboutHtml.includes(`href="${base}licenses/${f}"`), `P6 does not link ${base}licenses/${f}`);
   }
 });
@@ -95,6 +95,7 @@ test('AC6: dist/licenses/ holds one verbatim licence file per package', { skip }
     'geist-mono-LICENSE': 'node_modules/@fontsource/geist-mono/LICENSE',
     'lucide-LICENSE': 'node_modules/@lucide/astro/LICENSE',
     'pagefind-LICENSE': 'node_modules/pagefind/LICENSE/LICENSE',
+    'pagefind-LICENSE-vscode-ripgrep': 'node_modules/pagefind/LICENSE/LICENSE-vscode-ripgrep',
     'black_hole_shader-LICENSE.txt': 'public/vendor/black_hole_shader/LICENSE',
     'gaia_sky_map-LICENSE.md': 'public/vendor/gaia_sky_map/LICENSE.md',
     'gaia_stills-LICENSE.md': 'public/stills/LICENSE.md',
@@ -162,6 +163,14 @@ test('every github.com/skott-lang/* URL in dist is the skott-lang/skott-lang rep
     }
   }
   assert.deepEqual(bad, [], 'wrong GitHub repo URLs:\n' + bad.join('\n'));
+});
+
+test('dist ships no internal codenames (L-E0 / feasibility-review)', { skip }, () => {
+  const bad = [];
+  for (const f of walk(dist, ['.html', '.js', '.css', '.xml', '.txt', '.json', '.md'])) {
+    if (/L-E0|feasibility-review/.test(read(f))) bad.push(relative(dist, f));
+  }
+  assert.deepEqual(bad, [], 'internal codenames in dist: ' + bad.join(', '));
 });
 
 test('src fixtures carry no wrong-repo GitHub URL (pre-build guard)', () => {
