@@ -25,3 +25,14 @@ export type {
   LookupLemmaOutput,
   PendingProofsOutput,
 } from "./read-tools.ts";
+export {
+  McpToolError,
+  createSkottMcpServer,
+  mcpToolError,
+  redirectConsoleToStderr,
+  runSkottMcpStdio,
+  type BuildRunner,
+  type CheckRunner,
+  type McpServerInfo,
+  type SkottMcpDeps,
+} from "./server.ts";

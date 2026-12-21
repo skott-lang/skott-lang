@@ -8,9 +8,11 @@ import {
   buildCheckSandboxArgv,
   CompilerWorkspaceError,
   compilerCacheDir,
+  ensureAnttIndex,
   FIRST_BUILD_MESSAGE,
   sanitizedCrateName,
   seedBinaryPathOf,
+  type Bm25Index,
   type DoctorSeams,
   type SandboxRunner,
 } from "@skott-lang/compiler-adapter";
@@ -53,7 +55,14 @@ import { runInitCommand } from "./init.ts";
 import { startProgressReporter, type ProgressTimerSeams } from "./progress.ts";
 import { mapAdapterDiagnostic, prepareSources } from "./transpile.ts";
 import { runConfigCommand, resolveHome } from "./config.ts";
-import { coreBuild, coreCheck, coreSetup } from "./core.ts";
+import {
+  mcpToolError,
+  runSkottMcpStdio,
+  type BuildRunner,
+  type CheckRunner,
+  type SkottMcpDeps,
+} from "@skott-lang/mcp";
+import { coreBuild, coreCheck, coreGetJob, coreSetup, coreStartJob } from "./core.ts";
 import { runDoctorCommand } from "./doctor.ts";
 import { EXIT_CODES, EXIT_CODE_MEANINGS, mapProgrammeExit } from "./exit-codes.ts";
 import {
@@ -123,6 +132,8 @@ export interface MainSeams {
   doctorSeams?: DoctorSeams;
   /** Compiler sandbox runner override (tests inject a counting double); default is policy-sandbox. */
   sandboxRunner?: SandboxRunner;
+  /** MCP stdio runner override (E03-S07; tests inject a fake so `skott mcp` never blocks on stdin). */
+  mcpStdio?: (deps: SkottMcpDeps) => Promise<number>;
   /** Progress heartbeat interval override (tests use a fake timer, never a real 30 s wait). */
   progressIntervalMs?: number;
   progressTimer?: ProgressTimerSeams;
@@ -940,6 +951,320 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
   }
 }
 
+/**
+ * `skott mcp` (E03-S07): the composition root. Real check/build
+ * runners over coreCheck/coreBuild + prepareSources (the same
+ * transpile/map pipeline as the CLI check path); the server itself
+ * lives in packages/mcp. Logs reach stderr only (the mcp package
+ * redirects console.* there before connecting the transport).
+ */
+interface McpRunContext {
+  root: string;
+  env: Record<string, string | undefined>;
+  gate: GateSeams;
+}
+
+function mcpSourcePaths(ctx: McpRunContext, paths: readonly string[] | undefined): string[] {
+  try {
+    return paths !== undefined && paths.length > 0
+      ? expandSourcePaths(paths, ctx.root)
+      : collectProjectSources(ctx.root);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      throw mcpToolError("INVALID_INPUT", error.message, false, "code-execution");
+    }
+    console.error("[cli.mcp] source discovery failed", error);
+    throw mcpToolError("INVALID_INPUT", "cannot scan project sources", false, "code-execution");
+  }
+}
+
+function mcpCompilerOpts(ctx: McpRunContext) {
+  const compilerTree = ctx.env.SKOTT_COMPILER_TREE;
+  if (compilerTree === undefined) {
+    throw mcpToolError(
+      "ENV_MISSING",
+      "no compiler tree configured (SKOTT_COMPILER_TREE) on this host",
+      true,
+      "code-execution",
+    );
+  }
+  let pin;
+  try {
+    pin = readCompilerPin(ctx.root);
+  } catch (error) {
+    console.error("[cli.mcp] pin read failed", error);
+    throw mcpToolError(
+      "ENV_MISSING",
+      error instanceof Error ? error.message : "invalid compiler pin",
+      false,
+      "code-execution",
+    );
+  }
+  let cpuset: string | null = null;
+  try {
+    cpuset = readRemoteCpuset(ctx.root);
+  } catch (error) {
+    console.error("[cli.mcp] [remote].cpuset read failed", error);
+    throw mcpToolError("INVALID_INPUT", "invalid [remote].cpuset", false, "code-execution");
+  }
+  return {
+    rev: pin.rev,
+    compilerTree,
+    bazelPath: ctx.env.SKOTT_BAZEL ?? "bazel",
+    outputUserRoot: ctx.env.SKOTT_OUTPUT_USER_ROOT ?? join(ctx.root, ".skott", "bazel-root"),
+    projectRoot: ctx.root,
+    ...(cpuset !== null ? { cpuset } : {}),
+    ...(ctx.env.BAZELISK_HOME !== undefined ? { bazeliskHome: ctx.env.BAZELISK_HOME } : {}),
+  };
+}
+
+function mcpEdition(ctx: McpRunContext): string {
+  const edition = readEdition(ctx.root) ?? SUPPORTED_EDITION;
+  if (edition !== SUPPORTED_EDITION) {
+    throw mcpToolError(
+      "UNSUPPORTED_EDITION",
+      `[language].edition ${JSON.stringify(edition)} is not supported (supported: ${SUPPORTED_EDITION})`,
+      false,
+      "code-execution",
+    );
+  }
+  return edition;
+}
+
+function mcpPrepare(ctx: McpRunContext, sourcePaths: readonly string[]) {
+  let sources;
+  try {
+    sources = readSources([...sourcePaths], ctx.root);
+  } catch (error) {
+    if (error instanceof UsageError) {
+      throw mcpToolError("INVALID_INPUT", error.message, false, "code-execution");
+    }
+    console.error("[cli.mcp] source read failed", error);
+    throw mcpToolError("INVALID_INPUT", "cannot read sources", false, "code-execution");
+  }
+  return prepareSources(sources, { root: ctx.root, edition: mcpEdition(ctx) });
+}
+
+function mcpStartDetached(
+  ctx: McpRunContext,
+  command: "check" | "build",
+  sourcePaths: readonly string[],
+  mode: string,
+): { jobId: string; progress: ReturnType<typeof coreGetJob>["progress"] } {
+  const compilerOpts = mcpCompilerOpts(ctx);
+  const entry = resolve(process.argv[1] ?? join(ctx.root, "packages", "cli", "dist", "index.js"));
+  const env: Record<string, string> = {};
+  for (const key of [
+    "SKOTT_COMPILER_TREE",
+    "SKOTT_BAZEL",
+    "SKOTT_OUTPUT_USER_ROOT",
+    "BAZELISK_HOME",
+  ]) {
+    const v = ctx.env[key];
+    if (v !== undefined) env[key] = v;
+  }
+  const spec: RunSpec = {
+    command,
+    argv: [process.execPath, entry, command, ...sourcePaths, "--mode", mode, "--local"],
+    cwd: ctx.root,
+    projectRoot: ctx.root,
+    actor: "mcp",
+    mode: mode as "unproved" | "proved" | "both",
+    env,
+    readWriteBinds: [
+      join(ctx.root, ".skott"),
+      compilerOpts.compilerTree,
+      compilerOpts.outputUserRoot,
+    ],
+  };
+  const started = coreStartJob({ spec, jobsRoot: join(ctx.root, ".skott", "jobs") });
+  const view = coreGetJob({ jobId: started.jobId, jobsRoot: join(ctx.root, ".skott", "jobs") });
+  return { jobId: started.jobId, progress: view.progress };
+}
+
+function makeMcpCheckRunner(ctx: McpRunContext): CheckRunner {
+  return async ({ paths, mode, wait }) => {
+    const sourcePaths = mcpSourcePaths(ctx, paths);
+    if (sourcePaths.length === 0) {
+      return { diagnostics: [], artifacts: [], accepted: true, exit: 0, state: "empty" };
+    }
+    if (!wait) {
+      const { jobId, progress } = mcpStartDetached(ctx, "check", sourcePaths, mode);
+      return { diagnostics: [], artifacts: [], jobId, progress };
+    }
+    const compilerOpts = mcpCompilerOpts(ctx);
+    const prepared = mcpPrepare(ctx, sourcePaths);
+    if (prepared.failed) {
+      return {
+        diagnostics: prepared.diagnostics,
+        artifacts: [],
+        accepted: false,
+        exit: 1,
+        rows: [],
+      };
+    }
+    let result;
+    try {
+      result = await coreCheck({
+        actor: "mcp",
+        sources: prepared.compilerSources,
+        mode,
+        compiler: compilerOpts,
+        seams: ctx.gate,
+      });
+    } catch (error) {
+      if (error instanceof CompilerWorkspaceError) {
+        throw mcpToolError("ENV_MISSING", error.message, true, "code-execution");
+      }
+      throw error;
+    }
+    const diagnostics: Diagnostic[] = [...prepared.diagnostics];
+    const rows = result.rows.map((row) => {
+      const mapCol = (col: (typeof row)["unproved"]) =>
+        col === null || col === undefined
+          ? undefined
+          : {
+              ok: col.ok,
+              exitCode: col.exitCode,
+              diagnostics: col.diagnostics.map((d) =>
+                mapAdapterDiagnostic(d, prepared, row.source),
+              ),
+            };
+      const unproved = mapCol(row.unproved);
+      const proved = mapCol(row.proved);
+      diagnostics.push(...(unproved?.diagnostics ?? []), ...(proved?.diagnostics ?? []));
+      return {
+        source: row.source,
+        verdict: row.verdict,
+        ...(unproved !== undefined ? { unproved } : {}),
+        ...(proved !== undefined ? { proved } : {}),
+      };
+    });
+    return {
+      diagnostics,
+      artifacts: [],
+      accepted: result.accepted,
+      exit: result.accepted ? 0 : 1,
+      rows,
+    };
+  };
+}
+
+function makeMcpBuildRunner(ctx: McpRunContext): BuildRunner {
+  return async ({ paths, mode, wait }) => {
+    const sourcePaths = mcpSourcePaths(ctx, paths);
+    if (sourcePaths.length === 0) {
+      return { diagnostics: [], artifacts: [], ok: true, exit: 0, state: "empty" };
+    }
+    if (!wait) {
+      const { jobId, progress } = mcpStartDetached(ctx, "build", sourcePaths, mode);
+      return { diagnostics: [], artifacts: [], ok: false, jobId, progress };
+    }
+    const compilerOpts = mcpCompilerOpts(ctx);
+    const prepared = mcpPrepare(ctx, sourcePaths);
+    if (prepared.failed) {
+      return { diagnostics: prepared.diagnostics, artifacts: [], ok: false, exit: 1, targets: [] };
+    }
+    const diagnostics: Diagnostic[] = [...prepared.diagnostics];
+    const targets: string[] = [];
+    let ok = true;
+    try {
+      for (const source of prepared.compilerSources) {
+        const built = await coreBuild({
+          actor: "mcp",
+          source,
+          compiler: compilerOpts,
+          seams: ctx.gate,
+        });
+        targets.push(built.target);
+        if (!built.ok) ok = false;
+        for (const d of built.diagnostics)
+          diagnostics.push(mapAdapterDiagnostic(d, prepared, source.path));
+      }
+    } catch (error) {
+      if (error instanceof CompilerWorkspaceError) {
+        throw mcpToolError("ENV_MISSING", error.message, true, "code-execution");
+      }
+      throw error;
+    }
+    return { diagnostics, artifacts: ok ? targets : [], ok, exit: ok ? 0 : 1, targets };
+  };
+}
+
+async function runMcpCommand(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
+  const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  const root = seams.cwd ?? process.cwd();
+  const env = seams.env ?? process.env;
+  const gate = seams.gate ?? defaultGateSeams();
+  if (parsed.unsafeNoSandbox) {
+    auditRefusalRecord(
+      {
+        command: "mcp",
+        argv: ["skott", "mcp"],
+        projectRoot: root,
+        actor: parsed.actor,
+        unsafeNoSandbox: true,
+      },
+      gate,
+    );
+    writeErr("--unsafe-no-sandbox covers only check and build, never mcp (INTERIM-UNSAFE scope)");
+    return EXIT_CODES.policyRefused;
+  }
+  if (parsed.remote !== null) {
+    writeErr("skott mcp --remote lands in E03-S08 (remote MCP proxy); local stdio server only");
+    return EXIT_CODES.envMissing;
+  }
+  let compilerRev = "unknown";
+  try {
+    compilerRev = readCompilerPin(root).rev;
+  } catch (error) {
+    console.error("[cli.mcp] pin read failed; handshake compilerRev=unknown", error);
+  }
+  const edition = readEdition(root) ?? SUPPORTED_EDITION;
+  if (edition !== SUPPORTED_EDITION) {
+    writeErr(
+      `skott: [language].edition ${JSON.stringify(edition)} is not supported (supported: ${SUPPORTED_EDITION}); edit skott.toml or run skott migrate when a migrator exists`,
+    );
+    return EXIT_CODES.usage;
+  }
+  const ctx: McpRunContext = { root, env, gate };
+  // Lazy AnTT index: built (or cache-loaded) on first lookup only,
+  // never at server start; absent a compiler tree the tool reports
+  // LEMMA_INDEX_UNAVAILABLE instead of an empty result.
+  let lemmaIndex: Bm25Index | undefined;
+  let lemmaTried = false;
+  const lemmaSearcher = {
+    search: (query: string, limit: number) => {
+      if (!lemmaTried) {
+        lemmaTried = true;
+        try {
+          lemmaIndex = ensureAnttIndex({ treeRoot: env.SKOTT_COMPILER_TREE ?? "", env }).index;
+        } catch (error) {
+          console.error("[cli.mcp] AnTT index build failed", error);
+          throw mcpToolError(
+            "LEMMA_INDEX_UNAVAILABLE",
+            "AnTT lemma index could not be built from the compiler tree",
+            true,
+            "read",
+          );
+        }
+      }
+      if (lemmaIndex === undefined) throw new Error("AnTT index unavailable");
+      return lemmaIndex.search(query, limit);
+    },
+  };
+  const deps: SkottMcpDeps = {
+    projectRoot: root,
+    info: { skottVersion: SKOTT_VERSION, schemaVersion: SCHEMA_VERSION, compilerRev, edition },
+    check: makeMcpCheckRunner(ctx),
+    build: makeMcpBuildRunner(ctx),
+    gateSeams: gate,
+    ...(env.SKOTT_COMPILER_TREE !== undefined ? { lemmaSearcher } : {}),
+  };
+  const runStdio = seams.mcpStdio ?? runSkottMcpStdio;
+  return runStdio(deps);
+}
+
 async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
   const writeOut = seams.writeOut ?? ((t: string) => console.log(t));
@@ -1332,30 +1657,11 @@ export async function main(
     case "run":
       return finish(await runRun(parsed, seams));
     case "mcp": {
-      // E03-S11 AC1/AC3: the MCP server lands at E03-S07 — until then
-      // `skott mcp` exits with the DEFINED env-missing code (3) and a
-      // plain not-available line (audited, like every dispatch
-      // refusal). E03-S07 replaces this row of the exit table.
-      const gate = seams.gate ?? defaultGateSeams();
-      auditRefusalRecord(
-        {
-          command: "mcp",
-          argv: ["skott", "mcp"],
-          projectRoot: seams.cwd ?? process.cwd(),
-          actor: parsed.actor,
-          ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
-          ...(parsed.remote !== null ? { remote: true } : {}),
-        },
-        gate,
-      );
-      if (parsed.unsafeNoSandbox) {
-        writeErr(
-          "--unsafe-no-sandbox covers only check and build, never mcp (INTERIM-UNSAFE scope)",
-        );
-        return finish(EXIT_CODES.policyRefused);
-      }
-      writeErr("skott mcp: not available yet (lands in E03-S07)");
-      return finish(EXIT_CODES.envMissing);
+      // E03-S07: stdio MCP server (packages/mcp). No finish() wrapper:
+      // the server owns stdout for its lifetime (protocol frames
+      // only); a --json final line after EOF would corrupt nothing
+      // but means nothing either.
+      return runMcpCommand(parsed, seams);
     }
     case "remote-env":
       // Internal transport probe (E03-S11), dispatched OUTSIDE the
