@@ -414,12 +414,15 @@ EOF
 fi
 
 # --- json set (E07-S02): proved rt-libs/json core + boundary crates ---
-# Same proved-target mechanics as the contracts set (proved rattle_library
-# target built with proofs/ aux present; `skott check --mode proved`
-# replaces this once E02-S08 lands). Steps: prove core; build harness +
-# caller (unproved binaries); run caller; run Python conformance/hand/
-# property/docs checks against the harness on this host; build the
-# exports .so via scripts/build-so.sh shape (sandboxed). Exit 0 iff all pass.
+# The literal proved check is `skott check --mode proved` on
+# core/src/skott_json_core.rt (E02-S08; recorded in M5-json-core.md).
+# This set additionally builds the multi-crate Bazel graph the CLI
+# cannot (exports/harness/caller import skott_json_core by crate
+# name): prove core (proved rattle_library, proofs/ aux at crate
+# root); build harness + caller (unproved binaries); run caller;
+# run Python conformance/hand/property/docs checks against the
+# harness on this host; build the exports .so via
+# scripts/build-so.sh shape (sandboxed). Exit 0 iff all pass.
 if [ "$DIR" = json ]; then
   JSYNC="$GATE/json-sync"
   JBASE="tests/skott_json"
@@ -430,8 +433,16 @@ if [ "$DIR" = json ]; then
     mkdir -p "$SRC/rattle/$JBASE/$sub"
     cp -r "$JSYNC/$sub/src" "$SRC/rattle/$JBASE/$sub/src"
     cp "$JSYNC/$sub/BUILD.bazel" "$SRC/rattle/$JBASE/$sub/BUILD.bazel"
+    # proofs/ aux lives beside the source (src/proofs/, the layout
+    # `skott check` discovery reads); Bazel reads crate-root proofs/.
+    if [ -d "$JSYNC/$sub/src/proofs" ]; then
+      cp -r "$JSYNC/$sub/src/proofs" "$SRC/rattle/$JBASE/$sub/proofs"
+      rm -rf "$SRC/rattle/$JBASE/$sub/src/proofs"
+    fi
     [ -d "$JSYNC/$sub/proofs" ] && cp -r "$JSYNC/$sub/proofs" "$SRC/rattle/$JBASE/$sub/proofs"
   done
+  echo "--- json: check-entry drift (skott check entry == core + trailer)"
+  bash "$JSYNC/core/make-check-entry.sh" --check || fail=1
   echo "--- json: prove core"
   if $BZ build "//$JBASE/core:skott_json_core" >"$WORK/out/json_core.prove.log" 2>&1 </dev/null; then
     echo "RESULT\tjson-core-proved\tpass"

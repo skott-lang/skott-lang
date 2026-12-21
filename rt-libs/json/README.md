@@ -12,8 +12,14 @@ cap) as proved by Rattle.
 
 ## Layout
 
-- `core/` — the proved crate (`skott_json_core`, `rattle_library`
-  with proofs in `core/proofs/`). All logic lives here.
+- `core/` — the proved crate (`skott_json_core`, `rattle_library`,
+  root `core/src/skott_json_core.rt`, proofs beside the source in
+  `core/src/proofs/` — the layout `skott check` aux discovery reads;
+  the Bazel gate copies map it to crate-root `proofs/`). All logic
+  lives here. `core/src/skott_json_core.skott` is the generated
+  `skott check` entry (one `rt{}` passthrough block over the root
+  plus an allocator/main trailer only the entry carries; see
+  `core/make-check-entry.sh`).
 - `exports/` — the C ABI export crate (`skott_json_exports`,
   `proved = False`): the trusted boundary. It only marshals
   pointers/lengths and converts a number span to f64. It is the
@@ -75,15 +81,24 @@ and kept as text spans in the proved core.
 | `BAD_LITERAL` | 8 | a malformed true/false/null literal |
 
 This table equals the `pub const …: u32` codes in
-`core/src/lib.rt`; `test/check-docs.py` extracts both and diffs them.
+`core/src/skott_json_core.rt`; `test/check-docs.py` extracts both
+and diffs them.
 
 ## Proofs and conformance
 
-- `scripts/r38-gate.sh json` proves `core/` on r38 at the pinned
-  compiler rev (the same proved-target mechanics as the `contracts`
-  mode) and runs the conformance, hand-case, property, and
-  caller-crate checks. It is replaced by `skott check --mode proved`
-  once E02-S08 lands (see `docs/gates/M5-json-core.md`).
+- `skott check --mode proved rt-libs/json/core/src/skott_json_core.skott`
+  (E02-S08, on r38) is the literal proved check on the core; the
+  `.skott` entry wraps the `.rt` root in one `rt{}` block (see
+  `core/make-check-entry.sh` for why a bare `.rt` library root
+  cannot link through the CLI today, and why `using "...rt"` does
+  not survive `skott check` either). The
+  `exports/`, `harness/` and `caller/` crates import
+  `skott_json_core` by crate name, so they are not standalone
+  `skott check` sources (the adapter generates one crate per
+  source with only `//library/std` deps); they are built as Bazel
+  crates by `scripts/r38-gate.sh json`, which also runs the
+  conformance, hand-case, property, and caller-crate checks
+  (see `docs/gates/M5-json-core.md`).
 - Conformance: the vendored nst/JSONTestSuite corpus in
   `test-data/json-testsuite/` at pinned commit
   `1ef36fa01286573e846ac449e8683f8833c5b26a` (MIT, test-only; see

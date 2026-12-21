@@ -185,6 +185,12 @@ grep -q 'json) DIR=json' "$ROOT/scripts/r38-gate.sh"
 check "r38-gate.sh has json mode" 0 $?
 grep -q 'json-core-proved' "$ROOT/scripts/r38-gate.sh"
 check "json mode proves the core" 0 $?
+grep -q 'make-check-entry.sh.*--check' "$ROOT/scripts/r38-gate.sh"
+check "json mode drift-checks the skott check entry" 0 $?
+bash "$ROOT/rt-libs/json/core/make-check-entry.sh" --check >/dev/null 2>&1
+check "skott check entry matches core + trailer" 0 $?
+[ -f "$ROOT/rt-libs/json/core/src/skott_json_core.skott" ] && [ -f "$ROOT/rt-libs/json/core/src/proofs/Lib.antt" ] && ok=0 || ok=1
+check "json check entry + beside-source proofs present" 0 $ok
 grep -q 'SKOTT_SO_CORE_DIR' "$ROOT/scripts/build-so.sh"
 check "build-so.sh external core dir plumbing" 0 $?
 grep -q 'SKOTT_SO_EXPORTS_DIR' "$ROOT/scripts/build-so.sh"
