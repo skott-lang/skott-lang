@@ -56,6 +56,48 @@ test("checker accepts the same task when stdin PASSes", () => {
   assert.deepEqual(checkTasksAgainstGate(verdicts, STDIN_TASK), []);
 });
 
+test("broadened markers catch plausible alternate spellings (round-2 sweep)", () => {
+  // FAILed file: std::fs::File and BufReader::new forms must be caught.
+  const gateFailFile = GATE_FAIL_STDIN.replace("| stdin | FAIL |", "| stdin | PASS |").replace(
+    "| file | PASS |",
+    "| file | FAIL |",
+  );
+  const fileForms: TaskFile[] = [
+    { path: "a/main.rt", text: "let f = std::fs::File::open(p);\n" },
+    { path: "b/main.rt", text: "let r = BufReader::new(file);\n" },
+    { path: "c/main.rt", text: "let w = BufWriter::new(f);\n" },
+  ];
+  const fileViolations = checkTasksAgainstGate(parseIoProbeGate(gateFailFile), fileForms);
+  assert.deepEqual(
+    fileViolations.map((v) => v.file),
+    ["a/main.rt", "b/main.rt", "c/main.rt"],
+  );
+  assert.ok(fileViolations.every((v) => v.primitive === "file"));
+
+  // FAILed stdin: BufReader::new(stdin) form must be caught as stdin too.
+  const stdinForms: TaskFile[] = [
+    { path: "d/main.rt", text: "let r = BufReader::new(stdin.lock());\n" },
+  ];
+  const stdinViolations = checkTasksAgainstGate(parseIoProbeGate(GATE_FAIL_STDIN), stdinForms);
+  assert.ok(stdinViolations.some((v) => v.primitive === "stdin"));
+
+  // FAILed args: bare args() (imported use) and Args:: forms must be caught.
+  const gateFailArgs = GATE_FAIL_STDIN.replace("| args | PASS |", "| args | FAIL |").replace(
+    "| stdin | FAIL |",
+    "| stdin | PASS |",
+  );
+  const argsForms: TaskFile[] = [
+    { path: "e/main.rt", text: "let a = args();\n" },
+    { path: "f/main.rt", text: "let a: Args = env::args_os();\n" },
+  ];
+  const argsViolations = checkTasksAgainstGate(parseIoProbeGate(gateFailArgs), argsForms);
+  assert.deepEqual(
+    argsViolations.map((v) => v.file),
+    ["e/main.rt", "f/main.rt"],
+  );
+  assert.ok(argsViolations.every((v) => v.primitive === "args"));
+});
+
 test("checker accepts tasks that avoid the FAILed primitive", () => {
   const verdicts = parseIoProbeGate(GATE_FAIL_STDIN);
   const files: TaskFile[] = [{ path: "t1/main.rt", text: "fn main() { let a = env::args(); }\n" }];

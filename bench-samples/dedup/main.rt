@@ -99,7 +99,12 @@ fn main() {
     let mut rest = out.as_slice();
     while !rest.is_empty() {
         match handle.write(rest) {
-            Ok(0) => break,
+            // Ok(0) with a non-empty rest means nothing was written:
+            // that is a write failure (exit 3), not a clean break.
+            Ok(0) => {
+                eprintln!("dedup: failed to write stdout");
+                std::process::exit(3);
+            }
             Ok(n) => {
                 rest = rest.split_at(n).1;
             }

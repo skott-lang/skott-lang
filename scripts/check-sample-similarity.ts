@@ -17,7 +17,9 @@
 // Exit: 0 = every pair under threshold (including PASS-by-vacuity
 //       when bench-tasks/ is absent or has no comparable files),
 //       1 = a pair at/above threshold (listed), 3 = samplesDir
-//       missing (fail closed: AC4 cannot be verified).
+//       missing or holding no comparable files (fail closed: AC4
+//       cannot be verified over zero samples — never PASS over
+//       zero comparisons when the sample set itself is empty).
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -107,6 +109,13 @@ export function main(argv: string[]): number {
   }
   const samples = collectSources(samplesDir);
   const tasks = collectSources(tasksDir);
+  if (samples.length === 0) {
+    console.error(
+      `check-sample-similarity: no comparable files under ${samplesDir} ` +
+        `(fail closed: AC4 cannot be verified over zero samples, tasks found: ${tasks.length})`,
+    );
+    return 3;
+  }
   if (tasks.length === 0) {
     console.log(
       `check-sample-similarity: PASS-by-vacuity - no comparable files under ${tasksDir} ` +
@@ -116,6 +125,10 @@ export function main(argv: string[]): number {
     return 0;
   }
   const scores = compareSources(samples, tasks);
+  if (scores.length === 0) {
+    console.error("check-sample-similarity: 0 pair(s) compared (fail closed)");
+    return 3;
+  }
   let failures = 0;
   for (const pair of scores) {
     const verdict = pair.score >= SIMILARITY_THRESHOLD ? "FAIL" : "ok";

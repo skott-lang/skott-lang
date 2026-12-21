@@ -51,6 +51,17 @@ a FAILed-stdin fixture. E05-S02's task check must call
 `node scripts/check-io-primitives.ts docs/gates/M4-io-probe.md bench-tasks/`
 (exit 1 = violation listed, 3 = gate file unreadable, fail closed).
 
+Accepted marker surface (pinned round 2, TC#BE-FAILPATH-SWEEP): the
+checker's `PRIMITIVE_MARKERS` cover `env::args`/`args_os`/`args()`/
+`Args::`/`next_bytes`, `stdin`/`read_line`/`StdinSession`/
+`StdinLock`/`BufReader::new`/`read_to_end`, and `fs::read|write`/
+`std::fs::File`/`File::open|create`/`read_to_string`/`OpenOptions`/
+`BufReader::new`/`BufWriter::new`/`read_to_end`. A primitive used
+only through those forms is rejected when FAILed; a form outside
+this pinned surface (e.g. a renamed local alias for a std path) can
+evade the text markers — stated plainly, E05-S02 reviewers must check
+imports by eye as well.
+
 ## Samples (AC3)
 
 5 sample CLIs under `bench-samples/`, each `main.rt` 100–300 lines,
@@ -60,9 +71,9 @@ each proved on the pinned rev, each with a one-line `edit.patch`
 | Sample | Lines | I/O | Proved | Patched re-prove | Smoke |
 | --- | --- | --- | --- | --- | --- |
 | wordcount | 111 | stdin → stdout | pass | pass | `bytes=15 lines=2 words=3 longest=5` |
-| csvsum | 143 | args + stdin → stdout | pass | pass | `sum=15 rows=2 skipped=1` |
+| csvsum | 147 | args + stdin → stdout | pass | pass | `sum=15 rows=2 skipped=1` |
 | logfilter | 110 | args + stdin → stdout | pass | pass | echoes matching lines only |
-| dedup | 112 | stdin → stdout bytes | pass | pass | `aabbbcc` → `abc` |
+| dedup | 117 | stdin → stdout bytes | pass | pass | `aabbbcc` → `abc` |
 | argsum | 100 | args → stdout | pass | pass | `sum=30 valid=2 invalid=1` |
 
 Line counts are `wc -l` of `main.rt` at authoring time (the gate
@@ -97,3 +108,9 @@ recorded verdict is **PASS-by-vacuity**: there are no task files to
 compare against the samples. This is stated plainly rather than
 claimed as a measured comparison; E05-S02 must re-run the script
 once tasks exist (exit 1 lists any pair at/above 0.5).
+
+Round-2 fail-closed fix (TC#BE-FAILOPEN-1): an empty samples
+directory now exits 3 (fail closed) whether or not tasks exist —
+the checker never reports PASS over zero sample comparisons. The
+PASS-by-vacuity above stands only because the real samples dir
+holds 8 comparable files while `bench-tasks/` is absent.

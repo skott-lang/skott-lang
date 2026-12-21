@@ -374,6 +374,7 @@ BZ="nice -n 15 taskset -c 0-23 $BAZEL --output_user_root=$GATE/bazel-root"
 # builds proved with axioms=["p7_axiom_c::probe_inc"] and cc_deps on the
 # authored C shim, and dumps NAME.verdict + NAME.verdict.axioms.
 if [ "$DIR" = stdnet ]; then
+  stdnet_count=0
   mkdir -p "$GATE/stdnet-out"
   echo "--- system cc probe_inc.c (Path B shim toolchain check)"
   if cc -O2 -c "$GATE/stdnet-sync/p7_axiom_c/probe_inc.c" -o "$GATE/stdnet-out/probe_inc.o" 2>"$GATE/stdnet-out/probe_inc.cc.log" </dev/null; then
@@ -384,6 +385,7 @@ if [ "$DIR" = stdnet ]; then
   for src_dir in "$GATE/stdnet-sync"/p*/; do
     name="$(basename "$src_dir")"
     [ -f "$src_dir/main.rt" ] || continue
+    stdnet_count=$((stdnet_count+1))
     crate="tests/skott_stdnet/$name"
     rm -rf "$crate"; mkdir -p "$crate/src"
     cp "$src_dir/main.rt" "$crate/src/main.rt"
@@ -427,7 +429,8 @@ EOF
     # $bin.verdict.axioms is text, so only that is dumped here.
     if [ -f "$bin.verdict.axioms" ]; then echo "--- $name.verdict.axioms"; cat "$bin.verdict.axioms"; fi
   done
-  echo "SUMMARY stdnet done (binaries in $GATE/stdnet-out)"
+  echo "SUMMARY stdnet done probes=$stdnet_count (binaries in $GATE/stdnet-out)"
+  if [ "$stdnet_count" = "0" ]; then echo "RESULT\tstdnet\tFAIL\tzero probes compared (fail closed)"; echo "GATE FAIL"; exit 1; fi
   exit 0
 fi
 
@@ -472,10 +475,11 @@ EOF
       ERR="$(grep -m1 -E 'ERROR:|error:' "$WORK/out/${lp}.prove.log" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
     fi
   }
-  fail=0
+  fail=0; probe_count=0; sample_count=0
   echo "--- samples: I/O probes (bench-samples/probe/)"
   for src_dir in "$GATE/samples-sync/probe"/*/; do
     [ -d "$src_dir" ] || continue
+    probe_count=$((probe_count+1))
     pname="$(basename "$src_dir")"; name="probe_$pname"
     sample_build "$src_dir" "$name" "$name"
     runst=fail; detail=""
@@ -496,6 +500,7 @@ EOF
     name="$(basename "$src_dir")"
     [ "$name" = probe ] && continue
     [ -f "$src_dir/main.rt" ] || continue
+    sample_count=$((sample_count+1))
     sample_build "$src_dir" "$name" "$name"
     crate="tests/skott_samples/$name"
     pat=fail; paterr=""
@@ -527,6 +532,13 @@ EOF
     printf 'RESULT\t%s\tproved=%s\tunproved=%s\tpatched=%s\tsmoke=%s\t%s %s\n' "$name" "$PRV" "$BLD" "$pat" "$smokest" "$paterr" "$ERR"
     [ "$PRV" = pass ] && [ "$BLD" = pass ] && [ "$pat" = pass ] && [ "$smokest" = pass ] || fail=1
   done
+  # Fail closed on an empty/partial input set (round-2
+  # TC#BE-FAILOPEN-1): GATE PASS requires exactly 3 probes + 5
+  # samples compared, never a pass over zero crates.
+  printf 'RESULT\tsamples-count\tprobes=%s\tsamples=%s\n' "$probe_count" "$sample_count"
+  if [ "$probe_count" != "3" ] || [ "$sample_count" != "5" ]; then
+    echo "SUMMARY samples FAIL probes=$probe_count samples=$sample_count (want exactly 3 probes + 5 samples)"; echo "GATE FAIL"; exit 1
+  fi
   if [ "$fail" = 0 ]; then echo "SUMMARY samples all-pass"; echo "GATE PASS"; exit 0; else echo "SUMMARY samples FAIL"; echo "GATE FAIL"; exit 1; fi
 fi
 

@@ -9,10 +9,16 @@
 //       are no tasks), 1 = a FAILed primitive is used (listed),
 //       3 = gate file missing/unparseable (fail closed).
 // Primitive markers are documented regexes over task text; they
-// cover the Rattle std surface found in the pinned tree:
-// std::env::args/args_os + Args::next_bytes, std::io::stdin /
-// read_line / StdinSession, std::fs::read* / File::open|create /
-// OpenOptions.
+// cover the Rattle std surface found in the pinned tree, plus the
+// plausible alternate spellings of the same surface (round-2
+// TC#BE-FAILPATH-SWEEP): bare `args()` after a `use`, `Args::`,
+// `std::io::stdin`/`stdin.lock`, `StdinLock`, `BufReader::new`
+// (wraps stdin or a file — flagged for both), `read_to_end`,
+// `std::fs::File`, `File::open|create`, `fs::read|write`,
+// `BufWriter::new`, `OpenOptions`. The accepted surface is also
+// pinned in docs/gates/M4-io-probe.md (AC2 section). A task that
+// hides a primitive behind a renamed alias can still evade these
+// text markers; that limit is stated in the gate file.
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -20,9 +26,10 @@ import { pathToFileURL } from "node:url";
 export type Primitive = "args" | "stdin" | "file";
 
 export const PRIMITIVE_MARKERS: Record<Primitive, RegExp> = {
-  args: /env::args|args_os|next_bytes\s*\(/,
-  stdin: /stdin|read_line|StdinSession|stdin_session/,
-  file: /fs::read|read_to_string|File::open|File::create|OpenOptions/,
+  args: /env::args|args_os|next_bytes\s*\(|\bArgs\s*::|\bargs\s*\(\s*\)/,
+  stdin:
+    /stdin|read_line|StdinSession|stdin_session|StdinLock|BufReader\s*::\s*new|read_to_end\s*\(/,
+  file: /fs::(read|write|File)|read_to_string|File\s*::\s*(open|create)|OpenOptions|BufReader\s*::\s*new|BufWriter\s*::\s*new|read_to_end\s*\(/,
 };
 
 export interface IoProbeVerdicts {
