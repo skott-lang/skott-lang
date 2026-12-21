@@ -1,0 +1,428 @@
+import assert from "node:assert/strict";
+import { existsSync, mkdirSync, mkdtempSync, utimesSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { RemoteEventSchema, VersionInfoSchema, type Job } from "../../protocol/src/index.ts";
+import { defaultGateSeams, type GateSeams } from "../../policy-sandbox/src/index.ts";
+import { appendJobEntry, writeJobFile, writeJsonAtomic } from "../../policy-sandbox/src/jobs.ts";
+import { parseArgv } from "../src/argv.ts";
+import { main } from "../src/index.ts";
+import {
+  ULID_RE,
+  buildDoctorCleanListSshArgs,
+  buildRemoteRunSshArgs,
+  buildRemoteTailSshArgs,
+  buildRsyncPullArgs,
+  buildSshArgs,
+  buildVersionSshArgs,
+  handleDoctorCleanDelete,
+  handleDoctorCleanList,
+  handleRemoteRun,
+  handleRemoteTail,
+  macRemoteHint,
+  newSessionId,
+  parseVersionJson,
+  runDoctorCleanRemote,
+  runRemoteSession,
+  scanSessionDirs,
+  selectStaleSessions,
+  versionsCompatible,
+  type RemoteRunResult,
+} from "../src/remote.ts";
+
+function fakeGate(over: Partial<GateSeams> = {}): GateSeams {
+  return {
+    ...defaultGateSeams(),
+    stdinIsTTY: true,
+    stdoutIsTTY: true,
+    openDevTty: () => true,
+    promptYes: () => "yes\n",
+    getEuid: () => 1001,
+    hostname: () => "testhost",
+    sandboxAvailable: () => false,
+    now: () => new Date().toISOString(),
+    writeStderr: () => {},
+    ...over,
+  };
+}
+
+const LOCAL_VERSION = VersionInfoSchema.parse({ version: "0.1.0", schemaVersion: 1 });
+
+// AC2: exact ssh argv, argv arrays only (no shell string anywhere).
+test("ssh argv: BatchMode/timeouts/-T/LogLevel exact, argv array only (AC2)", () => {
+  const argv = buildSshArgs("skott@192.168.1.40", ["skott", "version", "--json"]);
+  assert.deepEqual(argv.slice(0, 11), [
+    "-o", "BatchMode=yes",
+    "-o", "ConnectTimeout=10",
+    "-o", "LogLevel=ERROR",
+    "-o", "ServerAliveInterval=15",
+    "-o", "ServerAliveCountMax=4",
+    "-T",
+  ]);
+  assert.equal(argv[11], "skott@192.168.1.40");
+  assert.ok(argv.every((a) => typeof a === "string" && !/[;&|`$\\]/.test(a) && !a.includes("&&")), "no shell metacharacters in any argv element");
+  for (const built of [
+    buildVersionSshArgs("skott@h"),
+    buildRemoteTailSshArgs("skott@h", "/data/skott-run/S1", "J1", 3),
+    buildDoctorCleanListSshArgs("skott@h", "/data/skott-run"),
+  ]) {
+    assert.ok(built.includes("BatchMode=yes") && built.includes("ConnectTimeout=10") && built.includes("-T"), built.join(" "));
+  }
+  const runArgv = buildRemoteRunSshArgs("skott@h", { command: "check", args: ["main.rt"], jobId: "J1", sessionId: "S1", mode: "both" }, "/data/skott-run/S1", "0-23");
+  const tokenAt = runArgv.findIndex((a) => /^[A-Za-z0-9_-]{20,}$/.test(a) && !a.includes("@"));
+  assert.ok(tokenAt > 0, "JobSpec travels as ONE base64url argv element (ssh joins argv into a remote shell string)");
+  assert.equal(JSON.parse(Buffer.from(runArgv[tokenAt] ?? "", "base64url").toString("utf8")).jobId, "J1");
+  assert.ok(buildRsyncPullArgs("skott@h", "/data/x/result.json", "/tmp/out").join(" ").includes("BatchMode=yes"));
+  assert.throws(() => buildSshArgs("h;id", ["true"]));
+});
+
+// AC1: ulid session ids; concurrent sessions never collide.
+test("session ids are unique ulids (AC1)", () => {
+  const ids = new Set(Array.from({ length: 500 }, () => newSessionId()));
+  assert.equal(ids.size, 500);
+  for (const id of ids) assert.match(id, ULID_RE);
+});
+
+// AC3: version handshake.
+test("version handshake: schemaVersion and major.minor must match (AC3)", () => {
+  assert.equal(versionsCompatible(LOCAL_VERSION, parseVersionJson('{"version":"0.1.7","schemaVersion":1}')), true);
+  assert.equal(versionsCompatible(LOCAL_VERSION, parseVersionJson('{"version":"0.2.0","schemaVersion":1}')), false);
+  assert.equal(versionsCompatible(LOCAL_VERSION, parseVersionJson('{"version":"1.1.0","schemaVersion":1}')), false);
+  assert.equal(versionsCompatible(LOCAL_VERSION, parseVersionJson('{"version":"0.1.0","schemaVersion":2}')), false);
+  assert.equal(versionsCompatible(LOCAL_VERSION, parseVersionJson("not json")), false);
+  assert.equal(versionsCompatible(LOCAL_VERSION, null), false);
+  assert.throws(() => VersionInfoSchema.parse({ version: "0.1.0", schemaVersion: 2 }), "schemaVersion is the literal 1");
+});
+
+// AC2 dry-run + AC3 mismatch + AC4 resume, all through runRemoteSession with fake transport.
+function sessionOpts(over: Partial<Parameters<typeof runRemoteSession>[0]> = {}): Parameters<typeof runRemoteSession>[0] {
+  return {
+    host: "skott@192.168.1.40",
+    remoteDirBase: "/data/skott-run",
+    projectRoot: "/tmp/proj",
+    command: "check",
+    args: ["main.rt"],
+    localVersion: LOCAL_VERSION,
+    writeOut: () => {},
+    writeErr: () => {},
+    pollMs: 1,
+    sessionId: "01ARZ3NDEKTSV4RRFFQ69G5FAV",
+    jobId: "01ARZ3NDEKTSV4RRFFQ69G5FB0",
+    ...over,
+  };
+}
+
+test("remote --dry-run prints argv arrays and spawns nothing (AC2)", async () => {
+  const outs: string[] = [];
+  const boom = () => {
+    throw new Error("must not spawn");
+  };
+  const code = await runRemoteSession(
+    sessionOpts({
+      dryRun: true,
+      writeOut: (t) => outs.push(t),
+      seams: { sshRun: boom as never, rsyncRun: boom as never },
+    }),
+  );
+  assert.equal(code, 0);
+  assert.equal(outs.length, 4);
+  for (const line of outs) {
+    const argv = JSON.parse(line) as string[];
+    assert.ok(Array.isArray(argv) && argv.every((a) => typeof a === "string"));
+  }
+  assert.ok(outs[0]?.includes("BatchMode=yes") && outs[1]?.includes("rsync") === false && outs[1]?.includes(".skott/jobs"));
+  assert.ok(outs.join("\n").includes("/data/skott-run/01ARZ3NDEKTSV4RRFFQ69G5FAV"));
+});
+
+test("remote session: version mismatch exits 2 with install command (AC3)", async () => {
+  const errs: string[] = [];
+  const code = await runRemoteSession(
+    sessionOpts({
+      writeErr: (t) => errs.push(t),
+      seams: {
+        sshRun: async (): Promise<RemoteRunResult> => ({ exitCode: 0, stdout: '{"version":"0.9.0","schemaVersion":1}', stderr: "" }),
+        rsyncRun: async () => {
+          throw new Error("rsync must not run after mismatch");
+        },
+      },
+    }),
+  );
+  assert.equal(code, 2);
+  assert.match(errs.join("\n"), /version mismatch/);
+  assert.match(errs.join("\n"), /scripts\/install-remote\.sh skott@192\.168\.1\.40/);
+});
+
+test("remote session: ssh drop during tail reconnects and resumes from seq (AC4)", async () => {
+  const outs: string[] = [];
+  let tailCalls = 0;
+  const ev = (seq: number, extra: object) => JSON.stringify({ seq, ts: "2026-01-01T00:00:00.000Z", jobId: "J", ...extra });
+  const code = await runRemoteSession(
+    sessionOpts({
+      writeOut: (t) => outs.push(t),
+      seams: {
+        sshRun: async (_host, argv) => {
+          if (argv.includes("version")) return { exitCode: 0, stdout: '{"version":"0.1.0","schemaVersion":1}', stderr: "" };
+          if (argv.includes("remote-run")) return { exitCode: 0, stdout: ev(0, { kind: "progress", phase: "started" }), stderr: "" };
+          // remote-tail: first poll drops (ssh error), second returns progress, third the result.
+          tailCalls++;
+          if (tailCalls === 1) throw new Error("ssh dropped");
+          if (tailCalls === 2) {
+            assert.ok(argv.includes("0"), "first successful poll resumes from seq 0");
+            return { exitCode: 0, stdout: ev(1, { kind: "progress", phase: "running", lastLine: "working" }), stderr: "" };
+          }
+          assert.ok(argv.includes("1"), "resume uses last seen seq");
+          return {
+            exitCode: 0,
+            stdout: ev(2, { kind: "result", result: { exit: 0, diagnostics: [], artifacts: [] } }),
+            stderr: "",
+          };
+        },
+        rsyncRun: async (): Promise<RemoteRunResult> => ({ exitCode: 0, stdout: "", stderr: "" }),
+        rsyncPullRun: async (): Promise<RemoteRunResult> => ({ exitCode: 0, stdout: "", stderr: "" }),
+      },
+    }),
+  );
+  assert.equal(code, 0);
+  const events = outs.map((l) => RemoteEventSchema.parse(JSON.parse(l) as unknown));
+  assert.ok(events.some((e) => e.kind === "result" && e.result?.exit === 0));
+  assert.ok(tailCalls >= 3);
+});
+
+// AC5: macOS local check exits 3 with the setup hint, never a local attempt.
+test("macOS check without remote host exits 3 with setup hint, spawns nothing (AC5)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-mac-"));
+  const errs: string[] = [];
+  let sessions = 0;
+  const code = await main(["check", "main.rt"], {
+    platform: "darwin",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: root },
+    gate: fakeGate({ sandboxAvailable: () => true }),
+    remoteSession: async () => {
+      sessions++;
+      return 0;
+    },
+    writeOut: () => {},
+    writeErr: (t) => errs.push(t),
+  });
+  assert.equal(code, 3);
+  assert.match(errs.join("\n"), /macOS never runs check\/build locally/);
+  assert.match(errs.join("\n"), /install-remote\.sh/);
+  assert.match(errs.join("\n"), /\[remote\]\.host/);
+  assert.equal(sessions, 0, "no remote session is even attempted without a host");
+  assert.match(macRemoteHint("skott@192.168.1.40"), /might|skott@192\.168\.1\.40|\[remote\]/);
+});
+
+test("macOS check with [remote].host dispatches a remote session (AC1/AC5)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-mac-host-"));
+  writeFileSync(join(root, "skott.toml"), '[remote]\nhost = "skott@192.168.1.40"\ndir = "/data/skott-run"\n');
+  let seenHost: string | null = null;
+  const code = await main(["check", "main.rt"], {
+    platform: "darwin",
+    cwd: root,
+    remoteSession: async (opts) => {
+      seenHost = opts.host;
+      return 0;
+    },
+    writeOut: () => {},
+    writeErr: () => {},
+  });
+  assert.equal(code, 0);
+  assert.equal(seenHost, "skott@192.168.1.40");
+});
+
+// AC7: remote-run re-validation (defence in depth) — disallowed requests exit 4 and start nothing.
+test("remote-run: disallowed JobSpec (inner setup), shell string, metachar args -> exit 4 (AC7)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-rr-"));
+  const base = { args: ["sleep", "1"], jobId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", sessionId: "01ARZ3NDEKTSV4RRFFQ69G5FB0", mode: "both" };
+  const run = (payload: unknown) =>
+    handleRemoteRun({
+      jobSpecText: typeof payload === "string" ? payload : JSON.stringify(payload),
+      sessionDir: root,
+      jobsRoot: join(root, "jobs"),
+      queueDir: root,
+      gate: fakeGate(),
+      writeOut: () => {},
+      writeErr: () => {},
+    });
+  assert.equal(await run({ ...base, command: "setup" }), 4, "inner command not re-validatable remotely");
+  assert.equal(await run(JSON.stringify("rm -rf /")), 4, "a shell string is never a JobSpec");
+  assert.equal(await run({ ...base, command: "check", args: ["main.rt;id"] }), 4, "metacharacter arg refused");
+  assert.equal(await run({ ...base, command: "check", args: ["../escape.rt"] }), 4, "path escape refused");
+  assert.equal(await run({ ...base, command: "check", extra: "x" }), 4, "unknown keys refused (strict object)");
+  assert.equal(existsSync(join(root, "jobs")), false, "no job directory created for refused requests");
+});
+
+test("remote-run: valid typed JobSpec starts a detached job and emits a progress event (AC1/AC7)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-rr-ok-"));
+  const outs: string[] = [];
+  const code = await handleRemoteRun({
+    jobSpecText: JSON.stringify({ command: "run", args: ["true"], jobId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", sessionId: "01ARZ3NDEKTSV4RRFFQ69G5FB0", mode: "both" }),
+    sessionDir: root,
+    jobsRoot: join(root, "jobs"),
+    queueDir: join(root, "q"),
+    gate: fakeGate(),
+    writeOut: (t) => outs.push(t),
+    writeErr: () => {},
+  });
+  assert.equal(code, 0);
+  const event = RemoteEventSchema.parse(JSON.parse(outs[0] ?? "{}") as unknown);
+  // (the base64url wire form is exercised by the builder test above and real r38/r141 runs)
+  assert.equal(event.kind, "progress");
+  assert.equal(event.jobId, "01ARZ3NDEKTSV4RRFFQ69G5FAV");
+  assert.ok(existsSync(join(root, "jobs", "01ARZ3NDEKTSV4RRFFQ69G5FAV", "job.json")));
+});
+
+test("remote-run: base64url wire form (ssh) decodes to the same JobSpec", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-rr-b64-"));
+  const spec = { command: "run", args: ["true"], jobId: "01ARZ3NDEKTSV4RRFFQ69G5FAV", sessionId: "01ARZ3NDEKTSV4RRFFQ69G5FB0", mode: "both" };
+  const code = await handleRemoteRun({
+    jobSpecText: Buffer.from(JSON.stringify(spec), "utf8").toString("base64url"),
+    sessionDir: root,
+    jobsRoot: join(root, "jobs"),
+    queueDir: join(root, "q"),
+    gate: fakeGate(),
+    writeOut: () => {},
+    writeErr: () => {},
+  });
+  assert.equal(code, 0);
+});
+
+test("remote-run: root is refused exit 4 (AC7)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-rr-root-"));
+  const code = await handleRemoteRun({
+    jobSpecText: JSON.stringify({ command: "run", args: ["true"], jobId: "J1", sessionId: "S1", mode: "both" }),
+    sessionDir: root,
+    gate: fakeGate({ getEuid: () => 0 }),
+    writeOut: () => {},
+    writeErr: () => {},
+  });
+  assert.equal(code, 4);
+});
+
+// AC1/AC4: remote-tail NDJSON conversion, --since resume, lost semantics.
+function makeJob(jobsRoot: string, job: Job, entries: { seq: number; phase: string; lastLine: string; severity: "info" | "error" | "warning" | "note" }[], result?: { exit: 0 | 1 | 2 | 3 | 4; diagnostics: []; artifacts: string[] }): string {
+  const dir = join(jobsRoot, job.id);
+  mkdirSync(dir, { recursive: true });
+  writeJobFile(dir, job);
+  for (const e of entries) appendJobEntry(dir, { ts: "2026-01-01T00:00:00.000Z", pct: undefined, ...e } as never);
+  if (result !== undefined) writeJsonAtomic(join(dir, "result.json"), result);
+  return dir;
+}
+
+test("remote-tail: NDJSON RemoteEvents after --since, terminal result event (AC1)", () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-tail-"));
+  const jobsRoot = join(root, "jobs");
+  const id = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  makeJob(
+    jobsRoot,
+    { schemaVersion: 1, id, kind: "check", state: "succeeded", createdAt: "t", host: "h", progress: { seq: 2, phase: "succeeded", lastLine: "exit 0" }, logPath: "x" },
+    [
+      { seq: 1, phase: "running", lastLine: "go", severity: "info" },
+      { seq: 2, phase: "output", lastLine: "done", severity: "info" },
+    ],
+    { exit: 0, diagnostics: [], artifacts: [] },
+  );
+  const outs: string[] = [];
+  const code = handleRemoteTail({ jobsRoot, jobId: id, since: 1, writeOut: (t) => outs.push(t), writeErr: () => {} });
+  assert.equal(code, 0);
+  const events = outs.map((l) => RemoteEventSchema.parse(JSON.parse(l) as unknown));
+  assert.deepEqual(events.map((e) => [e.seq, e.kind]), [[2, "progress"], [2, "result"]]);
+  assert.equal(events[1]?.result?.exit, 0);
+});
+
+test("remote-tail: dead pid + no result -> JOB_LOST error event (AC4)", () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-tail-lost-"));
+  const jobsRoot = join(root, "jobs");
+  const id = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  makeJob(
+    jobsRoot,
+    { schemaVersion: 1, id, kind: "check", state: "running", createdAt: "t", host: "h", progress: { seq: 1, phase: "running", lastLine: "go" }, logPath: "x", pid: 999999 },
+    [{ seq: 1, phase: "running", lastLine: "go", severity: "info" }],
+  );
+  const outs: string[] = [];
+  const code = handleRemoteTail({ jobsRoot, jobId: id, since: 0, writeOut: (t) => outs.push(t), writeErr: () => {} });
+  assert.equal(code, 0);
+  const events = outs.map((l) => RemoteEventSchema.parse(JSON.parse(l) as unknown));
+  const lost = events[events.length - 1];
+  assert.equal(lost?.kind, "error");
+  assert.equal(lost?.error?.code, "JOB_LOST");
+});
+
+// AC6: doctor --clean selection + delete guards.
+test("doctor --clean: only stale+inactive dirs selected; delete re-proves (AC6)", () => {
+  const base = mkdtempSync(join(tmpdir(), "skott-clean-"));
+  const old = newSessionId(Date.now() - 8 * 86_400_000);
+  const oldActive = newSessionId(Date.now() - 9 * 86_400_000);
+  const fresh = newSessionId();
+  for (const id of [old, oldActive, fresh]) mkdirSync(join(base, id), { recursive: true });
+  // active session: a running job owned by this (live) test process.
+  const jobId = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  makeJob(
+    join(base, oldActive, ".skott", "jobs"),
+    { schemaVersion: 1, id: jobId, kind: "check", state: "running", createdAt: "t", host: "h", progress: { seq: 1, phase: "running", lastLine: "go" }, logPath: "x", pid: process.pid },
+    [{ seq: 1, phase: "running", lastLine: "go", severity: "info" }],
+  );
+  const eightDaysAgo = new Date(Date.now() - 8 * 86_400_000);
+  utimesSync(join(base, old), eightDaysAgo, eightDaysAgo);
+  const nineDaysAgo = new Date(Date.now() - 9 * 86_400_000);
+  utimesSync(join(base, oldActive), nineDaysAgo, nineDaysAgo);
+  const infos = scanSessionDirs(base);
+  assert.deepEqual(selectStaleSessions(infos, Date.now()).map((i) => i.sessionId), [old]);
+  const listed: string[] = [];
+  assert.equal(handleDoctorCleanList({ baseDir: base, writeOut: (t) => listed.push(t), writeErr: () => {} }), 0);
+  assert.equal(listed.length, 1);
+  assert.equal(JSON.parse(listed[0] ?? "{}").sessionId, old);
+  const deleted: string[] = [];
+  assert.equal(handleDoctorCleanDelete({ baseDir: base, ids: [old, oldActive, fresh, "../evil", "not-a-ulid"], writeOut: (t) => deleted.push(t), writeErr: () => {} }), 0);
+  assert.equal(existsSync(join(base, old)), false, "stale inactive deleted after (simulated) confirmation pass");
+  assert.equal(existsSync(join(base, oldActive)), true, "active job dir never deleted");
+  assert.equal(existsSync(join(base, fresh)), true, "fresh dir never deleted");
+  const outcomes = deleted.map((l) => JSON.parse(l) as { sessionId: string; deleted: boolean });
+  assert.deepEqual(outcomes.map((o) => o.deleted), [true, false, false, false, false]);
+});
+
+test("doctor --clean local flow: no confirmation deletes nothing (AC6)", async () => {
+  const calls: string[][] = [];
+  const staleId = "01ARZ3NDEKTSV4RRFFQ69G5FAV";
+  const fakeSsh = async (_host: string, argv: readonly string[]): Promise<RemoteRunResult> => {
+    calls.push([...argv]);
+    if (argv.includes("--list-only")) return { exitCode: 0, stdout: JSON.stringify({ sessionId: staleId, path: `/data/skott-run/${staleId}`, ageDays: 9, active: false }), stderr: "" };
+    return { exitCode: 0, stdout: JSON.stringify({ sessionId: staleId, deleted: true }), stderr: "" };
+  };
+  const declined = await runDoctorCleanRemote({ host: "skott@h", baseDir: "/data/skott-run", confirm: () => false, seams: { sshRun: fakeSsh }, writeOut: () => {}, writeErr: () => {} });
+  assert.equal(declined, 0);
+  assert.equal(calls.length, 1, "only the list call happened");
+  const confirmed = await runDoctorCleanRemote({ host: "skott@h", baseDir: "/data/skott-run", confirm: () => true, seams: { sshRun: fakeSsh }, writeOut: () => {}, writeErr: () => {} });
+  assert.equal(confirmed, 0);
+  assert.equal(calls.length, 3);
+  assert.ok(calls[2]?.includes("--delete-only") && calls[2]?.includes(staleId));
+});
+
+test("argv: --since validated, --clean/--session/--job parsed (AC1/AC6)", () => {
+  assert.throws(() => parseArgv(["remote-tail", "--since", "-1"]), /--since/);
+  assert.throws(() => parseArgv(["remote-tail", "--since", "abc"]), /--since/);
+  const parsed = parseArgv(["remote-tail", "--since", "7", "--session", "S1", "--job", "J1"]);
+  assert.equal(parsed.since, 7);
+  assert.equal(parsed.session, "S1");
+  assert.equal(parsed.job, "J1");
+  assert.equal(parseArgv(["doctor", "--clean"]).clean, true);
+});
+
+test("remote session: JOB_LOST tail event -> exit 3 (AC4)", async () => {
+  const ev = (seq: number, extra: object) => JSON.stringify({ seq, ts: "2026-01-01T00:00:00.000Z", jobId: "J", ...extra });
+  const code = await runRemoteSession(
+    sessionOpts({
+      seams: {
+        sshRun: async (_host, argv) => {
+          if (argv.includes("version")) return { exitCode: 0, stdout: '{"version":"0.1.0","schemaVersion":1}', stderr: "" };
+          if (argv.includes("remote-run")) return { exitCode: 0, stdout: ev(0, { kind: "progress" }), stderr: "" };
+          return { exitCode: 0, stdout: ev(5, { kind: "error", error: { code: "JOB_LOST", message: "gone", retryable: false } }), stderr: "" };
+        },
+        rsyncRun: async (): Promise<RemoteRunResult> => ({ exitCode: 0, stdout: "", stderr: "" }),
+      },
+    }),
+  );
+  assert.equal(code, 3);
+});

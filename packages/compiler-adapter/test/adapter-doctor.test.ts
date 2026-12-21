@@ -221,7 +221,7 @@ test("doctor: all probes ok -> exit 0 (AC2)", async () => {
   assert.equal(result.exitCode, 0);
   assert.deepEqual(
     result.checks.map((c) => c.id),
-    ["ram", "avx2", "disk", "bash-coreutils", "bazelisk", "rustup", "systemd-run", "prlimit", "sandbox-userns", "sandbox-apparmor", "sandbox-bwrap", "sandbox-kernel", "sandbox-bazel-smoke"],
+    ["ram", "avx2", "disk", "bash-coreutils", "bazelisk", "rustup", "systemd-run", "tool-rsync", "tool-flock", "tool-setsid", "prlimit", "sandbox-userns", "sandbox-apparmor", "sandbox-bwrap", "sandbox-kernel", "sandbox-bazel-smoke"],
   );
   assert.equal(result.unsandboxedAvailable, false, "sandbox healthy: no unsandboxed fallback (AC5)");
 });

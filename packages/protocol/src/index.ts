@@ -308,6 +308,45 @@ export const JobViewSchema = JobSchema.extend({
 });
 export type JobView = z.infer<typeof JobViewSchema>;
 
+/**
+ * `skott version --json` payload (E03-S05 AC3). The remote handshake
+ * compares `schemaVersion` and the major.minor of `version`; either
+ * mismatch is exit 2 with the install command, never a silent proceed.
+ */
+export const VersionInfoSchema = z.strictObject({
+  version: z.string().min(1),
+  schemaVersion: z.literal(SCHEMA_VERSION),
+});
+export type VersionInfo = z.infer<typeof VersionInfoSchema>;
+
+/**
+ * PROVISIONAL (E03-S05; frozen at E03-S08). One NDJSON line of
+ * `skott remote-tail --since <seq>` (AC1): `seq` is the job progress
+ * seq it resumes from, `ts` its timestamp, and `kind` selects the
+ * payload: `progress` (phase/lastLine/pct), `diagnostic`
+ * (`diagnostic`), `result` (`result`, terminal), `error` (`error`,
+ * terminal when the job is lost/failed). Exactly the fields for the
+ * kind are meaningful; unknown keys are refused (strict object).
+ */
+export const REMOTE_EVENT_PROVISIONAL = true as const;
+export const RemoteEventKindSchema = z.enum(["progress", "diagnostic", "result", "error"]);
+export type RemoteEventKind = z.infer<typeof RemoteEventKindSchema>;
+export const RemoteEventSchema = z.strictObject({
+  seq: z.number().int().min(0),
+  ts: z.string().min(1),
+  kind: RemoteEventKindSchema,
+  jobId: z.string().min(1).optional(),
+  sessionId: z.string().min(1).optional(),
+  phase: z.string().min(1).optional(),
+  pct: z.number().min(0).max(100).optional(),
+  lastLine: z.string().optional(),
+  severity: JobProgressEntrySchema.shape.severity.optional(),
+  diagnostic: DiagnosticSchema.optional(),
+  result: JobResultSchema.optional(),
+  error: ErrorObjectSchema.optional(),
+});
+export type RemoteEvent = z.infer<typeof RemoteEventSchema>;
+
 /** `skott_get_job` input (architecture MCP table: `{jobId, sinceSeq?, severity?, limit?}`). */
 export const GetJobInputSchema = z.strictObject({
   jobId: z.string().min(1),

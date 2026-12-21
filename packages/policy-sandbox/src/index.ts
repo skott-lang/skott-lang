@@ -548,6 +548,11 @@ export const SANDBOX_ENV_ALLOWLIST: readonly string[] = [
   "BAZELISK_HOME",
   "SKOTT_OUTPUT_USER_ROOT",
   "BAZEL_OUTPUT_USER_ROOT",
+  // E03-S05: a remote `check` runs `skott check` inside the outer
+  // sandbox; the inner cli needs the compiler-tree/output env the
+  // adapter knobs already read (path values only, no secrets).
+  "SKOTT_COMPILER_TREE",
+  "SKOTT_BAZEL",
 ];
 
 /** Names that must NEVER enter via an adapter envAllowlist extension. */

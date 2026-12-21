@@ -13,10 +13,27 @@ import {
   SandboxRefusal,
   type GateSeams,
 } from "@skott-lang/policy-sandbox";
+import { SCHEMA_VERSION } from "@skott-lang/protocol";
 import { USAGE, UsageError, parseArgv, unsafeScopeError, type ParsedArgs } from "./argv.ts";
 import { coreCheck, coreSetup } from "./core.ts";
 import { runDoctorCommand } from "./doctor.ts";
-import { readCompilerPin, readRemoteCpuset } from "./pin.ts";
+import { readCompilerPin, readRemoteConfig, readRemoteCpuset } from "./pin.ts";
+import {
+  buildRemoteRunSshArgs,
+  encodeJobSpec,
+  handleDoctorCleanDelete,
+  handleDoctorCleanList,
+  handleRemoteRun,
+  handleRemoteTail,
+  installCommandFor,
+  SKOTT_REMOTE_BIN,
+  macRemoteHint,
+  runDoctorCleanRemote,
+  runRemoteSession,
+  runRemoteTailProxy,
+  runSsh,
+  type RemoteSessionOptions,
+} from "./remote.ts";
 
 export const PACKAGE_NAME = "@skott-lang/cli" as const;
 export const SKOTT_VERSION = "0.1.0" as const;
@@ -28,6 +45,13 @@ export interface MainSeams {
   cwd?: string;
   writeOut?: (text: string) => void;
   writeErr?: (text: string) => void;
+  /** Host platform override (tests inject "darwin" to prove the macOS remote rule). */
+  platform?: string;
+  /** Remote-session transport override (tests inject fakes; default is real ssh/rsync). */
+  remoteSession?: (opts: RemoteSessionOptions) => Promise<number>;
+  remoteTailProxy?: typeof runRemoteTailProxy;
+  doctorCleanRemote?: typeof runDoctorCleanRemote;
+  remotePollMs?: number;
 }
 
 const MAX_SOURCE_BYTES = 10 * 1024 * 1024;
@@ -59,35 +83,64 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
   const root = seams.cwd ?? process.cwd();
   const env = seams.env ?? process.env;
   const gate = seams.gate ?? defaultGateSeams();
-  // A parsed --remote is consumed here, never ignored: remote mode is
-  // out of INTERIM-UNSAFE scope (and not implemented at M1), so any
-  // check/build naming a remote host is refused audited — exit 4 with
-  // the unsafe flag (AC5a/d), exit 3 without it — before any prompt
-  // or spawn, instead of silently running locally unsandboxed.
-  if (parsed.remote !== null) {
-    const spec = {
-      command: parsed.command,
-      argv: [env.SKOTT_BAZEL ?? "bazel", "build"],
-      projectRoot: root,
-      actor: parsed.actor,
-      ...(parsed.unsafeNoSandbox ? { unsafeNoSandbox: true } : {}),
-      remote: true,
-    };
-    try {
-      authorize(spec, gate);
-    } catch (error) {
-      if (error instanceof SandboxRefusal) {
-        writeErr(error.message);
-        return error.exitCode;
+  // E03-S05 remote mode (AC1/AC5): `[remote].host`, `--remote`, or
+  // macOS selects remote execution — macOS NEVER attempts a local
+  // check/build. `--unsafe-no-sandbox` still never covers a remote
+  // host (INTERIM-UNSAFE): refused audited exit 4 before any prompt
+  // or spawn.
+  const platform = seams.platform ?? process.platform;
+  let remoteCfg: ReturnType<typeof readRemoteConfig> | null = null;
+  try {
+    remoteCfg = readRemoteConfig(root);
+  } catch (error) {
+    console.error("[cli] [remote] config read failed", error);
+    writeErr(error instanceof Error ? error.message : "invalid [remote] config");
+    return 2;
+  }
+  const remoteHost = parsed.remote ?? remoteCfg.host;
+  const wantsRemote = parsed.remote !== null || remoteHost !== null || platform === "darwin";
+  if (wantsRemote) {
+    if (parsed.unsafeNoSandbox) {
+      try {
+        authorize(
+          { command: parsed.command, argv: [env.SKOTT_BAZEL ?? "bazel", "build"], projectRoot: root, actor: parsed.actor, unsafeNoSandbox: true, remote: true },
+          gate,
+        );
+      } catch (error) {
+        if (error instanceof SandboxRefusal) {
+          writeErr(error.message);
+          return error.exitCode;
+        }
+        console.error("[cli] remote unsafe refusal failed", error);
+        return 4;
       }
-      console.error("[cli] remote refusal failed", error);
-      return parsed.unsafeNoSandbox ? 4 : 3;
+      auditRefusalRecord(
+        { command: parsed.command, argv: [env.SKOTT_BAZEL ?? "bazel", "build"], projectRoot: root, actor: parsed.actor, unsafeNoSandbox: true, remote: true },
+        gate,
+      );
+      writeErr("--unsafe-no-sandbox never covers a remote host (INTERIM-UNSAFE scope)");
+      return 4;
     }
-    // authorize() allowed it (only possible without the unsafe flag on
-    // a future sandbox host): remote dispatch does not exist at M1.
-    auditRefusalRecord(spec, gate);
-    writeErr(`--remote ${parsed.remote}: remote mode lands in a later epic; refusing a silent local run`);
-    return parsed.unsafeNoSandbox ? 4 : 3;
+    if (remoteHost === null) {
+      // macOS with no remote configured: exit 3 + setup hint, never local (AC5).
+      writeErr(macRemoteHint(null));
+      return 3;
+    }
+    const sessionRunner = seams.remoteSession ?? runRemoteSession;
+    return sessionRunner({
+      host: remoteHost,
+      remoteDirBase: remoteCfg.dir,
+      cpuset: remoteCfg.cpuset,
+      projectRoot: root,
+      command: parsed.command,
+      args: parsed.paths,
+      mode: parsed.mode,
+      dryRun: parsed.dryRun,
+      localVersion: { version: SKOTT_VERSION, schemaVersion: SCHEMA_VERSION },
+      ...(seams.writeOut !== undefined ? { writeOut: seams.writeOut } : {}),
+      writeErr,
+      ...(seams.remotePollMs !== undefined ? { pollMs: seams.remotePollMs } : {}),
+    });
   }
   const scope = unsafeScopeError(parsed);
   if (scope !== null) {
@@ -326,6 +379,154 @@ async function runSetup(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   }
 }
 
+async function runRemoteRunCommand(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
+  const writeOut = seams.writeOut ?? ((t: string) => console.log(t));
+  const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  const root = seams.cwd ?? process.cwd();
+  const jobSpecText = parsed.paths[0];
+  if (jobSpecText === undefined) {
+    writeErr("remote-run requires a typed JobSpec (JSON object argument), never a shell string");
+    return 2;
+  }
+  const sessionDir = parsed.paths[1] ?? parsed.sessionDir ?? root;
+  if (parsed.remote !== null) {
+    // Local proxy form: `skott remote-run --remote <host> <JobSpec-json> <sessionDir>`.
+    if (parsed.dryRun) {
+      let spec: unknown = null;
+      try {
+        spec = JSON.parse(jobSpecText) as unknown;
+      } catch (error) {
+        console.error("[cli.remote-run dry-run] JobSpec parse failed", error);
+      }
+      if (spec !== null && typeof spec === "object") {
+        writeOut(JSON.stringify(buildRemoteRunSshArgs(parsed.remote, spec as never, sessionDir)));
+        return 0;
+      }
+      writeErr("remote-run --dry-run requires a parseable JobSpec JSON object");
+      return 2;
+    }
+    let wireSpec = jobSpecText;
+    try {
+      const parsedSpec = JSON.parse(jobSpecText) as unknown;
+      if (parsedSpec !== null && typeof parsedSpec === "object" && !Array.isArray(parsedSpec)) {
+        wireSpec = encodeJobSpec(parsedSpec as never);
+      }
+    } catch (error) {
+      console.error("[cli.remote-run proxy] JobSpec re-encode failed; forwarding as-is", error);
+    }
+    try {
+      const res = await runSsh(parsed.remote, [SKOTT_REMOTE_BIN, "remote-run", wireSpec, sessionDir]);
+      if (res.stdout.trim().length > 0) for (const line of res.stdout.split("\n")) if (line.trim().length > 0) writeOut(line);
+      if (res.stderr.trim().length > 0) writeErr(res.stderr.trim());
+      return res.exitCode === 0 || res.exitCode === 2 || res.exitCode === 3 || res.exitCode === 4 ? res.exitCode : 3;
+    } catch (error) {
+      console.error("[cli.remote-run proxy]", error);
+      writeErr("remote-run over ssh failed; see stderr log");
+      return 3;
+    }
+  }
+  // Remote side (invoked over ssh in the session dir): re-validate + start job.
+  return handleRemoteRun({
+    jobSpecText,
+    sessionDir,
+    writeOut,
+    writeErr,
+    ...(seams.gate !== undefined ? { gate: seams.gate } : {}),
+  });
+}
+
+async function runRemoteTailCommand(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
+  const writeOut = seams.writeOut ?? ((t: string) => console.log(t));
+  const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  const root = seams.cwd ?? process.cwd();
+  // Remote-side invocation always carries an explicit session dir or job dir.
+  const explicitLocal = parsed.sessionDir !== null || parsed.paths[0] !== undefined;
+  if (!explicitLocal) {
+    let cfg: ReturnType<typeof readRemoteConfig> | null = null;
+    try {
+      cfg = readRemoteConfig(root);
+    } catch (error) {
+      console.error("[cli.remote-tail] [remote] config read failed", error);
+      writeErr(error instanceof Error ? error.message : "invalid [remote] config");
+      return 2;
+    }
+    const host = parsed.remote ?? cfg.host;
+    if (host !== null && parsed.session !== null && parsed.job !== null) {
+      const proxy = seams.remoteTailProxy ?? runRemoteTailProxy;
+      return proxy({
+        host,
+        sessionDir: `${cfg.dir}/${parsed.session}`,
+        jobId: parsed.job,
+        since: parsed.since,
+        dryRun: parsed.dryRun,
+        writeOut,
+        writeErr,
+      });
+    }
+    if (host !== null && (parsed.session !== null || parsed.job !== null)) {
+      writeErr("remote-tail over ssh requires both --session <id> and --job <id> (or --remote with --session-dir/--job)");
+      return 2;
+    }
+    if (parsed.remote !== null) {
+      writeErr("remote-tail --remote requires --session-dir <path> and --job <id>");
+      return 2;
+    }
+  }
+  if (parsed.remote !== null && parsed.sessionDir !== null && parsed.job !== null) {
+    const proxy = seams.remoteTailProxy ?? runRemoteTailProxy;
+    return proxy({ host: parsed.remote, sessionDir: parsed.sessionDir, jobId: parsed.job, since: parsed.since, dryRun: parsed.dryRun, writeOut, writeErr });
+  }
+  return handleRemoteTail({
+    ...(parsed.paths[0] !== undefined ? { jobDir: parsed.paths[0] } : {}),
+    ...(parsed.sessionDir !== null ? { sessionDir: parsed.sessionDir } : {}),
+    ...(parsed.job !== null ? { jobId: parsed.job } : {}),
+    ...(parsed.session !== null ? { sessionId: parsed.session } : {}),
+    since: parsed.since,
+    writeOut,
+    writeErr,
+  });
+}
+
+async function runDoctorCleanCommand(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
+  const writeOut = seams.writeOut ?? ((t: string) => console.log(t));
+  const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  const root = seams.cwd ?? process.cwd();
+  let cfg: ReturnType<typeof readRemoteConfig> | null = null;
+  try {
+    cfg = readRemoteConfig(root);
+  } catch (error) {
+    console.error("[cli.doctor --clean] [remote] config read failed", error);
+    writeErr(error instanceof Error ? error.message : "invalid [remote] config");
+    return 2;
+  }
+  const baseDir = parsed.sessionDir ?? cfg.dir;
+  // Remote-side modes (invoked over ssh by the local client).
+  if (parsed.listOnly) {
+    return handleDoctorCleanList({ baseDir, writeOut, writeErr });
+  }
+  if (parsed.deleteOnly) {
+    return handleDoctorCleanDelete({ baseDir, ids: parsed.paths, writeOut, writeErr });
+  }
+  const host = parsed.remote ?? cfg.host;
+  if (host === null) {
+    writeErr(`doctor --clean needs a remote host: set [remote].host or pass --remote <user@host|alias> (install: ${installCommandFor("skott@<build-host>")})`);
+    return 3;
+  }
+  const gate = seams.gate ?? defaultGateSeams();
+  const runner = seams.doctorCleanRemote ?? runDoctorCleanRemote;
+  return runner({
+    host,
+    baseDir,
+    dryRun: parsed.dryRun,
+    writeOut,
+    writeErr,
+    confirm: () => {
+      writeErr(`doctor --clean: delete the stale remote session dirs listed above on ${host}? Type "yes" to continue: `);
+      return gate.promptYes().trim() === "yes";
+    },
+  });
+}
+
 export async function main(argv: readonly string[] = process.argv.slice(2), seams: MainSeams = {}): Promise<number> {
   const writeOut = seams.writeOut ?? ((t: string) => console.log(t));
   const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
@@ -345,10 +546,19 @@ export async function main(argv: readonly string[] = process.argv.slice(2), seam
       writeOut(USAGE);
       return parsed.help || argv.length === 0 ? 0 : 0;
     case "version":
-      writeOut(`skott ${SKOTT_VERSION}`);
+      if (parsed.json) {
+        writeOut(JSON.stringify({ version: SKOTT_VERSION, schemaVersion: SCHEMA_VERSION }));
+      } else {
+        writeOut(`skott ${SKOTT_VERSION}`);
+      }
       return 0;
     case "doctor":
+      if (parsed.clean || parsed.listOnly || parsed.deleteOnly) return runDoctorCleanCommand(parsed, seams);
       return runDoctorCommand(undefined, writeOut);
+    case "remote-run":
+      return runRemoteRunCommand(parsed, seams);
+    case "remote-tail":
+      return runRemoteTailCommand(parsed, seams);
     case "check":
     case "build":
       return runCheckOrBuild(parsed, seams);

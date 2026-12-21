@@ -46,9 +46,22 @@ export interface ParsedArgs {
   mode: string | null;
   remote: string | null;
   paths: string[];
+  /** `remote-tail --since <seq>`: resume strictly after this seq (default 0). */
+  since: number;
+  /** `remote-tail --session <sessionId>`: the ulid session dir name. */
+  session: string | null;
+  /** `remote-tail --session-dir <abs path>`: explicit remote session dir. */
+  sessionDir: string | null;
+  /** `remote-tail --job <jobId>`: the ulid job id inside the session. */
+  job: string | null;
+  /** `doctor --clean`: list (and, after confirmation, delete) stale remote sessions. */
+  clean: boolean;
+  /** Internal remote-side `doctor --clean` modes (invoked over ssh by the local client). */
+  listOnly: boolean;
+  deleteOnly: boolean;
 }
 
-const VALUE_FLAGS = new Set(["--mode", "--remote"]);
+const VALUE_FLAGS = new Set(["--mode", "--remote", "--since", "--session", "--session-dir", "--job"]);
 
 export function parseArgv(argv: readonly string[]): ParsedArgs {
   const out: ParsedArgs = {
@@ -64,6 +77,13 @@ export function parseArgv(argv: readonly string[]): ParsedArgs {
     mode: null,
     remote: null,
     paths: [],
+    since: 0,
+    session: null,
+    sessionDir: null,
+    job: null,
+    clean: false,
+    listOnly: false,
+    deleteOnly: false,
   };
   let commandSeen = false;
   for (let i = 0; i < argv.length; i++) {
@@ -74,6 +94,9 @@ export function parseArgv(argv: readonly string[]): ParsedArgs {
     else if (arg === "--quiet") out.quiet = true;
     else if (arg === "--local") out.local = true;
     else if (arg === "--dry-run") out.dryRun = true;
+    else if (arg === "--clean") out.clean = true;
+    else if (arg === "--list-only") out.listOnly = true;
+    else if (arg === "--delete-only") out.deleteOnly = true;
     else if (arg === "--help" || arg === "-h") out.help = true;
     else if (VALUE_FLAGS.has(arg)) {
       const value = argv[i + 1];
@@ -82,7 +105,13 @@ export function parseArgv(argv: readonly string[]): ParsedArgs {
       }
       i++;
       if (arg === "--mode") out.mode = value;
-      else out.remote = value;
+      else if (arg === "--remote") out.remote = value;
+      else if (arg === "--since") {
+        if (!/^\d+$/.test(value)) throw new UsageError(`--since must be a non-negative integer seq, got ${JSON.stringify(value)}`);
+        out.since = Number(value);
+      } else if (arg === "--session") out.session = value;
+      else if (arg === "--session-dir") out.sessionDir = value;
+      else if (arg === "--job") out.job = value;
     } else if (arg.startsWith("--")) {
       throw new UsageError(`unknown flag ${arg}`);
     } else if (!commandSeen) {
@@ -119,6 +148,7 @@ export const USAGE = [
   "skott — AI layer over the pinned Rattle compiler",
   "usage: skott <command> [flags] [paths...]",
   `commands: ${COMMANDS.join(", ")}`,
-  "flags: --yes --json --quiet --local --dry-run --mode <unproved|proved> --remote <alias>",
+  "flags: --yes --json --quiet --local --dry-run --mode <unproved|proved> --remote <user@host|alias>",
+  "       remote-tail: --since <seq> --session <id> --job <id> --session-dir <path>; doctor: --clean",
   "       --unsafe-no-sandbox  (INTERIM-UNSAFE: check/build only, human TTY confirmation)",
 ].join("\n");

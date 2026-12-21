@@ -1,4 +1,26 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
+import { randomBytes } from "node:crypto";
+import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { basename, dirname, join } from "node:path";
+import {
+  RemoteEventSchema,
+  SCHEMA_VERSION,
+  VersionInfoSchema,
+  type JobSpec,
+  type JobView,
+  type RemoteEvent,
+  type VersionInfo,
+} from "@skott-lang/protocol";
+import {
+  assertSafeJobId,
+  getJob,
+  startJob,
+  validate,
+  type GateSeams,
+  type JobPidSeams,
+  type RunSpec,
+} from "@skott-lang/policy-sandbox";
+
 
 /**
  * The cli ssh/rsync wrapper — the ONLY cli file allowed to touch the
@@ -50,13 +72,46 @@ export interface RemoteRunResult {
   stderr: string;
 }
 
-function run(binary: string, args: readonly string[]): Promise<RemoteRunResult> {
-  return new Promise((resolve, reject) => {
-    const child = spawn(binary, [...args], { shell: false });
+export interface RunTransportOptions {
+  stdin?: string;
+  onStdout?: (chunk: string) => void;
+}
+
+function run(binary: string, args: readonly string[], opts: RunTransportOptions = {}): Promise<RemoteRunResult> {
+  return spawnRemote(binary, args, opts).done;
+}
+
+/** Spawn with argv arrays only (never a shell); kill() is the caller's ssh-drop/reconnect lever (AC4). */
+export function spawnRemote(
+  binary: string,
+  args: readonly string[],
+  opts: RunTransportOptions = {},
+): { done: Promise<RemoteRunResult>; kill: () => void; pid: number | undefined } {
+  let child: ChildProcess;
+  try {
+    child = spawn(binary, [...args], { shell: false });
+  } catch (error) {
+    console.error(`[cli.remote ${binary}] spawn threw`, error);
+    return { done: Promise.reject(error), kill: () => {}, pid: undefined };
+  }
+  const done = new Promise<RemoteRunResult>((resolve, reject) => {
     const out: Buffer[] = [];
     const err: Buffer[] = [];
-    child.stdout?.on("data", (c: Buffer) => out.push(c));
+    child.stdout?.on("data", (c: Buffer) => {
+      out.push(c);
+      if (opts.onStdout !== undefined) {
+        try {
+          opts.onStdout(c.toString("utf8"));
+        } catch (error) {
+          console.error(`[cli.remote ${binary}] stdout handler failed`, error);
+        }
+      }
+    });
     child.stderr?.on("data", (c: Buffer) => err.push(c));
+    if (opts.stdin !== undefined) {
+      child.stdin?.on("error", (error) => console.error(`[cli.remote ${binary}] stdin write failed`, error));
+      child.stdin?.end(opts.stdin);
+    }
     child.on("error", (error) => {
       console.error(`[cli.remote ${binary}] spawn failed`, error);
       reject(error);
@@ -69,6 +124,17 @@ function run(binary: string, args: readonly string[]): Promise<RemoteRunResult> 
       });
     });
   });
+  return {
+    done,
+    pid: child.pid,
+    kill: () => {
+      try {
+        child.kill("SIGKILL");
+      } catch (error) {
+        console.error(`[cli.remote ${binary}] kill failed`, error);
+      }
+    },
+  };
 }
 
 /**
@@ -108,10 +174,798 @@ export function runSsh(
   host: string,
   remoteArgv: readonly string[],
   limits: { nice?: number | null; cpuset?: string | null } = {},
+  opts: RunTransportOptions = {},
 ): Promise<RemoteRunResult> {
-  return run("ssh", buildSshArgsWithLimits(host, remoteArgv, limits));
+  return run("ssh", buildSshArgsWithLimits(host, remoteArgv, limits), opts);
+}
+
+/** Killable ssh handle: killing it drops only the ssh channel; the detached remote job continues (AC4). */
+export function spawnSsh(
+  host: string,
+  remoteArgv: readonly string[],
+  limits: { nice?: number | null; cpuset?: string | null } = {},
+  opts: RunTransportOptions = {},
+): { done: Promise<RemoteRunResult>; kill: () => void; pid: number | undefined } {
+  return spawnRemote("ssh", buildSshArgsWithLimits(host, remoteArgv, limits), opts);
 }
 
 export function runRsync(localPaths: readonly string[], host: string, remoteDir: string): Promise<RemoteRunResult> {
   return run("rsync", buildRsyncArgs(localPaths, host, remoteDir));
+}
+
+// ---------------------------------------------------------------------------
+// E03-S05: remote mode over ssh. Session = ulid (in-package, no new
+// dependency); version handshake; typed-JobSpec remote-run;
+// NDJSON remote-tail; reconnect/resume; doctor --clean.
+// ---------------------------------------------------------------------------
+
+const ULID_ALPHABET = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+export const ULID_RE = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
+/** ULID session/job id: 10 chars of Crockford time + 16 random, `newSessionId()`. */
+export function newSessionId(now: number = Date.now()): string {
+  let t = Math.floor(now);
+  const time: string[] = new Array(10);
+  for (let i = 9; i >= 0; i--) {
+    time[i] = ULID_ALPHABET[t % 32] ?? "0";
+    t = Math.floor(t / 32);
+  }
+  const rand = randomBytes(10);
+  let r = "";
+  for (let i = 0; i < 16; i++) {
+    const byte = rand[Math.floor(i / 2)] ?? 0;
+    r += ULID_ALPHABET[i % 2 === 0 ? byte >> 4 : byte & 0x0f] ?? "0";
+  }
+  return `${time.join("")}${r}`;
+}
+
+export function installCommandFor(host: string): string {
+  return `scripts/install-remote.sh ${host}`;
+}
+
+/** macOS setup hint (AC5): remote is mandatory on macOS; never a local attempt. */
+export function macRemoteHint(host: string | null): string {
+  const hostPart =
+    host !== null
+      ? `set [remote].host (or pass --remote <user@host|alias>)`
+      : `set [remote].host = "skott@<build-host>" in skott.toml (or pass --remote <user@host|alias>)`;
+  return [
+    "skott: macOS never runs check/build locally — remote mode only (exit 3)",
+    `1) install the remote CLI as the unprivileged skott account: ${installCommandFor(host ?? "skott@<build-host>")}`,
+    `2) ${hostPart}`,
+    "3) re-run: skott check <file>  (rsync -> remote-run -> remote-tail)",
+  ].join("\n");
+}
+
+export function majorMinorOf(version: string): string | null {
+  const m = /^(\d+)\.(\d+)/.exec(version);
+  return m !== null ? `${m[1]}.${m[2]}` : null;
+}
+
+/** Parse `skott version --json` output; null when unparsable/malformed (treated as mismatch). */
+export function parseVersionJson(text: string): VersionInfo | null {
+  try {
+    const firstLine = text.split("\n").find((l) => l.trim().startsWith("{")) ?? text.trim();
+    const parsed = VersionInfoSchema.safeParse(JSON.parse(firstLine) as unknown);
+    return parsed.success ? parsed.data : null;
+  } catch (error) {
+    console.error("[cli.remote version] parse failed", error);
+    return null;
+  }
+}
+
+/** AC3 handshake: schemaVersion AND major.minor must both match. */
+export function versionsCompatible(local: VersionInfo, remote: VersionInfo | null): boolean {
+  if (remote === null) return false;
+  if (remote.schemaVersion !== local.schemaVersion) return false;
+  const a = majorMinorOf(local.version);
+  const b = majorMinorOf(remote.version);
+  return a !== null && b !== null && a === b;
+}
+
+/** Test seam for the transport: fake runners let unit tests prove handshake/retry logic without network. */
+export interface RemoteTransportSeams {
+  sshRun?: (host: string, remoteArgv: readonly string[], limits?: { nice?: number | null; cpuset?: string | null }) => Promise<RemoteRunResult>;
+  rsyncRun?: (localPaths: readonly string[], host: string, remoteDir: string) => Promise<RemoteRunResult>;
+  rsyncPullRun?: (host: string, remoteFile: string, localDir: string) => Promise<RemoteRunResult>;
+}
+
+const TRANSPORT_LIMITS: { nice: null; cpuset: null } = { nice: null, cpuset: null };
+
+function jobLimits(cpuset: string | null | undefined): { cpuset?: string | null } {
+  // Unset cpuset = host default (0-23 on r38, per wrapRemoteLimits).
+  return cpuset === undefined || cpuset === null ? {} : { cpuset };
+}
+
+/**
+ * Remote argv[0]: ssh joins argv into ONE remote-shell command line,
+ * and the non-interactive PATH lacks ~/bin — so the skott binary is
+ * addressed as `$HOME/bin/skott` (expanded by the remote shell),
+ * installed there by scripts/install-remote.sh (E03-S05 AC8).
+ */
+export const SKOTT_REMOTE_BIN = "$HOME/bin/skott" as const;
+
+/**
+ * JobSpec wire encoding for ssh: base64url(JSON). ssh concatenates
+ * argv into a remote shell string, so raw JSON (quotes/spaces) would
+ * be mangled by the remote shell; base64url is one shell-safe token.
+ * The remote handler also accepts a plain JSON object (local form).
+ */
+export function encodeJobSpec(jobSpec: JobSpec): string {
+  return Buffer.from(JSON.stringify(jobSpec), "utf8").toString("base64url");
+}
+
+export function buildVersionSshArgs(host: string): string[] {
+  return buildSshArgs(host, [SKOTT_REMOTE_BIN, "version", "--json"]);
+}
+
+export function buildRemoteRunSshArgs(host: string, jobSpec: JobSpec, sessionDir: string, cpuset?: string | null): string[] {
+  return buildSshArgsWithLimits(host, [SKOTT_REMOTE_BIN, "remote-run", encodeJobSpec(jobSpec), sessionDir], jobLimits(cpuset));
+}
+
+export function buildRemoteTailSshArgs(host: string, sessionDir: string, jobId: string, since: number): string[] {
+  return buildSshArgs(host, [SKOTT_REMOTE_BIN, "remote-tail", "--since", String(since), "--session-dir", sessionDir, "--job", jobId]);
+}
+
+/** Reverse rsync (result fetch): remote file -> local dir, same fixed ssh options. */
+export function buildRsyncPullArgs(host: string, remoteFile: string, localDir: string): string[] {
+  assertHost(host);
+  if (!remoteFile.startsWith("/")) throw new TypeError("remote wrapper: remoteFile must be an absolute path");
+  return ["-a", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR", `${host}:${remoteFile}`, `${localDir}/`];
+}
+
+function pullFile(host: string, remoteFile: string, localDir: string, seams: RemoteTransportSeams): Promise<RemoteRunResult> {
+  if (seams.rsyncPullRun !== undefined) return seams.rsyncPullRun(host, remoteFile, localDir);
+  return run("rsync", buildRsyncPullArgs(host, remoteFile, localDir));
+}
+
+const RAW_REMOTE_BINARIES: ReadonlySet<string> = new Set(["sleep", "true", "false", "echo", "cat", "python3", "node"]);
+
+/**
+ * Map a validated JobSpec to the RunSpec the detached host executes
+ * through runSandboxed (the one spawn call site). Raw bare-binary
+ * args (`sleep 120`, used for transport/kill tests on hosts without a
+ * compiler) run verbatim; check/build args are source paths and run
+ * `skott <command> <paths…> --mode <mode>` inside the sandbox.
+ */
+export function buildInnerRunSpec(jobSpec: JobSpec, sessionDir: string): RunSpec {
+  const args = jobSpec.args;
+  const first = args[0] ?? "";
+  let argv: string[];
+  if (RAW_REMOTE_BINARIES.has(first)) argv = [...args];
+  else if (jobSpec.command === "check" || jobSpec.command === "build") {
+    // Inside the outer bwrap $HOME is tmpfs-hidden, so a ~/bin/skott
+    // wrapper is invisible: install-remote also installs a tree copy
+    // at <remote.dir>/skott-cli (outside $HOME); prefer its entry.
+    const innerEntry = join(dirname(sessionDir), "skott-cli", "packages", "cli", "dist", "index.js");
+    argv = existsSync(innerEntry)
+      ? [process.execPath, innerEntry, jobSpec.command, ...args, "--mode", jobSpec.mode]
+      : ["skott", jobSpec.command, ...args, "--mode", jobSpec.mode];
+  } else argv = args.length > 0 ? [...args] : ["skott", jobSpec.command];
+  // Env pass-through for the nested remote check (E03-S05): the remote
+  // wrapper exports SKOTT_COMPILER_TREE/SKOTT_OUTPUT_USER_ROOT on the
+  // build host; values are paths, filtered again by the sandbox env
+  // allow-list inside buildSandboxArgv.
+  const env: Record<string, string> = {};
+  for (const [k, v] of Object.entries(process.env)) if (typeof v === "string") env[k] = v;
+  // The outer sandbox binds / read-only; a nested check/build writes
+  // its audit log + generated crate + Bazel outputs, so those host
+  // paths are RW-bound at the outer layer (the inner sandbox then
+  // re-binds them per its own policy).
+  const rwBinds = [join(sessionDir, ".skott")];
+  for (const key of ["SKOTT_COMPILER_TREE", "SKOTT_OUTPUT_USER_ROOT", "BAZELISK_HOME"] as const) {
+    const v = env[key];
+    if (typeof v === "string" && v.startsWith("/")) rwBinds.push(v);
+  }
+  return { command: jobSpec.command, argv, projectRoot: sessionDir, cwd: sessionDir, actor: "cli", env, readWriteBinds: rwBinds };
+}
+
+export interface RemoteRunHandleOptions {
+  jobSpecText: string;
+  sessionDir: string;
+  writeOut?: (text: string) => void;
+  writeErr?: (text: string) => void;
+  gate?: GateSeams;
+  jobsRoot?: string;
+  queueDir?: string;
+  host?: string;
+  seams?: RemoteTransportSeams;
+}
+
+/**
+ * Remote side of `skott remote-run` (AC7 defence in depth): accepts
+ * ONLY a typed JobSpec JSON object, re-validates it through the same
+ * policy-sandbox allow-list (`validate`, which also refuses a shell
+ * string / unknown keys / metacharacter args), refuses root, then
+ * starts the detached E03-S04 job (which re-authorizes the inner
+ * command through runSandboxed). Disallowed -> exit 4, nothing runs.
+ * Emits one initial NDJSON RemoteEvent (kind progress).
+ */
+export async function handleRemoteRun(opts: RemoteRunHandleOptions): Promise<number> {
+  const writeOut = opts.writeOut ?? ((t: string) => console.log(t));
+  const writeErr = opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  const euid = opts.gate?.getEuid !== undefined ? opts.gate.getEuid() : typeof process.geteuid === "function" ? process.geteuid() : -1;
+  if (euid === 0) {
+    writeErr("remote-run: refusing to run as root (euid 0); use the unprivileged skott account");
+    return 4;
+  }
+  let payload: unknown;
+  try {
+    const text = opts.jobSpecText.trim();
+    const jsonText = text.startsWith("{") || text.startsWith('"') ? text : Buffer.from(text, "base64url").toString("utf8");
+    payload = JSON.parse(jsonText) as unknown;
+  } catch (error) {
+    console.error("[cli.remote-run] JobSpec parse failed", error);
+    writeErr("remote-run accepts only a typed JobSpec (JSON object or its base64url form), never a shell string");
+    return 2;
+  }
+  if (typeof payload !== "object" || payload === null || Array.isArray(payload)) {
+    writeErr("remote-run accepts only a typed JobSpec JSON object (never a shell string)");
+    return 4;
+  }
+  const decision = validate(
+    { command: "remote-run", payload, actor: "cli", projectRoot: opts.sessionDir, yes: true },
+    opts.gate,
+  );
+  if (!decision.allow) {
+    writeErr(`remote-run refused by policy (exit ${decision.exit}): ${decision.reason ?? "disallowed request"}`);
+    return decision.exit;
+  }
+  const jobSpec = payload as JobSpec;
+  try {
+    assertSafeJobId(jobSpec.jobId);
+    assertSafeJobId(jobSpec.sessionId);
+  } catch (error) {
+    console.error("[cli.remote-run] unsafe job/session id", error);
+    writeErr("remote-run refused: jobId/sessionId is not a safe directory name");
+    return 4;
+  }
+  const jobsRoot = opts.jobsRoot ?? join(opts.sessionDir, ".skott", "jobs");
+  // Per-host queue: <remote.dir>/queue.lock = dirname(<remote.dir>/<sessionId>).
+  const queueDir = opts.queueDir ?? dirname(opts.sessionDir);
+  try {
+    const started = startJob({
+      spec: buildInnerRunSpec(jobSpec, opts.sessionDir),
+      jobsRoot,
+      queueDir,
+      jobId: jobSpec.jobId,
+      ...(opts.host !== undefined ? { host: opts.host } : {}),
+    });
+    const event = RemoteEventSchema.parse({
+      seq: 0,
+      ts: new Date().toISOString(),
+      kind: "progress",
+      jobId: jobSpec.jobId,
+      sessionId: jobSpec.sessionId,
+      phase: "started",
+      lastLine: `job ${started.jobId} started (detached host pid ${started.pid})`,
+    });
+    writeOut(JSON.stringify(event));
+    return 0;
+  } catch (error) {
+    console.error("[cli.remote-run] startJob failed", error);
+    writeErr("remote-run: detached job could not be started; see stderr log");
+    return 3;
+  }
+}
+
+/** Convert a JobView delta to RemoteEvents; terminal result/lost appended once (AC4). */
+export function jobViewToRemoteEvents(view: JobView, sessionId?: string, now: string = new Date().toISOString()): RemoteEvent[] {
+  const events: RemoteEvent[] = view.entries.map((e) =>
+    RemoteEventSchema.parse({
+      seq: e.seq,
+      ts: e.ts,
+      kind: e.severity === "error" ? "error" : "progress",
+      jobId: view.id,
+      ...(sessionId !== undefined ? { sessionId } : {}),
+      phase: e.phase,
+      ...(e.pct !== undefined ? { pct: e.pct } : {}),
+      lastLine: e.lastLine,
+      severity: e.severity,
+    }),
+  );
+  const lastSeq = events.length > 0 ? (events[events.length - 1]?.seq ?? view.progress.seq) : view.progress.seq;
+  if ((view.state === "succeeded" || view.state === "failed" || view.state === "cancelled") && view.result !== undefined) {
+    events.push(
+      RemoteEventSchema.parse({
+        seq: Math.max(lastSeq, view.progress.seq),
+        ts: now,
+        kind: "result",
+        jobId: view.id,
+        ...(sessionId !== undefined ? { sessionId } : {}),
+        phase: view.state,
+        lastLine: `exit ${view.result.exit}`,
+        result: view.result,
+      }),
+    );
+  } else if (view.state === "lost") {
+    // AC4: lost ONLY when remote pid and result are both absent (getJob derives this).
+    events.push(
+      RemoteEventSchema.parse({
+        seq: Math.max(lastSeq, view.progress.seq),
+        ts: now,
+        kind: "error",
+        jobId: view.id,
+        ...(sessionId !== undefined ? { sessionId } : {}),
+        phase: "lost",
+        lastLine: "job lost: remote pid and result are both absent",
+        error: { code: "JOB_LOST", message: "job lost: remote pid and result are both absent", retryable: false },
+      }),
+    );
+  } else if (view.state === "failed" && view.error !== undefined) {
+    events.push(
+      RemoteEventSchema.parse({
+        seq: Math.max(lastSeq, view.progress.seq),
+        ts: now,
+        kind: "error",
+        jobId: view.id,
+        ...(sessionId !== undefined ? { sessionId } : {}),
+        phase: "failed",
+        lastLine: view.error.message,
+        error: view.error,
+      }),
+    );
+  }
+  return events;
+}
+
+export interface RemoteTailHandleOptions {
+  jobDir?: string;
+  sessionDir?: string;
+  jobsRoot?: string;
+  jobId?: string;
+  sessionId?: string;
+  since?: number;
+  writeOut?: (text: string) => void;
+  writeErr?: (text: string) => void;
+  pidSeams?: JobPidSeams;
+}
+
+/** Remote side of `skott remote-tail --since <seq>`: NDJSON RemoteEvents after `since` (AC1). */
+export function handleRemoteTail(opts: RemoteTailHandleOptions): number {
+  const writeOut = opts.writeOut ?? ((t: string) => console.log(t));
+  const writeErr = opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  const since = opts.since ?? 0;
+  let jobId = opts.jobId;
+  let jobsRoot = opts.jobsRoot;
+  if (opts.jobDir !== undefined) {
+    jobId = jobId ?? basename(opts.jobDir);
+    jobsRoot = jobsRoot ?? dirname(opts.jobDir);
+  } else if (opts.sessionDir !== undefined) {
+    jobsRoot = jobsRoot ?? join(opts.sessionDir, ".skott", "jobs");
+  }
+  if (jobId === undefined || jobsRoot === undefined) {
+    writeErr("remote-tail: a jobDir or (--session-dir and --job) is required");
+    return 2;
+  }
+  try {
+    assertSafeJobId(jobId);
+    const view = getJob(jobId, { jobsRoot, sinceSeq: since, limit: 1000, ...(opts.pidSeams ?? {}) });
+    for (const event of jobViewToRemoteEvents(view, opts.sessionId)) writeOut(JSON.stringify(event));
+    return 0;
+  } catch (error) {
+    console.error(`[cli.remote-tail ${jobId}]`, error);
+    const event = RemoteEventSchema.parse({
+      seq: since,
+      ts: new Date().toISOString(),
+      kind: "error",
+      jobId,
+      ...(opts.sessionId !== undefined ? { sessionId: opts.sessionId } : {}),
+      phase: "not-found",
+      lastLine: "job not found on the remote host",
+      error: { code: "JOB_NOT_FOUND", message: "job not found on the remote host", retryable: false },
+    });
+    writeOut(JSON.stringify(event));
+    writeErr("remote-tail: job not found; see stderr log");
+    return 3;
+  }
+}
+
+export interface RemoteSessionOptions {
+  host: string;
+  remoteDirBase: string;
+  cpuset?: string | null;
+  projectRoot: string;
+  command: string;
+  args: readonly string[];
+  mode?: string | null;
+  dryRun?: boolean;
+  localVersion: VersionInfo;
+  writeOut?: (text: string) => void;
+  writeErr?: (text: string) => void;
+  seams?: RemoteTransportSeams;
+  pollMs?: number;
+  /** Test seam: give up after this many polls (default: poll until terminal). */
+  maxPolls?: number;
+  sessionId?: string;
+  jobId?: string;
+}
+
+function sleep(ms: number): Promise<void> {
+  return new Promise((r) => setTimeout(r, ms));
+}
+
+function parseRemoteEvents(text: string): RemoteEvent[] {
+  const out: RemoteEvent[] = [];
+  for (const line of text.split("\n")) {
+    if (line.trim().length === 0) continue;
+    try {
+      const parsed = RemoteEventSchema.safeParse(JSON.parse(line) as unknown);
+      if (parsed.success) out.push(parsed.data);
+      else console.error("[cli.remote] malformed RemoteEvent line skipped", parsed.error);
+    } catch (error) {
+      console.error("[cli.remote] unparsable tail line skipped", error);
+    }
+  }
+  return out;
+}
+
+/**
+ * Local client orchestration (AC1-AC4): version handshake (exit 2 +
+ * install command on mismatch) -> rsync to `<dir>/<sessionId>/` ->
+ * `skott remote-run` with a typed JobSpec -> poll `remote-tail
+ * --since <seq>` emitting each RemoteEvent -> fetch result.json.
+ * An ssh drop during polling reconnects and resumes from the last
+ * seq; the detached remote job continues throughout (AC4). Returns
+ * the job's exit code (0-4), 2 on handshake mismatch, 3 on transport
+ * or lost-job failure.
+ */
+export async function runRemoteSession(opts: RemoteSessionOptions): Promise<number> {
+  const writeOut = opts.writeOut ?? ((t: string) => console.log(t));
+  const writeErr = opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  const sshRun = opts.seams?.sshRun ?? runSsh;
+  const rsyncRun = opts.seams?.rsyncRun ?? runRsync;
+  const sessionId = opts.sessionId ?? newSessionId();
+  const jobId = opts.jobId ?? newSessionId();
+  const remoteSessionDir = `${opts.remoteDirBase.replace(/\/+$/, "")}/${sessionId}`;
+  const mode = opts.mode === "unproved" || opts.mode === "proved" || opts.mode === "both" ? opts.mode : "both";
+  const jobSpec: JobSpec = { command: opts.command as JobSpec["command"], args: [...opts.args], jobId, sessionId, mode };
+  const limits = jobLimits(opts.cpuset);
+  if (opts.dryRun === true) {
+    // AC2: --dry-run prints the exact argv arrays, spawns nothing.
+    writeOut(JSON.stringify(buildVersionSshArgs(opts.host)));
+    writeOut(JSON.stringify(buildRsyncArgs([`${opts.projectRoot}/`], opts.host, remoteSessionDir)));
+    writeOut(JSON.stringify(buildRemoteRunSshArgs(opts.host, jobSpec, remoteSessionDir, opts.cpuset)));
+    writeOut(JSON.stringify(buildRemoteTailSshArgs(opts.host, remoteSessionDir, jobId, 0)));
+    return 0;
+  }
+  // 1) Version handshake.
+  let versionRes: RemoteRunResult;
+  try {
+    versionRes = await sshRun(opts.host, [SKOTT_REMOTE_BIN, "version", "--json"], TRANSPORT_LIMITS);
+  } catch (error) {
+    console.error("[cli.remote version]", error);
+    writeErr(`remote version handshake failed for ${opts.host}; install with: ${installCommandFor(opts.host)}`);
+    return 3;
+  }
+  if (versionRes.exitCode !== 0) {
+    writeErr(`remote version handshake failed (ssh exit ${versionRes.exitCode}) for ${opts.host}; install with: ${installCommandFor(opts.host)}`);
+    return 3;
+  }
+  const remoteVersion = parseVersionJson(versionRes.stdout);
+  if (!versionsCompatible(opts.localVersion, remoteVersion)) {
+    writeErr(
+      `remote skott version mismatch (local ${opts.localVersion.version}/schema ${opts.localVersion.schemaVersion} vs remote ${remoteVersion?.version ?? "unparsable"}/schema ${remoteVersion?.schemaVersion ?? "?"}); install with: ${installCommandFor(opts.host)}`,
+    );
+    return 2;
+  }
+  // 2) Rsync the project into the fresh session dir.
+  let rsyncRes: RemoteRunResult;
+  try {
+    rsyncRes = await rsyncRun([`${opts.projectRoot}/`], opts.host, remoteSessionDir);
+  } catch (error) {
+    console.error("[cli.remote rsync]", error);
+    writeErr("remote rsync failed; see stderr log");
+    return 3;
+  }
+  if (rsyncRes.exitCode !== 0) {
+    writeErr(`remote rsync failed (exit ${rsyncRes.exitCode})${rsyncRes.stderr ? `: ${rsyncRes.stderr.trim().slice(0, 300)}` : ""}`);
+    return 3;
+  }
+  // 3) Launch the typed JobSpec remotely (detached job; ssh may drop safely).
+  let runRes: RemoteRunResult;
+  try {
+    runRes = await sshRun(opts.host, [SKOTT_REMOTE_BIN, "remote-run", encodeJobSpec(jobSpec), remoteSessionDir], limits);
+  } catch (error) {
+    console.error("[cli.remote-run launch]", error);
+    writeErr("remote-run launch failed; see stderr log");
+    return 3;
+  }
+  for (const event of parseRemoteEvents(runRes.stdout)) writeOut(JSON.stringify(event));
+  if (runRes.exitCode === 4) {
+    writeErr(runRes.stderr.trim().slice(0, 500) || "remote-run refused by policy (exit 4)");
+    return 4;
+  }
+  if (runRes.exitCode !== 0) {
+    writeErr(`remote-run launch failed (exit ${runRes.exitCode})${runRes.stderr ? `: ${runRes.stderr.trim().slice(0, 300)}` : ""}`);
+    return 3;
+  }
+  // 4) Poll remote-tail, resuming from seq after any ssh drop (AC4).
+  const pollMs = opts.pollMs ?? 1500;
+  const maxPolls = opts.maxPolls ?? Number.POSITIVE_INFINITY;
+  let seq = 0;
+  let failures = 0;
+  let polls = 0;
+  let resultExit: number | null = null;
+  let lost = false;
+  while (resultExit === null && !lost) {
+    if (polls >= maxPolls) {
+      writeErr("remote-tail polling gave up (maxPolls); job continues remotely — resume with skott remote-tail --since <seq>");
+      return 3;
+    }
+    polls++;
+    let tailRes: RemoteRunResult;
+    try {
+      tailRes = await sshRun(opts.host, [SKOTT_REMOTE_BIN, "remote-tail", "--since", String(seq), "--session-dir", remoteSessionDir, "--job", jobId], TRANSPORT_LIMITS);
+    } catch (error) {
+      console.error("[cli.remote-tail poll]", error);
+      failures++;
+      if (failures > 30) {
+        writeErr("remote-tail: ssh keeps failing; giving up (job continues remotely)");
+        return 3;
+      }
+      await sleep(pollMs);
+      continue;
+    }
+    const events = parseRemoteEvents(tailRes.stdout);
+    if (tailRes.exitCode !== 0 && events.length === 0) {
+      failures++;
+      if (failures > 30) {
+        writeErr("remote-tail: ssh keeps failing; giving up (job continues remotely)");
+        return 3;
+      }
+      await sleep(pollMs);
+      continue;
+    }
+    failures = 0;
+    for (const event of events) {
+      writeOut(JSON.stringify(event));
+      if (event.seq > seq) seq = event.seq;
+      if (event.kind === "result" && event.result !== undefined) resultExit = event.result.exit;
+      if (event.kind === "error" && event.error?.code === "JOB_LOST") lost = true;
+    }
+    if (resultExit === null && !lost) await sleep(pollMs);
+  }
+  if (lost) {
+    writeErr("remote job lost (remote pid and result both absent)");
+    return 3;
+  }
+  // 5) Fetch the result file (events already carried it; this is the persisted copy).
+  const remoteJobDir = `${remoteSessionDir}/.skott/jobs/${jobId}`;
+  const localDir = join(opts.projectRoot, ".skott", "remote", sessionId);
+  try {
+    mkdirSync(localDir, { recursive: true });
+    const fetched = await pullFile(opts.host, `${remoteJobDir}/result.json`, localDir, opts.seams ?? {});
+    if (fetched.exitCode !== 0) {
+      console.error(`[cli.remote fetch] rsync exit ${fetched.exitCode}`, fetched.stderr);
+      writeErr(`note: result.json fetch failed (exit ${fetched.exitCode}); result event above is authoritative`);
+    }
+  } catch (error) {
+    console.error("[cli.remote fetch] failed", error);
+    writeErr("note: result.json fetch failed; result event above is authoritative");
+  }
+  return resultExit ?? 3;
+}
+
+/** Local `remote-tail` proxy over ssh (one-shot): prints NDJSON events, resumable via --since. */
+export async function runRemoteTailProxy(opts: {
+  host: string;
+  sessionDir: string;
+  jobId: string;
+  since?: number;
+  dryRun?: boolean;
+  writeOut?: (text: string) => void;
+  writeErr?: (text: string) => void;
+  seams?: RemoteTransportSeams;
+}): Promise<number> {
+  const writeOut = opts.writeOut ?? ((t: string) => console.log(t));
+  const writeErr = opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  const since = opts.since ?? 0;
+  if (opts.dryRun === true) {
+    writeOut(JSON.stringify(buildRemoteTailSshArgs(opts.host, opts.sessionDir, opts.jobId, since)));
+    return 0;
+  }
+  const sshRun = opts.seams?.sshRun ?? runSsh;
+  let res: RemoteRunResult;
+  try {
+    res = await sshRun(opts.host, [SKOTT_REMOTE_BIN, "remote-tail", "--since", String(since), "--session-dir", opts.sessionDir, "--job", opts.jobId], TRANSPORT_LIMITS);
+  } catch (error) {
+    console.error("[cli.remote-tail proxy]", error);
+    writeErr("remote-tail over ssh failed; see stderr log");
+    return 3;
+  }
+  for (const event of parseRemoteEvents(res.stdout)) writeOut(JSON.stringify(event));
+  if (res.exitCode === 0) return 0;
+  if (res.stdout.trim().length > 0) return 3;
+  writeErr(`remote-tail over ssh failed (exit ${res.exitCode})${res.stderr ? `: ${res.stderr.trim().slice(0, 300)}` : ""}`);
+  return 3;
+}
+
+// ---------------------------------------------------------------------------
+// AC6: `skott doctor --clean` — stale remote session dirs (>7 days),
+// listed first, deleted only after confirmation, never an active job's.
+// ---------------------------------------------------------------------------
+
+export const STALE_SESSION_MS = 7 * 24 * 60 * 60 * 1000;
+
+export interface SessionDirInfo {
+  sessionId: string;
+  path: string;
+  mtimeMs: number;
+  active: boolean;
+}
+
+function sessionIsActive(sessionDir: string, pidSeams?: JobPidSeams): boolean {
+  const jobsRoot = join(sessionDir, ".skott", "jobs");
+  let ids: string[];
+  try {
+    if (!existsSync(jobsRoot)) return false;
+    ids = readdirSync(jobsRoot);
+  } catch (error) {
+    console.error(`[cli.doctor-clean] listing jobs in ${sessionDir} failed (treating as active)`, error);
+    return true;
+  }
+  for (const id of ids) {
+    try {
+      if (!existsSync(join(jobsRoot, id, "job.json"))) continue;
+      const view = getJob(id, { jobsRoot, ...(pidSeams ?? {}) });
+      if (view.state === "queued" || view.state === "running") return true;
+    } catch (error) {
+      // Unreadable job state: fail safe — never delete a dir we cannot prove inactive.
+      console.error(`[cli.doctor-clean] job ${id} unreadable (treating session as active)`, error);
+      return true;
+    }
+  }
+  return false;
+}
+
+export function scanSessionDirs(baseDir: string, pidSeams?: JobPidSeams): SessionDirInfo[] {
+  let names: string[];
+  try {
+    names = readdirSync(baseDir);
+  } catch (error) {
+    console.error(`[cli.doctor-clean] cannot list ${baseDir}`, error);
+    throw new RangeError(`remote session dir not listable: ${baseDir}`);
+  }
+  const out: SessionDirInfo[] = [];
+  for (const name of names) {
+    if (!ULID_RE.test(name)) continue;
+    const path = join(baseDir, name);
+    try {
+      const st = statSync(path);
+      if (!st.isDirectory()) continue;
+      out.push({ sessionId: name, path, mtimeMs: st.mtimeMs, active: sessionIsActive(path, pidSeams) });
+    } catch (error) {
+      console.error(`[cli.doctor-clean] stat ${path} failed`, error);
+    }
+  }
+  return out;
+}
+
+/** Stale = older than 7 days AND not active (AC6). Active dirs are never selected. */
+export function selectStaleSessions(infos: readonly SessionDirInfo[], nowMs: number): SessionDirInfo[] {
+  return infos.filter((i) => !i.active && nowMs - i.mtimeMs > STALE_SESSION_MS);
+}
+
+/** Remote side: list stale session dirs as JSON lines. */
+export function handleDoctorCleanList(opts: { baseDir: string; nowMs?: number; writeOut?: (t: string) => void; writeErr?: (t: string) => void; pidSeams?: JobPidSeams }): number {
+  const writeOut = opts.writeOut ?? ((t: string) => console.log(t));
+  const writeErr = opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  try {
+    const now = opts.nowMs ?? Date.now();
+    for (const info of selectStaleSessions(scanSessionDirs(opts.baseDir, opts.pidSeams), now)) {
+      writeOut(JSON.stringify({ sessionId: info.sessionId, path: info.path, ageDays: Math.floor((now - info.mtimeMs) / 86_400_000), active: false }));
+    }
+    return 0;
+  } catch (error) {
+    console.error("[cli.doctor-clean list]", error);
+    writeErr("doctor --clean: cannot list remote session dirs; see stderr log");
+    return 3;
+  }
+}
+
+/** Remote side: delete only ids re-proven stale+inactive at delete time (AC6). */
+export function handleDoctorCleanDelete(opts: { baseDir: string; ids: readonly string[]; nowMs?: number; writeOut?: (t: string) => void; writeErr?: (t: string) => void; pidSeams?: JobPidSeams }): number {
+  const writeOut = opts.writeOut ?? ((t: string) => console.log(t));
+  const writeErr = opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  try {
+    const now = opts.nowMs ?? Date.now();
+    const stale = new Map(selectStaleSessions(scanSessionDirs(opts.baseDir, opts.pidSeams), now).map((i) => [i.sessionId, i.path]));
+    for (const id of opts.ids) {
+      if (!ULID_RE.test(id)) {
+        writeOut(JSON.stringify({ sessionId: id, deleted: false, reason: "not a ulid session id" }));
+        continue;
+      }
+      const path = stale.get(id);
+      if (path === undefined) {
+        writeOut(JSON.stringify({ sessionId: id, deleted: false, reason: "not stale or active; refused" }));
+        continue;
+      }
+      try {
+        rmSync(path, { recursive: true, force: false });
+        writeOut(JSON.stringify({ sessionId: id, deleted: true }));
+      } catch (error) {
+        console.error(`[cli.doctor-clean delete ${id}]`, error);
+        writeOut(JSON.stringify({ sessionId: id, deleted: false, reason: "delete failed; see stderr log" }));
+      }
+    }
+    return 0;
+  } catch (error) {
+    console.error("[cli.doctor-clean delete]", error);
+    writeErr("doctor --clean: delete pass failed; see stderr log");
+    return 3;
+  }
+}
+
+export function buildDoctorCleanListSshArgs(host: string, baseDir: string): string[] {
+  return buildSshArgs(host, [SKOTT_REMOTE_BIN, "doctor", "--clean", "--list-only", "--session-dir", baseDir]);
+}
+
+export function buildDoctorCleanDeleteSshArgs(host: string, baseDir: string, ids: readonly string[]): string[] {
+  return buildSshArgs(host, [SKOTT_REMOTE_BIN, "doctor", "--clean", "--delete-only", "--session-dir", baseDir, ...ids]);
+}
+
+/**
+ * Local `skott doctor --clean` (AC6): list stale remote sessions,
+ * delete ONLY after `confirm()` returns true; the remote re-proves
+ * staleness/inactivity at delete time. No confirmation = no deletion.
+ */
+export async function runDoctorCleanRemote(opts: {
+  host: string;
+  baseDir: string;
+  confirm: () => boolean;
+  dryRun?: boolean;
+  writeOut?: (t: string) => void;
+  writeErr?: (t: string) => void;
+  seams?: RemoteTransportSeams;
+}): Promise<number> {
+  const writeOut = opts.writeOut ?? ((t: string) => console.log(t));
+  const writeErr = opts.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
+  const sshRun = opts.seams?.sshRun ?? runSsh;
+  if (opts.dryRun === true) {
+    writeOut(JSON.stringify(buildDoctorCleanListSshArgs(opts.host, opts.baseDir)));
+    return 0;
+  }
+  let listRes: RemoteRunResult;
+  try {
+    listRes = await sshRun(opts.host, [SKOTT_REMOTE_BIN, "doctor", "--clean", "--list-only", "--session-dir", opts.baseDir], TRANSPORT_LIMITS);
+  } catch (error) {
+    console.error("[cli.doctor-clean list ssh]", error);
+    writeErr("doctor --clean: listing remote sessions failed; see stderr log");
+    return 3;
+  }
+  if (listRes.exitCode !== 0) {
+    writeErr(`doctor --clean: remote listing failed (exit ${listRes.exitCode})`);
+    return 3;
+  }
+  const lines = listRes.stdout.split("\n").filter((l) => l.trim().length > 0);
+  const ids: string[] = [];
+  for (const line of lines) {
+    writeOut(line);
+    try {
+      const parsed = JSON.parse(line) as { sessionId?: unknown; ageDays?: unknown };
+      if (typeof parsed.sessionId === "string") ids.push(parsed.sessionId);
+      else console.error(`[cli.doctor-clean] malformed list line skipped: ${line}`);
+    } catch (error) {
+      console.error("[cli.doctor-clean] malformed list line skipped", error);
+    }
+  }
+  if (ids.length === 0) {
+    writeOut("doctor --clean: no remote session dirs older than 7 days");
+    return 0;
+  }
+  if (!opts.confirm()) {
+    writeOut("doctor --clean: not confirmed — nothing deleted");
+    return 0;
+  }
+  let delRes: RemoteRunResult;
+  try {
+    delRes = await sshRun(opts.host, [SKOTT_REMOTE_BIN, "doctor", "--clean", "--delete-only", "--session-dir", opts.baseDir, ...ids], TRANSPORT_LIMITS);
+  } catch (error) {
+    console.error("[cli.doctor-clean delete ssh]", error);
+    writeErr("doctor --clean: remote delete pass failed; see stderr log");
+    return 3;
+  }
+  for (const line of delRes.stdout.split("\n")) if (line.trim().length > 0) writeOut(line);
+  return delRes.exitCode === 0 ? 0 : 3;
 }

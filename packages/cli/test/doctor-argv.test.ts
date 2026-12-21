@@ -177,6 +177,7 @@ test("cli main: check/build --dry-run prints the sandbox argv, spawns nothing (A
   writeFileSync(join(root, "main.rt"), "x");
   const outs: string[] = [];
   const code = await main(["check", "--dry-run", "main.rt"], {
+    platform: "linux", // local-path test: macOS now always dispatches remotely (E03-S05 AC5)
     cwd: root,
     env: { SKOTT_COMPILER_TREE: root, PATH: "/usr/bin:/bin" },
     gate: fakeGate({ sandboxAvailable: () => true }),
@@ -253,6 +254,7 @@ test("cli main: check with a source outside the project root exits 2 (round-2 re
   writeFileSync(join(root, "skott.toml"), `[compiler]\nrepo = "https://github.com/anthropics/rattle"\nrev = "${REV}"\nsha256 = "${"0".repeat(64)}"\n`);
   const errs: string[] = [];
   const code = await main(["check", "../outside.rt"], {
+    platform: "linux", // local-path regression: macOS exits 3 remotely before source checks (AC5)
     cwd: root,
     env: { SKOTT_COMPILER_TREE: root },
     gate: fakeGate(),
@@ -299,6 +301,7 @@ test("cli main: check without flag or sandbox exits 3 naming the flag slot (AC5d
   const root = mkdtempSync(join(tmpdir(), "skott-cli-main-"));
   const errs: string[] = [];
   const code = await main(["check", "main.rt"], {
+    platform: "linux", // local-path wiring: on macOS this same call exits 3 with the remote hint (AC5)
     cwd: root,
     env: {},
     writeOut: () => {},

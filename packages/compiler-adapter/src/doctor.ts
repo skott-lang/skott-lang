@@ -149,6 +149,18 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
     hint: "install systemd (provides systemd-run) on systemd hosts — doctor requires it, so its absence fails this preflight (exit 3) even though limits fall back to timeout/ulimit", 
   });
 
+  // E03-S05 AC8: remote doctor lists the transport/queue tools by name.
+  for (const tool of ["rsync", "flock", "setsid"] as const) {
+    const found = seams.which(tool);
+    push({
+      id: `tool-${tool}`,
+      label: tool,
+      ok: found !== null,
+      detail: found !== null ? found : `${tool} not on PATH`,
+      hint: `install ${tool} on the remote host (rsync/flock/setsid) — remote mode and the job queue need it`,
+    });
+  }
+
   const prlimit = seams.which("prlimit");
   push({
     id: "prlimit",

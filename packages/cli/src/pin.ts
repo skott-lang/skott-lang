@@ -34,6 +34,66 @@ export function readCompilerPin(projectRoot: string): CompilerPin {
   return CompilerPinSchema.parse({ repo: get("repo"), rev: get("rev"), sha256: get("sha256") });
 }
 
+export interface RemoteConfig {
+  /** `[remote].host`: `user@host` (e.g. `skott@192.168.1.40`) or a bare ssh alias. */
+  host: string | null;
+  /** `[remote].dir`: absolute remote base dir holding one `<sessionId>/` per session. */
+  dir: string;
+  /** `[remote].cpuset` (E03-S05: nice/taskset limits on r38). */
+  cpuset: string | null;
+}
+
+export const DEFAULT_REMOTE_DIR = "/data/skott-run" as const;
+const REMOTE_HOST_RE = /^[A-Za-z0-9._-]+(@[A-Za-z0-9._-]+)?$/;
+
+function readRemoteSection(projectRoot: string): Map<string, string> | null {
+  let text: string;
+  try {
+    text = readFileSync(join(projectRoot, "skott.toml"), "utf8");
+  } catch (error) {
+    console.error(`[cli.pin] reading [remote] failed`, error);
+    return null;
+  }
+  const out = new Map<string, string>();
+  let inRemote = false;
+  for (const line of text.split("\n")) {
+    const trimmed = line.trim();
+    if (trimmed.startsWith("[")) inRemote = trimmed === "[remote]";
+    else if (inRemote) {
+      const m = /^([A-Za-z_][A-Za-z0-9_]*)\s*=\s*"([^"]*)"/.exec(trimmed);
+      if (m !== null && m[1] !== undefined && m[2] !== undefined) out.set(m[1], m[2]);
+    }
+  }
+  return out;
+}
+
+/**
+ * `[remote]` from skott.toml (E03-S05 AC1): `host` (`user@host` or an
+ * ssh alias from the user's own config — never edited by skott),
+ * `dir` (absolute; default `/data/skott-run`), `cpuset`. Invalid
+ * values throw (usage error exit 2) instead of reaching ssh/taskset.
+ */
+export function readRemoteConfig(projectRoot: string): RemoteConfig {
+  const section = readRemoteSection(projectRoot);
+  const host = section?.get("host") ?? null;
+  if (host !== null && !REMOTE_HOST_RE.test(host)) {
+    throw new Error(`skott.toml [remote].host ${JSON.stringify(host)} is not a safe user@host or alias`);
+  }
+  const dir = section?.get("dir") ?? DEFAULT_REMOTE_DIR;
+  if (!dir.startsWith("/") || dir.includes("..") || /[\s;|&$`]/.test(dir)) {
+    throw new Error(`skott.toml [remote].dir ${JSON.stringify(dir)} must be a safe absolute path`);
+  }
+  let cpuset: string | null = null;
+  const rawCpuset = section?.get("cpuset") ?? null;
+  if (rawCpuset !== null) {
+    if (!/^\d+(-\d+)?(,\d+(-\d+)?)*$/.test(rawCpuset)) {
+      throw new Error(`skott.toml [remote].cpuset ${JSON.stringify(rawCpuset)} is not a valid taskset list`);
+    }
+    cpuset = rawCpuset;
+  }
+  return { host, dir: dir.replace(/\/+$/, "") || "/", cpuset };
+}
+
 /**
  * `[remote].cpuset` from skott.toml (AC6), e.g. `"0-23"`. Returns null
  * when the section/key is absent (host default applies). An invalid
