@@ -15,6 +15,7 @@
  * Exit 0 = all cases pass. Skips (exit 0, noted) if python3 absent.
  */
 import { spawnSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -35,6 +36,14 @@ check("qlora-probe.py parses under python3", syntax.status === 0, syntax.stderr.
 
 const noArgs = spawnSync("python3", [SCRIPT], { encoding: "utf8" });
 check("missing --model exits non-zero (argparse)", noArgs.status !== 0 && noArgs.status !== null, `exit ${noArgs.status}`);
+
+// F1 branches (added in the cap fix round): the three-peak recording
+// must exist in the probe — these fail on the pre-fix probe, which
+// read only max_memory_allocated and took start/end snapshots.
+const SRC = readFileSync(SCRIPT, "utf8");
+check("probe records max_memory_reserved peak", SRC.includes("max_memory_reserved()"));
+check("probe records peak_vram_bytes_largest (verdict peak)", SRC.includes("peak_vram_bytes_largest"));
+check("probe samples nvidia-smi in a background thread during training", /threading\.Thread/.test(SRC) && SRC.includes("sample_smi"));
 
 if (!allOk) {
   console.error("FAIL: qlora-probe.test");

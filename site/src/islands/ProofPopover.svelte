@@ -52,7 +52,7 @@
 <span class="relative inline-flex flex-col items-start" bind:this={wrapEl} onmouseenter={failed ? undefined : show} onmouseleave={failed ? undefined : hideSoon}>
   <button
     type="button" bind:this={btnEl} data-tick aria-label={ariaLabel} aria-expanded={failed ? undefined : open}
-    class="relative inline-flex h-11 items-center justify-center gap-1.5 rounded-[12px] border px-1.5 font-sans text-caption transition-colors duration-150 after:absolute after:-inset-x-2.5 after:-inset-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:h-6 sm:px-2.5 sm:after:-inset-2.5 {failed ? 'border-dashed border-line-strong bg-fill-rest text-ink-100' : 'border-focus bg-fill-rest text-focus hover:bg-fill-hover active:bg-fill-active animate-tick-pop'}"
+    class="relative inline-flex h-11 items-center justify-center gap-1.5 rounded-[calc(var(--radius-md)-.25rem)] border px-1.5 font-sans text-caption transition-colors duration-150 after:absolute after:-inset-x-2.5 after:-inset-y-1 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus sm:h-6 sm:px-2.5 sm:after:-inset-2.5 {failed ? 'border-dashed border-line-strong bg-fill-rest text-ink-100' : 'border-focus bg-fill-rest text-focus hover:bg-fill-hover active:bg-fill-active animate-tick-pop'}"
     onclick={(e) => { e.stopPropagation(); if (!failed) { interacted = true; if (!open) { open = true; clickOpen = true; requestAnimationFrame(place); } else if (clickOpen) { open = false; clickOpen = false; } else { clickOpen = true; requestAnimationFrame(place); } } }}
     onfocus={failed ? undefined : show} onblur={failed ? undefined : hideSoon}
   >
