@@ -156,6 +156,7 @@ test("ask happy path: valid decision printed, exactly the configured endpoint co
         executed++;
         return 0;
       },
+      jeevesNlCommandLabel: "stable", // E04-S05: pin duty
       ...c,
     });
     assert.equal(code, 0);

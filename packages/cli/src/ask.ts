@@ -17,7 +17,12 @@ import {
   createHttpLlmProvider,
   decide,
   JeevesUnavailableError,
+  NL_COMMAND_DUTY_LABEL,
+  NL_COMMAND_SUGGESTIONS,
+  isPinnedNlCommandModel,
+  nlCommandDutyLabelForModel,
   runExecutionLoop,
+  type NlCommandDutyLabel,
   type ConfirmFn,
   type DecisionProvider,
   type JeevesConfig,
@@ -181,6 +186,12 @@ export interface AskSeams {
   projectEscalationAllow?: boolean;
   /** Exact escalation payload text; defaults to the ask text. */
   escalationPayload?: string;
+  /**
+   * NL->command duty label override (E04-S05 AC5); defaults to the
+   * pinned verdict in @skott-lang/jeeves. `experimental` forces
+   * preview-only (0 spawns) and prints a suggestion list.
+   */
+  nlCommandLabel?: NlCommandDutyLabel;
 }
 
 /** Returns EXIT_CODES.envMissing (3) for every no-model state. */
@@ -204,7 +215,27 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
   const decideFn = seams.decideFn ?? decide;
   try {
     const settings = read.settings;
-    const nextDecision: DecisionProvider =
+    // E04-S05 AC5b: an experimental duty NEVER executes — the loop
+    // runs preview-only (dryRun) and the caller prints a suggestion
+    // list instead. Track command decisions to decide whether the
+    // suggestion list (vs a plain refuse line) is what to show.
+    // AC6 runtime binding: without an explicit seam override the
+    // duty label is bound to the CONFIGURED model — a model that is
+    // not the pinned NL-command file downgrades to experimental
+    // (never presents another model's output as the pinned duty).
+    const dutyLabel = seams.nlCommandLabel ?? nlCommandDutyLabelForModel(settings.model);
+    if (
+      seams.nlCommandLabel === undefined &&
+      !isPinnedNlCommandModel(settings.model) &&
+      NL_COMMAND_DUTY_LABEL !== "experimental"
+    ) {
+      console.error(
+        `[skott ask] configured jeeves.model is not the pinned NL-command model file; duty label downgraded to experimental`,
+      );
+    }
+    const experimental = dutyLabel === "experimental";
+    let sawCommandDecision = false;
+    const baseProvider: DecisionProvider =
       seams.nextDecision ??
       (async (step) => {
         if (step > 0) return null;
@@ -214,6 +245,11 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
           seams.lemmaIndex !== undefined ? { lemmaIndex: seams.lemmaIndex } : {},
         );
       });
+    const nextDecision: DecisionProvider = async (step) => {
+      const decision = await baseProvider(step);
+      if (decision !== null && decision.kind === "command") sawCommandDecision = true;
+      return decision;
+    };
     const projectRoot = seams.projectRoot ?? process.cwd();
     const escRead = readEscalationSettings(seams.homeDir);
     const escSettings: EscalationSettings = escRead.status === "ok" ? escRead.settings : {};
@@ -252,7 +288,18 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
         : settings.tokenCeiling !== undefined
           ? { tokenCeiling: settings.tokenCeiling }
           : {}),
-      ...(seams.execute !== undefined ? { execute: seams.execute } : {}),
+      // E04-S05 AC5b narrowed to the command duty: an experimental
+      // label intercepts ONLY command executions (the injected
+      // executor is never called for them — 0 spawns); escalation
+      // and refuse handling keep their own E04-S07 semantics.
+      ...(seams.execute !== undefined
+        ? {
+            execute: (async (request, decision) => {
+              if (experimental && decision.kind === "command") return 0;
+              return seams.execute!(request, decision);
+            }) as JeevesExecutor,
+          }
+        : {}),
       ...(seams.confirm !== undefined ? { confirm: seams.confirm } : {}),
       ...(seams.lemmaIndex !== undefined ? { lemmaIndex: seams.lemmaIndex } : {}),
       ...(seams.gate !== undefined ? { gate: seams.gate } : {}),
@@ -267,6 +314,13 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
       writeOut: seams.writeOut,
       writeErr: seams.writeErr,
     });
+    if (experimental) {
+      seams.writeOut("jeeves nl-command duty: experimental — preview only, nothing executed");
+      if (sawCommandDecision) {
+        seams.writeOut("suggestions:");
+        for (const line of NL_COMMAND_SUGGESTIONS) seams.writeOut(line);
+      }
+    }
     return result.exit;
   } catch (error) {
     if (error instanceof JeevesUnavailableError) {

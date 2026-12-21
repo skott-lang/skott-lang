@@ -182,6 +182,7 @@ export const USAGE = [
   "       run: skott run <source.rt|.rs|artefact> [args...] (kernel < 6.18 routes to [remote].runHost)",
   "       config: skott config get [key] | skott config set <key> <value>  (~/.config/skott/config.toml)",
   '       ask: skott "<ask>"  (Jeeves local model; no model configured -> plain-command suggestions, exit 3)',
+  "       jeeves nl-command duty: experimental — ask previews a suggested command and executes nothing (docs/gates/M3-jeeves-nl-command.md)",
   "       exit codes: 0 ok, 1 proof failed, 2 usage (incl. edition/pin mismatch), 3 environment missing, 4 policy refused",
   "       remote-tail: --since <seq> --session <id> --job <id> --session-dir <path>; doctor: --clean",
   "       --unsafe-no-sandbox  (INTERIM-UNSAFE: check/build only, human TTY confirmation)",

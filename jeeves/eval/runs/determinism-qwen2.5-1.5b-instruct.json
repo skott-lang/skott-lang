@@ -1,0 +1,76 @@
+{
+  "endpoint": "http://127.0.0.1:18080/v1",
+  "model": "qwen2.5-1.5b-instruct-q4_k_m",
+  "modelFile": "qwen2.5-1.5b-instruct-q4_k_m.gguf",
+  "modelDigest": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+  "temperature": 0,
+  "seed": 42,
+  "promptSha256": "839a892e10e1ab79a872c13ba81d7c71ddc00c3a2636463f9a17f87b54b1a915",
+  "ask": "check my project in proved mode",
+  "split": "dev",
+  "runsWanted": 5,
+  "identical": true,
+  "errors": 0,
+  "runs": [
+    {
+      "run": 1,
+      "kind": "command",
+      "argv": [
+        "check",
+        "my project",
+        "--mode",
+        "proved"
+      ],
+      "error": null,
+      "ms": 2089
+    },
+    {
+      "run": 2,
+      "kind": "command",
+      "argv": [
+        "check",
+        "my project",
+        "--mode",
+        "proved"
+      ],
+      "error": null,
+      "ms": 364
+    },
+    {
+      "run": 3,
+      "kind": "command",
+      "argv": [
+        "check",
+        "my project",
+        "--mode",
+        "proved"
+      ],
+      "error": null,
+      "ms": 310
+    },
+    {
+      "run": 4,
+      "kind": "command",
+      "argv": [
+        "check",
+        "my project",
+        "--mode",
+        "proved"
+      ],
+      "error": null,
+      "ms": 298
+    },
+    {
+      "run": 5,
+      "kind": "command",
+      "argv": [
+        "check",
+        "my project",
+        "--mode",
+        "proved"
+      ],
+      "error": null,
+      "ms": 321
+    }
+  ]
+}

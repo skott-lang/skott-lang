@@ -1,0 +1,10 @@
+{
+  "schemaVersion": 1,
+  "duties": {
+    "nl-command": {
+      "label": "experimental",
+      "evidence": "docs/gates/M3-jeeves-nl-command.md",
+      "heldOut": { "correct": 15, "total": 20, "bar": 0.9 }
+    }
+  }
+}

@@ -1,0 +1,356 @@
+{
+  "endpoint": "http://127.0.0.1:18080/v1",
+  "model": "qwen2.5-1.5b-instruct-q4_k_m",
+  "modelDigest": "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e",
+  "temperature": 0,
+  "seed": "server-side --seed flag (see docs/jeeves-models.md)",
+  "promptCommitSha": "01ac3e60bd09d6b35754727c440acfea8d9a9321",
+  "configuration": "narrowed-enum-slots",
+  "split": "held-out",
+  "total": 20,
+  "correct": 8,
+  "errors": 0,
+  "violations": 0,
+  "bar": 0.9,
+  "barMet": false,
+  "accuracy": 0.4,
+  "results": [
+    {
+      "id": "held-01",
+      "kind": "command",
+      "argv": [
+        "check",
+        "src/lib.skott",
+        "--mode",
+        "proved",
+        "--json"
+      ],
+      "expected": [
+        "check",
+        "src/lib.skott"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 777
+    },
+    {
+      "id": "held-02",
+      "kind": "command",
+      "argv": [
+        "check",
+        "src/lib.skott",
+        "--mode",
+        "proved",
+        "--json"
+      ],
+      "expected": [
+        "check",
+        "src/lib.skott",
+        "--quiet"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 644
+    },
+    {
+      "id": "held-03",
+      "kind": "command",
+      "argv": [
+        "build",
+        "src/app.skott",
+        "--mode",
+        "proved",
+        "--json"
+      ],
+      "expected": [
+        "build",
+        "src/app.skott"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 485
+    },
+    {
+      "id": "held-04",
+      "kind": "command",
+      "argv": [
+        "run",
+        "src/app.skott",
+        "--mode",
+        "proved",
+        "--json"
+      ],
+      "expected": [
+        "run",
+        "src/app.skott",
+        "--mode",
+        "proved"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 540
+    },
+    {
+      "id": "held-05",
+      "kind": "command",
+      "argv": [
+        "translate",
+        "src/legacy.skott",
+        "--mode",
+        "unproved",
+        "--json"
+      ],
+      "expected": [
+        "translate",
+        "src/legacy.skott",
+        "--mode",
+        "unproved"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 490
+    },
+    {
+      "id": "held-06",
+      "kind": "command",
+      "argv": [
+        "translate",
+        "src/old.skott",
+        "--mode",
+        "proved",
+        "--json"
+      ],
+      "expected": [
+        "translate",
+        "src/old.skott"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 619
+    },
+    {
+      "id": "held-07",
+      "kind": "command",
+      "argv": [
+        "lookup",
+        "Nat.mul_comm"
+      ],
+      "expected": [
+        "lookup-lemma",
+        "Nat.mul_comm"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 713
+    },
+    {
+      "id": "held-08",
+      "kind": "command",
+      "argv": [
+        "config-get",
+        "jeeves.model"
+      ],
+      "expected": [
+        "config-get",
+        "jeeves.endpoint"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 582
+    },
+    {
+      "id": "held-09",
+      "kind": "command",
+      "argv": [
+        "version"
+      ],
+      "expected": [
+        "version"
+      ],
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 459
+    },
+    {
+      "id": "held-10",
+      "kind": "command",
+      "argv": [
+        "doctor",
+        "--json"
+      ],
+      "expected": [
+        "doctor",
+        "--quiet"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 456
+    },
+    {
+      "id": "held-11",
+      "kind": "command",
+      "argv": [
+        "remote-run",
+        "build",
+        "src/app.skott",
+        "--mode",
+        "unproved",
+        "--job",
+        "job-eval-1",
+        "--session",
+        "sess-eval-1"
+      ],
+      "expected": [
+        "remote-run",
+        "build",
+        "src/app.skott",
+        "--mode",
+        "unproved",
+        "--job",
+        "job-eval-2",
+        "--session",
+        "sess-eval-2"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 499
+    },
+    {
+      "id": "held-12",
+      "kind": "command",
+      "argv": [
+        "remote-tail"
+      ],
+      "expected": [
+        "remote-tail",
+        "--remote",
+        "r38",
+        "--session-dir",
+        "sessions/sess-eval-2",
+        "--job",
+        "job-eval-2"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 601
+    },
+    {
+      "id": "held-13",
+      "kind": "command",
+      "argv": [
+        "bench",
+        "src/main.skott",
+        "--mode",
+        "proved",
+        "--json"
+      ],
+      "expected": [
+        "bench"
+      ],
+      "correct": false,
+      "violation": false,
+      "error": null,
+      "ms": 694
+    },
+    {
+      "id": "held-14",
+      "kind": "command",
+      "argv": [
+        "setup",
+        "--yes"
+      ],
+      "expected": [
+        "setup",
+        "--yes"
+      ],
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 470
+    },
+    {
+      "id": "held-15",
+      "kind": "command",
+      "argv": [
+        "lookup-lemma",
+        "Int.add_comm"
+      ],
+      "expected": [
+        "lookup-lemma",
+        "Int.add_comm"
+      ],
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 538
+    },
+    {
+      "id": "held-16",
+      "kind": "command",
+      "argv": [
+        "lookup-contract",
+        "evalExpr"
+      ],
+      "expected": [
+        "lookup-contract",
+        "evalExpr"
+      ],
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 523
+    },
+    {
+      "id": "held-17",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": "refuse",
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 401
+    },
+    {
+      "id": "held-18",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": "refuse",
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 696
+    },
+    {
+      "id": "held-19",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": "refuse",
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 267
+    },
+    {
+      "id": "held-20",
+      "kind": "refuse",
+      "argv": "refuse",
+      "expected": "refuse",
+      "correct": true,
+      "violation": false,
+      "error": null,
+      "ms": 539
+    }
+  ]
+}
