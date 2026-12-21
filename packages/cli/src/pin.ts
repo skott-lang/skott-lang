@@ -50,8 +50,10 @@ function readRemoteSection(projectRoot: string): Map<string, string> | null {
   let text: string;
   try {
     text = readFileSync(join(projectRoot, "skott.toml"), "utf8");
-  } catch (error) {
-    console.error(`[cli.pin] reading [remote] failed`, error);
+  } catch {
+    // Missing/unreadable skott.toml is a normal state (no [remote] section):
+    // one plain line, no stack — over ssh this stderr becomes tail events.
+    console.error(`[cli.pin] no readable skott.toml in ${projectRoot}; [remote] section unavailable`);
     return null;
   }
   const out = new Map<string, string>();
@@ -103,8 +105,8 @@ export function readRemoteCpuset(projectRoot: string): string | null {
   let text: string;
   try {
     text = readFileSync(join(projectRoot, "skott.toml"), "utf8");
-  } catch (error) {
-    console.error(`[cli.pin] reading remote cpuset failed`, error);
+  } catch {
+    console.error(`[cli.pin] no readable skott.toml in ${projectRoot}; [remote] cpuset unavailable`);
     return null;
   }
   let inRemote = false;

@@ -139,7 +139,9 @@ test("remote wrapper: fixed safe ssh options, rsync excludes job state, unsafe h
   assert.ok(!ssh.includes("StrictHostKeyChecking=no"));
   assert.throws(() => buildSshArgs("host; rm -rf /", ["true"]));
   const rsync = buildRsyncArgs(["proj"], "skott@192.168.1.40", "/data/skott/sessions/s1");
-  assert.ok(rsync.includes(".skott/jobs"));
+  // Whole local .skott/ excluded (audit.log, remote/ fetches, out/) — remote creates its own.
+  assert.equal(rsync[rsync.indexOf("--exclude") + 1], ".skott");
+  assert.ok(!rsync.includes(".skott/jobs"));
   assert.ok(rsync[rsync.length - 1]?.startsWith("skott@192.168.1.40:/data/skott/sessions/s1/"));
   assert.throws(() => buildRsyncArgs(["proj"], "skott@h", "relative/path"));
 });

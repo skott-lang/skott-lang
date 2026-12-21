@@ -132,7 +132,7 @@ test("remote --dry-run prints argv arrays and spawns nothing (AC2)", async () =>
     const argv = JSON.parse(line) as string[];
     assert.ok(Array.isArray(argv) && argv.every((a) => typeof a === "string"));
   }
-  assert.ok(outs[0]?.includes("BatchMode=yes") && outs[1]?.includes("rsync") === false && outs[1]?.includes(".skott/jobs"));
+  assert.ok(outs[0]?.includes("BatchMode=yes") && outs[1]?.includes("rsync") === false && outs[1]?.includes('"--exclude",".skott"'));
   assert.ok(outs.join("\n").includes("/data/skott-run/01ARZ3NDEKTSV4RRFFQ69G5FAV"));
 });
 
@@ -621,6 +621,25 @@ test("remote-tail proxy: metachar sessionDir/jobId refused exit 2 before transpo
   });
   assert.equal(code, 2);
   assert.equal(called, 0);
+});
+
+test("pin reader: missing skott.toml logs one plain line (no stack), config defaults (MAIN verify)", async () => {
+  const { readRemoteConfig, readRemoteCpuset } = await import("../src/pin.ts");
+  const root = mkdtempSync(join(tmpdir(), "skott-notoml-"));
+  const origError = console.error;
+  const lines: string[] = [];
+  console.error = (...args: unknown[]) => { lines.push(args.map(String).join(" ")); };
+  try {
+    assert.deepEqual(readRemoteConfig(root), { host: null, dir: "/data/skott-run", cpuset: null });
+    assert.equal(readRemoteCpuset(root), null);
+  } finally {
+    console.error = origError;
+  }
+  assert.equal(lines.length, 2, "one line per missing-file read");
+  for (const line of lines) {
+    assert.ok(!line.includes("ENOENT") && !line.includes("at ") && !line.includes("Error:"), `no stack in: ${line}`);
+    assert.match(line, /no readable skott\.toml/);
+  }
 });
 
 test("local linux check ignores invalid [remote] config with a warning, not exit 2", async () => {

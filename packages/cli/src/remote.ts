@@ -91,12 +91,17 @@ export function buildSshArgs(host: string, remoteArgv: readonly string[]): strin
   ];
 }
 
-/** Project sync argv (skips job state); the two hosts never talk directly. */
+/**
+ * Project sync argv: excludes the WHOLE local `.skott/` tree (audit.log,
+ * earlier `remote/<session>/result.json` fetches, out/) — the remote
+ * creates its own; shipping the local copy pollutes the remote audit
+ * log and stale results. The two hosts never talk directly.
+ */
 export function buildRsyncArgs(localPaths: readonly string[], host: string, remoteDir: string): string[] {
   assertHost(host);
   assertArgv(localPaths, "rsync source");
   assertSafeRemotePath(remoteDir, "remoteDir");
-  return ["-a", "--delete", "--exclude", ".skott/jobs", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR", ...localPaths, `${host}:${remoteDir}/`];
+  return ["-a", "--delete", "--exclude", ".skott", "-e", "ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR", ...localPaths, `${host}:${remoteDir}/`];
 }
 
 export interface RemoteRunResult {
