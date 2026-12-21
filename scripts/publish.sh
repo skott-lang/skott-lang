@@ -31,7 +31,7 @@
 # local commits appended) fast-forwards the public branch.
 #
 # Tree redactions (file-info callback, filename-aware):
-#   - /Users/nutoan -> ~ and /home/skott -> ~skott in every NON-BINARY blob.
+#   - /Users/nutoan -> ~ and /home/skott -> ~skott in every non-binary blob.
 #     (Decided per hit: these are log-output paths in gate docs, safe to
 #     generalize; scripts/r38-gate.sh candidate paths become ~skott/... in
 #     the public copy — that script is dev-host tooling, its public copy is
@@ -43,23 +43,33 @@
 #     script necessarily contains the literal patterns it hunts; the scan
 #     below exempts that one path for persona/home patterns only).
 #
-# Fail-closed scan of the filtered tree AND all commit messages, run after
-# filtering; ANY hit aborts before push:
+# Fail-closed scan, run after filtering; ANY hit aborts before push. The
+# scan covers the filtered HEAD tree, EVERY blob reachable in the filtered
+# history (git rev-list --objects --all + git cat-file --batch -- a secret
+# committed and later removed would otherwise ship unscanned), and all
+# commit messages:
 #   - secret shapes: PRIVATE KEY blocks, ghp_/gho_/... tokens (36+ chars),
 #     github_pat_ (22+), AKIA[0-9A-Z]{16}, xox[baprs]- tokens,
 #     sk-/sk-proj- keys (32+), api_key/access_token/client_secret values.
 #     Documented non-hits: packages/cli/test/cli-surface.test.ts is the
 #     secret-detector's own test; its AKIA-shaped and ghp_-shaped inputs are
 #     synthetic fixtures (the ghp_ one is 24 chars, real classic PATs are
-#     36, below the length threshold; the AKIA one is exempted for that one
-#     file only). Any other file matching these shapes still fails.
-#   - persona words (word-boundary, case-insensitive) in tree files outside
-#     corpus/programs/**, and in any commit message.
-#   - absolute home paths /Users/nutoan, /home/skott remaining in the tree.
-#   - any tracked file larger than 5 MB.
-#   - any rattle/, antt/ or x86-model/ path (E01-S01 AC4), any tracked .env
-#     (except .env.example), any corpus/**/*.rt|.rs file whose sha256 matches
-#     corpus/originals.lock (E01-S01 AC4 extension).
+#     36, below the length threshold; the AKIA one — the AWS documentation
+#     example value — is exempted only for that one match in that
+#     one file; any other AKIA match, even in that file, fails). Any other
+#     file matching these shapes still fails. The same patterns and scoped
+#     exemptions apply to every historical blob, not just the HEAD tree.
+#   - persona words (word-boundary, case-insensitive) in tree files and
+#     historical blobs outside corpus/programs/** (scripts/publish.sh
+#     exempt for persona/home only), checked as raw bytes so binary blobs
+#     are covered too, and in any commit message.
+#   - absolute home paths /Users/nutoan, /home/skott remaining in the tree
+#     or in any historical blob (raw-byte grep, binaries included;
+#     scripts/publish.sh exempt for this pattern only).
+#   - any tracked file or historical blob larger than 5 MB.
+#   - any rattle/, antt/ or x86-model/ path (E01-S01 AC4), any tracked or
+#     historical .env.* path (except .env.example), any corpus/**/*.rt|.rs
+#     blob whose sha256 matches corpus/originals.lock (E01-S01 AC4 extension).
 #
 # The public remote is added only inside the temp clone, under the name
 # "public"; the local repo's remotes are never touched. Push is a plain
@@ -179,7 +189,7 @@ git checkout --quiet main
 echo "[publish] filtered HEAD: $(git rev-parse HEAD)"
 
 # --- fail-closed scan -------------------------------------------------------
-echo "[publish] scanning filtered tree and all commit messages..."
+echo "[publish] scanning filtered tree, every reachable blob in filtered history, and all commit messages..."
 if ! python3 <<'PYEOF'
 import hashlib, os, re, subprocess, sys
 
@@ -212,45 +222,96 @@ SECRET_PATS = [
     ("sk- key", re.compile(rb"\bsk-(proj-)?[A-Za-z0-9]{32,}\b")),
     ("key=value secret", re.compile(rb"(?i)\b(api[_-]?key|access[_-]?token|client[_-]?secret)\b\s*[:=]\s*[\"']?[A-Za-z0-9_\-]{16,}")),
 ]
-# Synthetic detector fixtures live only in the detector's own test file.
+# Synthetic detector fixtures live only in the detector's own test file,
+# and only the exact known fixture string is exempt (match-scoped: any
+# other AKIA-shaped value in that file still fails).
 AKIA_EXEMPT_FILE = "packages/cli/test/cli-surface.test.ts"
+AKIA_FIXTURE = b"AKIA" b"IOSFODNN7EXAMPLE"  # split: no literal shape in this file
 HOME_PATS = [re.compile(rb"/Users/nutoan"), re.compile(rb"/home/skott")]
 MAX_BYTES = 5 * 1024 * 1024
 
-def scan_text(label, data, check_persona):
+def persona_home_exempt_path(p):
+    # publish.sh contains the hunted patterns as literals (see header);
+    # corpus/programs/** is upstream-derived test data, byte-exact.
+    return p == "scripts/publish.sh" or p.startswith("corpus/programs/")
+
+def env_flagged(p):
+    base = os.path.basename(p)
+    return (base == ".env" or base.startswith(".env.")) and base != ".env.example"
+
+def scan_text(label, data, check_persona, check_home=False, akia_exempt=False):
     for name, pat in SECRET_PATS:
         for m in pat.finditer(data):
-            if name == "AKIA key" and label == AKIA_EXEMPT_FILE:
+            if name == "AKIA key" and akia_exempt and m.group(0) == AKIA_FIXTURE:
                 continue
             fail(f"{label}: {name} shape at byte {m.start()}")
     if check_persona:
         m = PERSONA.search(data)
         if m:
             fail(f"{label}: persona word {m.group(0).decode(errors='replace')!r}")
+    if check_home:
+        for pat in HOME_PATS:
+            if pat.search(data):
+                fail(f"{label}: absolute home path remains")
+                break
 
+# HEAD-tree path checks (label-accurate per path). Content checks for
+# HEAD files happen in the history-blob scan below, which covers every
+# reachable blob incl. HEAD's, with the same patterns and exemptions.
 for f in files:
     if f.split("/")[0] in ("rattle", "antt", "x86-model"):
         fail(f"tree: forbidden upstream path {f}")
-    base = os.path.basename(f)
-    if base == ".env":
-        fail(f"tree: tracked .env file {f}")
-    size = os.path.getsize(f)
+    if env_flagged(f):
+        fail(f"tree: tracked .env.* file {f}")
+
+# Every reachable blob of the FILTERED history. `git rev-list --objects
+# --all` annotates each object with a path (empty for some); content is
+# streamed via `git cat-file --batch`. Persona/home are raw-byte greps, so
+# binary blobs are covered too. A blob with no known path gets no
+# exemption (fail closed); a multi-path blob is exempt only if every
+# path is exempt.
+blob_paths = {}
+for line in sh("git", "rev-list", "--objects", "--all").decode(errors="replace").splitlines():
+    parts = line.split(" ", 1)
+    oid = parts[0]
+    path = parts[1] if len(parts) > 1 else ""
+    blob_paths.setdefault(oid, set())
+    if path:
+        blob_paths[oid].add(path)
+
+blobs_scanned = 0
+proc = subprocess.Popen(["git", "cat-file", "--batch"], stdin=subprocess.PIPE, stdout=subprocess.PIPE)
+for oid, paths in blob_paths.items():
+    proc.stdin.write((oid + "\n").encode())
+    proc.stdin.flush()
+    header = proc.stdout.readline().decode(errors="replace").split()
+    if len(header) < 3 or header[1] == "missing":
+        fail(f"blob {oid}: cat-file missing")
+        continue
+    _got_oid, otype, size_s = header[0], header[1], header[2]
+    size = int(size_s)
+    data = proc.stdout.read(size)
+    proc.stdout.read(1)  # trailing LF after each batch object
+    if otype != "blob":
+        continue
+    blobs_scanned += 1
+    paths = sorted(paths)
+    label = paths[0] if paths else f"blob {oid}"
+    for p in paths:
+        if p.split("/")[0] in ("rattle", "antt", "x86-model"):
+            fail(f"history: forbidden upstream path {p} (blob {oid})")
+        if env_flagged(p):
+            fail(f"history: tracked .env.* path {p} (blob {oid})")
     if size > MAX_BYTES:
-        fail(f"tree: file larger than 5 MB: {f} ({size} bytes)")
-    with open(f, "rb") as fh:
-        data = fh.read()
-    if (f.startswith("corpus/") and f.endswith((".rt", ".rs"))
-            and hashlib.sha256(data).hexdigest() in lock_hashes):
-        fail(f"tree: corpus file matches an upstream originals.lock hash: {f}")
-    is_binary = b"\0" in data[:8192]
-    # publish.sh contains the hunted patterns as literals (see header).
-    self_file = f == "scripts/publish.sh"
-    scan_text(f, data, check_persona=not self_file and not f.startswith("corpus/programs/") and not is_binary)
-    if not is_binary and not self_file:
-        for pat in HOME_PATS:
-            if pat.search(data):
-                fail(f"{f}: absolute home path remains")
-                break
+        fail(f"{label}: blob larger than 5 MB ({size} bytes, blob {oid})")
+    if any(p.startswith("corpus/") and p.endswith((".rt", ".rs")) for p in paths) \
+            and hashlib.sha256(data).hexdigest() in lock_hashes:
+        fail(f"{label}: corpus blob matches an upstream originals.lock hash (blob {oid})")
+    exempt = bool(paths) and all(persona_home_exempt_path(p) for p in paths)
+    scan_text(label, data, check_persona=not exempt, check_home=not exempt,
+              akia_exempt=AKIA_EXEMPT_FILE in paths)
+proc.stdin.close()
+proc.wait()
 
 messages = sh("git", "log", "--all", "--format=%B").decode(errors="replace")
 scan_text("commit messages", messages.encode(), check_persona=True)
@@ -258,13 +319,13 @@ names = sh("git", "log", "--all", "--format=%an <%ae>").decode(errors="replace")
 scan_text("commit authors", names.encode(), check_persona=True)
 
 if failures:
-    print("[publish-scan] FAIL:", file=sys.stderr)
+    print(f"[publish-scan] FAIL: {len(failures)} hit(s) over {blobs_scanned} history blobs scanned, {len(files)} HEAD files:", file=sys.stderr)
     for x in failures[:50]:
         print(f"  - {x}", file=sys.stderr)
     if len(failures) > 50:
         print(f"  ... and {len(failures) - 50} more", file=sys.stderr)
     sys.exit(1)
-print(f"[publish-scan] clean: {len(files)} files scanned")
+print(f"[publish-scan] clean: {len(files)} HEAD files, {blobs_scanned} history blobs scanned, 0 hits")
 PYEOF
 then
   KEEP=1
