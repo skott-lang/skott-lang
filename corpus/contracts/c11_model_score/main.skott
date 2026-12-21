@@ -2,7 +2,10 @@
 // ghost syntax yet, so `result ≡ self.now` (model meaning of self.field) is
 // written here as the plain field read `this.Points` and does NOT lower
 // token-equal to main.rt (see docs/contract-subset.md, self.field row).
-record Score {
+// #[derive(Drop)] + pub mirror main.rt so the twin itself builds unproved
+// (E02-S06 AC1: the package output is what r38 builds and proves).
+#[derive(Drop)]
+pub record Score {
     Points: u32,
     Fouls: u32,
 }

@@ -248,6 +248,24 @@ check "install-verus refuses zip sha mismatch (exit 3)" 3 $?
 [ ! -e "$TMP/vroot/verus-x86-linux/verus" ] && ok=0 || ok=1
 check "install-verus unpacks nothing on sha mismatch" 0 $ok
 
+# 11. E02-S06 AC1 + round-2 cap MEDIUM: the contracts gate builds the
+#     PACKAGE transpiler's output (pkg-transpiler-src/cli.ts), proves that
+#     output, and a transpile failure fails the headline at the transpile
+#     step. The greps below are STATIC PINS only; the branch evidence is
+#     the recorded live r38 run (temp twin c99_tmp_failpath ->
+#     `FAIL transpile transpile-fail pass pass`, docs/gates/M1-spk3b.md
+#     E02-S06 round 2), including the first-failing-step guard.
+grep -q 'pkg-transpiler-src/cli.ts' "$ROOT/scripts/r38-gate.sh"
+check "contracts gate uses package transpiler cli (E02-S06, static pin)" 0 $?
+grep -q 'step="transpile"' "$ROOT/scripts/r38-gate.sh" && grep -q 'transpiled=1' "$ROOT/scripts/r38-gate.sh"
+check "contracts headline fails closed on transpile failure (static pin)" 0 $?
+grep -q 'cp "$WORK/out/$name.rt" "$crate/src/main.rt"' "$ROOT/scripts/r38-gate.sh"
+check "contracts crate builds package transpiler output (static pin)" 0 $?
+grep -q 'First failing step wins: a transpile failure stays' "$ROOT/scripts/r38-gate.sh"
+check "contracts block keeps first failing step (static pin)" 0 $?
+grep -q 'c99_tmp_failpath.*FAIL.*transpile.*transpile-fail' "$ROOT/docs/gates/M1-spk3b.md"
+check "live r38 transpile-fail evidence recorded (E02-S06 round 2)" 0 $?
+
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
 exit "$fails"

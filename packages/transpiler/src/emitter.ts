@@ -1180,6 +1180,26 @@ class Emitter {
     return `${name}!${e.delims[0]}${joined}${e.delims[1]}`;
   }
 
+  // Render the base of a postfix suffix (.old/.new/.now views, .field,
+  // [index], `?`, `as T`). A suffix binds to the whole preceding
+  // expression only when that expression is atomic or self-delimiting;
+  // otherwise the suffix would bind to its last operand alone
+  // (`x + 1.old`, `specs.inc x.old`, `specs.inc x.v`). In spec mode calls
+  // lower to juxtaposition (`specs.inc x`), so a call/method-call base
+  // needs parentheses there; binary/unary/cast/range bases need them in
+  // every mode (the parser's precedence means they only arise in spec
+  // position or under an explicit paren, which already self-delimits).
+  postfixBaseStr(e: Expr, ind: number, spec: boolean): string {
+    const s = this.exprStr(e, ind, spec);
+    const wrap =
+      e.k === "binary" ||
+      e.k === "unary" ||
+      e.k === "cast" ||
+      e.k === "range" ||
+      (spec && (e.k === "call" || e.k === "methodCall" || e.k === "try"));
+    return wrap ? `(${s})` : s;
+  }
+
   exprStr(e: Expr, ind: number, spec = false): string {
     const pad = this.ind(ind);
     switch (e.k) {
@@ -1218,20 +1238,45 @@ class Emitter {
       case "binary": {
         let op = e.op;
         if (spec) {
-          op = { "==": "≡", "!=": "≢", "&&": "×", "||": "∨", "<=": "≤", ">=": "≥" }[op] ?? op;
+          // docs/contract-subset.md mapping: || lowers to AnTT ⊎ (∨ is not
+          // the or operator AnTT clauses use), && to ×.
+          op = { "==": "≡", "!=": "≢", "&&": "×", "||": "⊎", "<=": "≤", ">=": "≥" }[op] ?? op;
         }
         return `${this.exprStr(e.left, ind, spec)} ${op} ${this.exprStr(e.right, ind, spec)}`;
       }
       case "unary": {
-        const inner = this.exprStr(e.expr, ind, spec);
+        const inner = this.postfixBaseStr(e.expr, ind, spec);
         if (e.op === "&mut") return `&mut ${inner}`;
         return `${e.op}${inner}`;
       }
       case "cast":
-        return `${this.exprStr(e.expr, ind, spec)} as ${this.typeStr(e.ty)}`;
+        return `${this.postfixBaseStr(e.expr, ind, spec)} as ${this.typeStr(e.ty)}`;
       case "call": {
-        if (spec && e.callee.k === "ident" && e.callee.name === "old" && e.args.length === 1) {
-          return `${this.exprStr(e.args[0]!, ind, true)}.old`;
+        if (
+          spec &&
+          e.callee.k === "ident" &&
+          e.args.length === 1 &&
+          (e.callee.name === "old" || e.callee.name === "new" || e.callee.name === "now")
+        ) {
+          // docs/contract-subset.md mapping table: old(e) -> e.old, and the
+          // symmetric new(e) -> e.new, now(e) -> e.now. The argument is a
+          // postfix base: non-atomic args keep their parentheses so the
+          // view suffix binds to the whole argument, not its last operand
+          // (old(x + 1) -> (x + 1).old, never x + 1.old).
+          const viewBase =
+            e.args[0]!.k === "lit"
+              ? `(${this.exprStr(e.args[0]!, ind, true)})`
+              : this.postfixBaseStr(e.args[0]!, ind, true);
+          return `${viewBase}.${e.callee.name}`;
+        }
+        if (spec) {
+          // AnTT application is juxtaposition: f(a, b) lowers to `f a b`
+          // (binary arguments keep parentheses so precedence survives).
+          const args = e.args.map((a) => {
+            const s = this.exprStr(a, ind, true);
+            return a.k === "binary" ? `(${s})` : s;
+          });
+          return `${this.calleeStr(e.callee, ind)}${args.length ? " " + args.join(" ") : ""}`;
         }
         return `${this.calleeStr(e.callee, ind)}(${e.args
           .map((a) => this.exprStr(a, ind, spec))
@@ -1239,22 +1284,30 @@ class Emitter {
       }
       case "methodCall": {
         const tf = e.turbofish ? `::<${e.turbofish}>` : "";
-        return `${this.exprStr(e.obj, ind, spec)}.${fieldName(e.name)}${tf}(${e.args
+        if (spec) {
+          // specs.X(a) lowers to AnTT application `specs.x a` (see call case).
+          const args = e.args.map((a) => {
+            const s = this.exprStr(a, ind, true);
+            return a.k === "binary" ? `(${s})` : s;
+          });
+          return `${this.postfixBaseStr(e.obj, ind, true)}.${fieldName(e.name)}${tf}${args.length ? " " + args.join(" ") : ""}`;
+        }
+        return `${this.postfixBaseStr(e.obj, ind, spec)}.${fieldName(e.name)}${tf}(${e.args
           .map((a) => this.exprStr(a, ind, spec))
           .join(", ")})`;
       }
       case "field":
-        return `${this.exprStr(e.obj, ind, spec)}.${fieldName(e.name)}`;
+        return `${this.postfixBaseStr(e.obj, ind, spec)}.${fieldName(e.name)}`;
       case "index": {
         // Index ranges from literal 0 elide the start: s[0..n] -> s[..n].
         const idx =
           e.idx.k === "range" && e.idx.lo?.k === "lit" && e.idx.lo.v === "0" && !e.idx.inclusive
             ? { ...e.idx, lo: null }
             : e.idx;
-        return `${this.exprStr(e.obj, ind, spec)}[${this.exprStr(idx, ind, spec)}]`;
+        return `${this.postfixBaseStr(e.obj, ind, spec)}[${this.exprStr(idx, ind, spec)}]`;
       }
       case "try":
-        return `${this.exprStr(e.expr, ind, spec)}?`;
+        return `${this.postfixBaseStr(e.expr, ind, spec)}?`;
       case "tuple":
         return `(${e.elems.map((x) => this.exprStr(x, ind, spec)).join(", ")})`;
       case "array":

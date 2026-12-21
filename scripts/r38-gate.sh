@@ -14,11 +14,14 @@
 # printed as a labelled secondary count, never merged into the headline.
 # Each failure is listed by its FIRST failing step.
 #
-# `contracts` (E02-S01/SPK3b) reuses the same two steps per program under
-# corpus/contracts/<id>/ (hand-written main.rt plus optional specs/ and
-# proofs/): build --unproved (`<id>_unproved`, proved=False), then prove
-# (the `<id>` target). Headline pass = both steps on the hand-written .rt;
-# the .skott twin's token-equality is reported in the tok column only.
+# `contracts` (E02-S01/SPK3b, E02-S06 AC1) reuses the same two steps per
+# program under corpus/contracts/<id>/ (optional specs/ and proofs/):
+# the .skott twin is transpiled by the PACKAGE transpiler
+# (packages/transpiler/src/cli.ts, synced to corpus-sync/pkg-transpiler-src)
+# and the crate builds THAT output — build --unproved (`<id>_unproved`,
+# proved=False), then prove (the `<id>` target). Headline pass =
+# transpile + both steps on the package output; token-equality against
+# the hand-written main.rt is reported in the tok column only.
 #
 # `so-build` (E07-S01/SPK9 step 0) runs scripts/build-so.sh on r38
 # (sandboxed via policy-sandbox runSandboxed; recipe details there),
@@ -273,6 +276,14 @@ rsync -a --delete --exclude out/ \
   "$ROOT/corpus/tools" "$ROOT/corpus/programs" "$ROOT/corpus/contracts" "$ROOT/corpus/originals.lock" \
   "skott@$HOST:$GATE_DIR/corpus-sync/" || { echo "r38-gate: rsync failed" >&2; exit 3; }
 
+# E02-S06: the contracts gate builds the PACKAGE transpiler's output
+# (packages/transpiler/src), not the spike emitter in corpus/tools.
+if [ "$SET" = contracts ]; then
+  $SSH "mkdir -p $GATE_DIR/corpus-sync/pkg-transpiler-src" || { echo "r38-gate: cannot create remote pkg transpiler dir" >&2; exit 3; }
+  rsync -a --delete "$ROOT/packages/transpiler/src/" \
+    "skott@$HOST:$GATE_DIR/corpus-sync/pkg-transpiler-src/" || { echo "r38-gate: pkg transpiler rsync failed" >&2; exit 3; }
+fi
+
 # E07-S02: sync rt-libs/json (core/exports/harness/caller/test/test-data).
 if [ "$SET" = json ]; then
   $SSH "mkdir -p $GATE_DIR/json-sync $GATE_DIR/json-sync/docs/gates" || { echo "r38-gate: cannot create remote json dir" >&2; exit 3; }
@@ -494,7 +505,7 @@ if [ "$DIR" = contracts ]; then
     [ -n "$ONLY" ] && [ "$name" != "$ONLY" ] && continue
     [ -f "$src_dir/main.rt" ] || continue
     total=$((total+1))
-    step=""; err=""; tok="n/a"; bld="-"; prv="-"
+    step=""; err=""; tok="n/a"; bld="-"; prv="-"; transpiled=0
     crate="tests/skott_contracts/$name"
     rm -rf "$crate"; mkdir -p "$crate/src"
     cp "$src_dir/main.rt" "$crate/src/main.rt"
@@ -514,17 +525,26 @@ rattle_binary(
     deps = ["//library/std"],
 )
 EOF
-    # Twin token-equality is informational for contracts (golden-tested locally).
+    # E02-S06 AC1: the crate builds the PACKAGE transpiler's output for the
+    # .skott twin (unproved then proved on that output); token-equality
+    # against the hand-written .rt stays informational in the tok column.
+    # A twin that fails to transpile fails the headline at the transpile
+    # step (the hand .rt still builds below, for diagnosis only).
     if [ -f "$src_dir/main.skott" ]; then
-      if node "$GATE/corpus-sync/tools/src/cli.ts" "$src_dir/main.skott" -o "$WORK/out/$name.rt" --map "$WORK/out/$name.map.json" 2>"$WORK/out/$name.log"; then
+      if node "$GATE/corpus-sync/pkg-transpiler-src/cli.ts" "$src_dir/main.skott" -o "$WORK/out/$name.rt" --map "$WORK/out/$name.map.json" 2>"$WORK/out/$name.log"; then
+        transpiled=1
+        cp "$WORK/out/$name.rt" "$crate/src/main.rt"
         if node "$GATE/token-equal.mjs" "$WORK/out/$name.rt" "$src_dir/main.rt" >"$WORK/out/$name.tok" 2>/dev/null; then
           tok="equal"
         else
           tok="diff: $(head -1 "$WORK/out/$name.tok" | cut -c1-120)"
         fi
       else
-        tok="transpile-fail"
+        tok="transpile-fail"; step="transpile"
+        err="$(grep -m1 . "$WORK/out/$name.log" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
       fi
+    else
+      transpiled=1
     fi
     blog="$WORK/out/$name.build.log"; plog="$WORK/out/$name.prove.log"
     if $BZ build "//$crate:${name}_unproved" >"$blog" 2>&1; then
@@ -532,15 +552,24 @@ EOF
       if $BZ build "//$crate:$name" >"$plog" 2>&1; then
         prv="pass"
       else
-        prv="fail"; step="prove"
-        err="$(grep -m1 -E 'ERROR:|error:' "$plog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+        prv="fail"
+        # First failing step wins: a transpile failure stays the reported
+        # step even though the hand .rt was still built for diagnosis
+        # (round-2 live evidence, docs/gates/M1-spk3b.md E02-S06).
+        if [ -z "$step" ]; then
+          step="prove"
+          err="$(grep -m1 -E 'ERROR:|error:' "$plog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+        fi
       fi
     else
-      bld="fail"; step="build"
-      err="$(grep -m1 -E 'ERROR:|error:' "$blog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+      bld="fail"
+      if [ -z "$step" ]; then
+        step="build"
+        err="$(grep -m1 -E 'ERROR:|error:' "$blog" | sed 's/\t/ /g; s/  */ /g' | cut -c1-160)"
+      fi
     fi
-    if [ "$bld" = pass ] && [ "$prv" = pass ]; then accepted=$((accepted+1)); fi
-    if [ -z "$step" ] && [ "$bld" = pass ] && [ "$prv" = pass ]; then
+    if [ "$transpiled" = 1 ] && [ "$bld" = pass ] && [ "$prv" = pass ]; then accepted=$((accepted+1)); fi
+    if [ -z "$step" ] && [ "$transpiled" = 1 ] && [ "$bld" = pass ] && [ "$prv" = pass ]; then
       pass=$((pass+1)); status="PASS"
     else
       status="FAIL"; [ -z "$step" ] && step="build"
