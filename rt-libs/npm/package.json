@@ -1,0 +1,33 @@
+{
+  "name": "@skott-lang/json",
+  "version": "0.1.0",
+  "description": "JSON parse/validate library for Node on linux-x64 (glibc) only. Core proved, boundary tested (1M calls, fuzz); the joined .so is not covered by a theorem.",
+  "type": "module",
+  "license": "Apache-2.0",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "native/",
+    "README.md",
+    "NOTICE"
+  ],
+  "engines": {
+    "node": ">=22.18"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "test": "npm run build && node --test test/*.test.mjs"
+  },
+  "dependencies": {
+    "koffi": "2.16.4"
+  },
+  "devDependencies": {
+    "@types/node": "22.18.6",
+    "typescript": "5.9.3"
+  }
+}

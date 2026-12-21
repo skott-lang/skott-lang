@@ -1,0 +1,1926 @@
+{
+ "stream": "payments",
+ "generated_at": "2026-12-21T00:00:00Z",
+ "events": [
+  {
+   "seq": 0,
+   "kind": "auth",
+   "amount_cents": 0,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": false
+  },
+  {
+   "seq": 1,
+   "kind": "capture",
+   "amount_cents": 37,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 2,
+   "kind": "refund",
+   "amount_cents": 74,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 3,
+   "kind": "void",
+   "amount_cents": 111,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 4,
+   "kind": "auth",
+   "amount_cents": 148,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 5,
+   "kind": "capture",
+   "amount_cents": 185,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 6,
+   "kind": "refund",
+   "amount_cents": 222,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 7,
+   "kind": "void",
+   "amount_cents": 259,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 8,
+   "kind": "auth",
+   "amount_cents": 296,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 9,
+   "kind": "capture",
+   "amount_cents": 333,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 10,
+   "kind": "refund",
+   "amount_cents": 370,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 11,
+   "kind": "void",
+   "amount_cents": 407,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": false
+  },
+  {
+   "seq": 12,
+   "kind": "auth",
+   "amount_cents": 444,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 13,
+   "kind": "capture",
+   "amount_cents": 481,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 14,
+   "kind": "refund",
+   "amount_cents": 518,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 15,
+   "kind": "void",
+   "amount_cents": 555,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 16,
+   "kind": "auth",
+   "amount_cents": 592,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 17,
+   "kind": "capture",
+   "amount_cents": 629,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 18,
+   "kind": "refund",
+   "amount_cents": 666,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 19,
+   "kind": "void",
+   "amount_cents": 703,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 20,
+   "kind": "auth",
+   "amount_cents": 740,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 21,
+   "kind": "capture",
+   "amount_cents": 777,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 22,
+   "kind": "refund",
+   "amount_cents": 814,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": false
+  },
+  {
+   "seq": 23,
+   "kind": "void",
+   "amount_cents": 851,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 24,
+   "kind": "auth",
+   "amount_cents": 888,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 25,
+   "kind": "capture",
+   "amount_cents": 925,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 26,
+   "kind": "refund",
+   "amount_cents": 962,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 27,
+   "kind": "void",
+   "amount_cents": 999,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 28,
+   "kind": "auth",
+   "amount_cents": 1036,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 29,
+   "kind": "capture",
+   "amount_cents": 1073,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 30,
+   "kind": "refund",
+   "amount_cents": 1110,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 31,
+   "kind": "void",
+   "amount_cents": 1147,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 32,
+   "kind": "auth",
+   "amount_cents": 1184,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 33,
+   "kind": "capture",
+   "amount_cents": 1221,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": false
+  },
+  {
+   "seq": 34,
+   "kind": "refund",
+   "amount_cents": 1258,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 35,
+   "kind": "void",
+   "amount_cents": 1295,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 36,
+   "kind": "auth",
+   "amount_cents": 1332,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 37,
+   "kind": "capture",
+   "amount_cents": 1369,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 38,
+   "kind": "refund",
+   "amount_cents": 1406,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 39,
+   "kind": "void",
+   "amount_cents": 1443,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 40,
+   "kind": "auth",
+   "amount_cents": 1480,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 41,
+   "kind": "capture",
+   "amount_cents": 1517,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 42,
+   "kind": "refund",
+   "amount_cents": 1554,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 43,
+   "kind": "void",
+   "amount_cents": 1591,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 44,
+   "kind": "auth",
+   "amount_cents": 1628,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": false
+  },
+  {
+   "seq": 45,
+   "kind": "capture",
+   "amount_cents": 1665,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 46,
+   "kind": "refund",
+   "amount_cents": 1702,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 47,
+   "kind": "void",
+   "amount_cents": 1739,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 48,
+   "kind": "auth",
+   "amount_cents": 1776,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 49,
+   "kind": "capture",
+   "amount_cents": 1813,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 50,
+   "kind": "refund",
+   "amount_cents": 1850,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 51,
+   "kind": "void",
+   "amount_cents": 1887,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 52,
+   "kind": "auth",
+   "amount_cents": 1924,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 53,
+   "kind": "capture",
+   "amount_cents": 1961,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 54,
+   "kind": "refund",
+   "amount_cents": 1998,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 55,
+   "kind": "void",
+   "amount_cents": 2035,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": false
+  },
+  {
+   "seq": 56,
+   "kind": "auth",
+   "amount_cents": 2072,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 57,
+   "kind": "capture",
+   "amount_cents": 2109,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 58,
+   "kind": "refund",
+   "amount_cents": 2146,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 59,
+   "kind": "void",
+   "amount_cents": 2183,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 60,
+   "kind": "auth",
+   "amount_cents": 2220,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 61,
+   "kind": "capture",
+   "amount_cents": 2257,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 62,
+   "kind": "refund",
+   "amount_cents": 2294,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 63,
+   "kind": "void",
+   "amount_cents": 2331,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 64,
+   "kind": "auth",
+   "amount_cents": 2368,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 65,
+   "kind": "capture",
+   "amount_cents": 2405,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 66,
+   "kind": "refund",
+   "amount_cents": 2442,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": false
+  },
+  {
+   "seq": 67,
+   "kind": "void",
+   "amount_cents": 2479,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 68,
+   "kind": "auth",
+   "amount_cents": 2516,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 69,
+   "kind": "capture",
+   "amount_cents": 2553,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 70,
+   "kind": "refund",
+   "amount_cents": 2590,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 71,
+   "kind": "void",
+   "amount_cents": 2627,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 72,
+   "kind": "auth",
+   "amount_cents": 2664,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 73,
+   "kind": "capture",
+   "amount_cents": 2701,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 74,
+   "kind": "refund",
+   "amount_cents": 2738,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 75,
+   "kind": "void",
+   "amount_cents": 2775,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 76,
+   "kind": "auth",
+   "amount_cents": 2812,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 77,
+   "kind": "capture",
+   "amount_cents": 2849,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": false
+  },
+  {
+   "seq": 78,
+   "kind": "refund",
+   "amount_cents": 2886,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 79,
+   "kind": "void",
+   "amount_cents": 2923,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 80,
+   "kind": "auth",
+   "amount_cents": 2960,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 81,
+   "kind": "capture",
+   "amount_cents": 2997,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 82,
+   "kind": "refund",
+   "amount_cents": 3034,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 83,
+   "kind": "void",
+   "amount_cents": 3071,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 84,
+   "kind": "auth",
+   "amount_cents": 3108,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 85,
+   "kind": "capture",
+   "amount_cents": 3145,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 86,
+   "kind": "refund",
+   "amount_cents": 3182,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 87,
+   "kind": "void",
+   "amount_cents": 3219,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 88,
+   "kind": "auth",
+   "amount_cents": 3256,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": false
+  },
+  {
+   "seq": 89,
+   "kind": "capture",
+   "amount_cents": 3293,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 90,
+   "kind": "refund",
+   "amount_cents": 3330,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 91,
+   "kind": "void",
+   "amount_cents": 3367,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 92,
+   "kind": "auth",
+   "amount_cents": 3404,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 93,
+   "kind": "capture",
+   "amount_cents": 3441,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 94,
+   "kind": "refund",
+   "amount_cents": 3478,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 95,
+   "kind": "void",
+   "amount_cents": 3515,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 96,
+   "kind": "auth",
+   "amount_cents": 3552,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 97,
+   "kind": "capture",
+   "amount_cents": 3589,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 98,
+   "kind": "refund",
+   "amount_cents": 3626,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 99,
+   "kind": "void",
+   "amount_cents": 3663,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": false
+  },
+  {
+   "seq": 100,
+   "kind": "auth",
+   "amount_cents": 3700,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 101,
+   "kind": "capture",
+   "amount_cents": 3737,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 102,
+   "kind": "refund",
+   "amount_cents": 3774,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 103,
+   "kind": "void",
+   "amount_cents": 3811,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 104,
+   "kind": "auth",
+   "amount_cents": 3848,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 105,
+   "kind": "capture",
+   "amount_cents": 3885,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 106,
+   "kind": "refund",
+   "amount_cents": 3922,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 107,
+   "kind": "void",
+   "amount_cents": 3959,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 108,
+   "kind": "auth",
+   "amount_cents": 3996,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 109,
+   "kind": "capture",
+   "amount_cents": 4033,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 110,
+   "kind": "refund",
+   "amount_cents": 4070,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": false
+  },
+  {
+   "seq": 111,
+   "kind": "void",
+   "amount_cents": 4107,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 112,
+   "kind": "auth",
+   "amount_cents": 4144,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 113,
+   "kind": "capture",
+   "amount_cents": 4181,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 114,
+   "kind": "refund",
+   "amount_cents": 4218,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 115,
+   "kind": "void",
+   "amount_cents": 4255,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 116,
+   "kind": "auth",
+   "amount_cents": 4292,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 117,
+   "kind": "capture",
+   "amount_cents": 4329,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 118,
+   "kind": "refund",
+   "amount_cents": 4366,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 119,
+   "kind": "void",
+   "amount_cents": 4403,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 120,
+   "kind": "auth",
+   "amount_cents": 4440,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 121,
+   "kind": "capture",
+   "amount_cents": 4477,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": false
+  },
+  {
+   "seq": 122,
+   "kind": "refund",
+   "amount_cents": 4514,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 123,
+   "kind": "void",
+   "amount_cents": 4551,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 124,
+   "kind": "auth",
+   "amount_cents": 4588,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 125,
+   "kind": "capture",
+   "amount_cents": 4625,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 126,
+   "kind": "refund",
+   "amount_cents": 4662,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 127,
+   "kind": "void",
+   "amount_cents": 4699,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 128,
+   "kind": "auth",
+   "amount_cents": 4736,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 129,
+   "kind": "capture",
+   "amount_cents": 4773,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 130,
+   "kind": "refund",
+   "amount_cents": 4810,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 131,
+   "kind": "void",
+   "amount_cents": 4847,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 132,
+   "kind": "auth",
+   "amount_cents": 4884,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": false
+  },
+  {
+   "seq": 133,
+   "kind": "capture",
+   "amount_cents": 4921,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 134,
+   "kind": "refund",
+   "amount_cents": 4958,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 135,
+   "kind": "void",
+   "amount_cents": 4995,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 136,
+   "kind": "auth",
+   "amount_cents": 5032,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 137,
+   "kind": "capture",
+   "amount_cents": 5069,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 138,
+   "kind": "refund",
+   "amount_cents": 5106,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 139,
+   "kind": "void",
+   "amount_cents": 5143,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 140,
+   "kind": "auth",
+   "amount_cents": 5180,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 141,
+   "kind": "capture",
+   "amount_cents": 5217,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 142,
+   "kind": "refund",
+   "amount_cents": 5254,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 143,
+   "kind": "void",
+   "amount_cents": 5291,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": false
+  },
+  {
+   "seq": 144,
+   "kind": "auth",
+   "amount_cents": 5328,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 145,
+   "kind": "capture",
+   "amount_cents": 5365,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 146,
+   "kind": "refund",
+   "amount_cents": 5402,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 147,
+   "kind": "void",
+   "amount_cents": 5439,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 148,
+   "kind": "auth",
+   "amount_cents": 5476,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 149,
+   "kind": "capture",
+   "amount_cents": 5513,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 150,
+   "kind": "refund",
+   "amount_cents": 5550,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 151,
+   "kind": "void",
+   "amount_cents": 5587,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 152,
+   "kind": "auth",
+   "amount_cents": 5624,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 153,
+   "kind": "capture",
+   "amount_cents": 5661,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 154,
+   "kind": "refund",
+   "amount_cents": 5698,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": false
+  },
+  {
+   "seq": 155,
+   "kind": "void",
+   "amount_cents": 5735,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 156,
+   "kind": "auth",
+   "amount_cents": 5772,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 157,
+   "kind": "capture",
+   "amount_cents": 5809,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 158,
+   "kind": "refund",
+   "amount_cents": 5846,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 159,
+   "kind": "void",
+   "amount_cents": 5883,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 160,
+   "kind": "auth",
+   "amount_cents": 5920,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 161,
+   "kind": "capture",
+   "amount_cents": 5957,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 162,
+   "kind": "refund",
+   "amount_cents": 5994,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 163,
+   "kind": "void",
+   "amount_cents": 6031,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 164,
+   "kind": "auth",
+   "amount_cents": 6068,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 165,
+   "kind": "capture",
+   "amount_cents": 6105,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": false
+  },
+  {
+   "seq": 166,
+   "kind": "refund",
+   "amount_cents": 6142,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 167,
+   "kind": "void",
+   "amount_cents": 6179,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 168,
+   "kind": "auth",
+   "amount_cents": 6216,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 169,
+   "kind": "capture",
+   "amount_cents": 6253,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 170,
+   "kind": "refund",
+   "amount_cents": 6290,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 171,
+   "kind": "void",
+   "amount_cents": 6327,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 172,
+   "kind": "auth",
+   "amount_cents": 6364,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 173,
+   "kind": "capture",
+   "amount_cents": 6401,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 174,
+   "kind": "refund",
+   "amount_cents": 6438,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 175,
+   "kind": "void",
+   "amount_cents": 6475,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 176,
+   "kind": "auth",
+   "amount_cents": 6512,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": false
+  },
+  {
+   "seq": 177,
+   "kind": "capture",
+   "amount_cents": 6549,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 178,
+   "kind": "refund",
+   "amount_cents": 6586,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 179,
+   "kind": "void",
+   "amount_cents": 6623,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 180,
+   "kind": "auth",
+   "amount_cents": 6660,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 181,
+   "kind": "capture",
+   "amount_cents": 6697,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 182,
+   "kind": "refund",
+   "amount_cents": 6734,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 183,
+   "kind": "void",
+   "amount_cents": 6771,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 184,
+   "kind": "auth",
+   "amount_cents": 6808,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 185,
+   "kind": "capture",
+   "amount_cents": 6845,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 186,
+   "kind": "refund",
+   "amount_cents": 6882,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 187,
+   "kind": "void",
+   "amount_cents": 6919,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": false
+  },
+  {
+   "seq": 188,
+   "kind": "auth",
+   "amount_cents": 6956,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 189,
+   "kind": "capture",
+   "amount_cents": 6993,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 190,
+   "kind": "refund",
+   "amount_cents": 7030,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 191,
+   "kind": "void",
+   "amount_cents": 7067,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 192,
+   "kind": "auth",
+   "amount_cents": 7104,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 193,
+   "kind": "capture",
+   "amount_cents": 7141,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 194,
+   "kind": "refund",
+   "amount_cents": 7178,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 195,
+   "kind": "void",
+   "amount_cents": 7215,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 196,
+   "kind": "auth",
+   "amount_cents": 7252,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 197,
+   "kind": "capture",
+   "amount_cents": 7289,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 198,
+   "kind": "refund",
+   "amount_cents": 7326,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": false
+  },
+  {
+   "seq": 199,
+   "kind": "void",
+   "amount_cents": 7363,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 200,
+   "kind": "auth",
+   "amount_cents": 7400,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 201,
+   "kind": "capture",
+   "amount_cents": 7437,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 202,
+   "kind": "refund",
+   "amount_cents": 7474,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 203,
+   "kind": "void",
+   "amount_cents": 7511,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 204,
+   "kind": "auth",
+   "amount_cents": 7548,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 205,
+   "kind": "capture",
+   "amount_cents": 7585,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 206,
+   "kind": "refund",
+   "amount_cents": 7622,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 207,
+   "kind": "void",
+   "amount_cents": 7659,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 208,
+   "kind": "auth",
+   "amount_cents": 7696,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 209,
+   "kind": "capture",
+   "amount_cents": 7733,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": false
+  },
+  {
+   "seq": 210,
+   "kind": "refund",
+   "amount_cents": 7770,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 211,
+   "kind": "void",
+   "amount_cents": 7807,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 212,
+   "kind": "auth",
+   "amount_cents": 7844,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 213,
+   "kind": "capture",
+   "amount_cents": 7881,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 214,
+   "kind": "refund",
+   "amount_cents": 7918,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": true
+  },
+  {
+   "seq": 215,
+   "kind": "void",
+   "amount_cents": 7955,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 216,
+   "kind": "auth",
+   "amount_cents": 7992,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 217,
+   "kind": "capture",
+   "amount_cents": 8029,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 218,
+   "kind": "refund",
+   "amount_cents": 8066,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 219,
+   "kind": "void",
+   "amount_cents": 8103,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 220,
+   "kind": "auth",
+   "amount_cents": 8140,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": false
+  },
+  {
+   "seq": 221,
+   "kind": "capture",
+   "amount_cents": 8177,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 222,
+   "kind": "refund",
+   "amount_cents": 8214,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  },
+  {
+   "seq": 223,
+   "kind": "void",
+   "amount_cents": 8251,
+   "currency": "EUR",
+   "account": "acct-02",
+   "ok": true
+  },
+  {
+   "seq": 224,
+   "kind": "auth",
+   "amount_cents": 8288,
+   "currency": "EUR",
+   "account": "acct-03",
+   "ok": true
+  },
+  {
+   "seq": 225,
+   "kind": "capture",
+   "amount_cents": 8325,
+   "currency": "EUR",
+   "account": "acct-04",
+   "ok": true
+  },
+  {
+   "seq": 226,
+   "kind": "refund",
+   "amount_cents": 8362,
+   "currency": "EUR",
+   "account": "acct-05",
+   "ok": true
+  },
+  {
+   "seq": 227,
+   "kind": "void",
+   "amount_cents": 8399,
+   "currency": "EUR",
+   "account": "acct-06",
+   "ok": true
+  },
+  {
+   "seq": 228,
+   "kind": "auth",
+   "amount_cents": 8436,
+   "currency": "EUR",
+   "account": "acct-07",
+   "ok": true
+  },
+  {
+   "seq": 229,
+   "kind": "capture",
+   "amount_cents": 8473,
+   "currency": "EUR",
+   "account": "acct-08",
+   "ok": true
+  },
+  {
+   "seq": 230,
+   "kind": "refund",
+   "amount_cents": 8510,
+   "currency": "EUR",
+   "account": "acct-09",
+   "ok": true
+  },
+  {
+   "seq": 231,
+   "kind": "void",
+   "amount_cents": 8547,
+   "currency": "EUR",
+   "account": "acct-10",
+   "ok": false
+  },
+  {
+   "seq": 232,
+   "kind": "auth",
+   "amount_cents": 8584,
+   "currency": "EUR",
+   "account": "acct-11",
+   "ok": true
+  },
+  {
+   "seq": 233,
+   "kind": "capture",
+   "amount_cents": 8621,
+   "currency": "EUR",
+   "account": "acct-12",
+   "ok": true
+  },
+  {
+   "seq": 234,
+   "kind": "refund",
+   "amount_cents": 8658,
+   "currency": "EUR",
+   "account": "acct-13",
+   "ok": true
+  },
+  {
+   "seq": 235,
+   "kind": "void",
+   "amount_cents": 8695,
+   "currency": "EUR",
+   "account": "acct-14",
+   "ok": true
+  },
+  {
+   "seq": 236,
+   "kind": "auth",
+   "amount_cents": 8732,
+   "currency": "EUR",
+   "account": "acct-15",
+   "ok": true
+  },
+  {
+   "seq": 237,
+   "kind": "capture",
+   "amount_cents": 8769,
+   "currency": "EUR",
+   "account": "acct-16",
+   "ok": true
+  },
+  {
+   "seq": 238,
+   "kind": "refund",
+   "amount_cents": 8806,
+   "currency": "EUR",
+   "account": "acct-00",
+   "ok": true
+  },
+  {
+   "seq": 239,
+   "kind": "void",
+   "amount_cents": 8843,
+   "currency": "EUR",
+   "account": "acct-01",
+   "ok": true
+  }
+ ]
+}

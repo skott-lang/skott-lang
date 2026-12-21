@@ -15,3 +15,22 @@ Skott rt-libs/json — notices
    checked by test/vendor-suite.sh.
    This corpus is test-only: it is in neither the NuGet nor the
    npm package.
+
+3. REAL DOCUMENTS (E07-S04 AC1) — test-data/real/
+   20 JSON documents authored by the committed generator
+   test-data/real/generate-real.mjs in this repository (no
+   network, no third-party content); per-file provenance,
+   sizes and sha256 are recorded in test-data/real/
+   provenance.txt. Licence: Apache-2.0 (repository LICENSE).
+   This corpus is test-only: it is in neither package.
+
+4. koffi 2.16.4 (Node wrapper dependency, exact-pinned, MIT)
+   The Node wrapper in ../npm depends on koffi 2.16.4 exactly
+   (committed package-lock.json). Its licence (MIT, Copyright
+   (C) 2025 Niels Martignène) was read from the koffi package
+   itself (LICENSE.txt + `license` field) and is recorded in
+   ../npm/NOTICE; release date 2026-11-15 (npm registry).
+   The 2.x line is pinned because koffi 3.5.1's callback
+   trampoline recurses against the Rattle probe .so on
+   linux-x64 (r141 reproduction in docs/gates/M5-json-npm.md);
+   prebuilt addons ship inside the koffi tarball.

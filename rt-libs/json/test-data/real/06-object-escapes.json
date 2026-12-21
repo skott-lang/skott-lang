@@ -1,0 +1,9 @@
+{
+  "markdown": "# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n# Titre\n\nParagraphe avec \"guillemets\", \\barres\\ et des accents: café, naïve, façade.\n",
+  "controls_as_escapes": "tab\\t newline\\n carriage\\r quote\\\" backslash\\\\",
+  "unicode_escapes_source": "é e-acute, € euro, 😀 emoji (encoded by JSON.stringify as literal UTF-8)",
+  "paths": [
+    "C:\\data\\fichiers\\été.json",
+    "/home/utilisateur/documents/rapport final.pdf"
+  ]
+}
