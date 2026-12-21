@@ -175,7 +175,19 @@ REMOTE
   TMPD="$(mktemp -d)"
   trap 'rm -rf "$TMPD"' EXIT
   scp -q -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR "skott@$HOST:$GATE_DIR/json-out/libskott_json.so" "$TMPD/libskott_json.so" || { echo "r38-gate: cannot fetch .so from r38" >&2; exit 3; }
-  W="$($SSH141 'printf %s "$HOME"')/json-boundary-run"  # absolute: scp/SFTP does not expand $HOME
+  # Remote-HOME probe: retry once on an ssh blip, then fail loud.
+  # Never build a path from an empty probe value (mkdir /... denied).
+  home141="$($SSH141 'printf %s "$HOME"' 2>/dev/null)"
+  if [ -z "$home141" ]; then
+    sleep 2
+    home141="$($SSH141 'printf %s "$HOME"' 2>/dev/null)"
+  fi
+  if [ -z "$home141" ]; then
+    echo "r38-gate: r141 HOME probe returned empty twice (ssh to skott@$RUN_HOST); refusing to build work path from empty value" >&2
+    exit 3
+  fi
+  case "$home141" in /*) ;; *) echo "r38-gate: r141 HOME probe returned non-absolute value: $home141" >&2; exit 3 ;; esac
+  W="$home141/json-boundary-run"  # absolute: scp/SFTP does not expand $HOME
   $SSH141 "rm -rf $W && mkdir -p $W/corpus-suite $W/corpus-hand $W/fuzz-corpus" || { echo "r38-gate: cannot create r141 work dir" >&2; exit 3; }
   $SCP141 "$TMPD/libskott_json.so" "$ROOT/rt-libs/json/test/boundary_driver.c" "$ROOT/rt-libs/json/test/fuzz_driver.c" "skott@$RUN_HOST:$W/" || { echo "r38-gate: push to r141 failed" >&2; exit 3; }
   rsync -a "$ROOT/rt-libs/json/test-data/json-testsuite/" "skott@$RUN_HOST:$W/corpus-suite/" || { echo "r38-gate: corpus push failed" >&2; exit 3; }
@@ -204,14 +216,22 @@ REMOTE
   echo "--- json-boundary: fuzz run (sandboxed on r141)"
   fsec="${SKOTT_FUZZ_SECONDS:-600}"
   if $SSH141 "test -x $W/fuzz_driver"; then
-    fout="$(sandbox141 "./fuzz_driver fuzz-corpus -max_total_time=$fsec -timeout=10 -rss_limit_mb=2048 -stats_file=fuzz.stats" 2>&1)"; frc=$?
+    fout="$(sandbox141 "./fuzz_driver fuzz-corpus -max_total_time=$fsec -max_len=16384 -timeout=10 -rss_limit_mb=2048 -stats_file=fuzz.stats" 2>&1)"; frc=$?
     printf '%s\n' "$fout" | tail -5 | sed 's/^/R141FUZZ /'
     fstats="$($SSH141 "cat $W/fuzz.stats 2>/dev/null" 2>/dev/null || true)"
     fexecs="$(printf '%s' "$fout" | sed -n 's/.*Done \([0-9][0-9]*\) runs.*/\1/p' | tail -1)"
     [ -n "$fexecs" ] || fexecs="$(printf '%s' "$fstats" | sed -n 's/.*number_of_executed_units[^0-9]*\([0-9][0-9]*\).*/\1/p' | tail -1)"
-    if [ "$frc" = 0 ] && [ -n "$fexecs" ] && [ "$fexecs" -ge 1000000 ] && ! printf '%s\n%s' "$fout" "$fstats" | grep -qE 'AddressSanitizer|LeakSanitizer|Test unit written'; then
-      printf 'RESULT\tjson-boundary-fuzz\tpass\tmethod=libfuzzer execs=%s\n' "$fexecs"
-      printf 'EVIDENCE FUZZ method=libfuzzer execs=%s crashes=0 leaks=0 budget_seconds=%s\n' "$fexecs" "$fsec"
+    # Final DONE line carries cov/ft/corp of the HARNESS (the .so is
+    # uninstrumented at this pin: Rattle emits x86-64 itself, no
+    # SanitizerCoverage path exists). Recorded honestly, never as
+    # parser coverage. Corpus on disk after the run: count files.
+    fdone="$(printf '%s' "$fout" | grep 'DONE' | tail -1)"
+    fcov="$(printf '%s' "$fdone" | sed -n 's/.*cov: \([0-9][0-9]*\).*/\1/p')"
+    fft="$(printf '%s' "$fdone" | sed -n 's/.*ft: \([0-9][0-9]*\).*/\1/p')"
+    fcorp="$(printf '%s' "$fdone" | sed -n 's/.*corp: \([0-9][0-9]*\)\/.*/\1/p')"
+    if [ "$frc" = 0 ] && [ -n "$fexecs" ] && [ "$fexecs" -ge 1000000 ] && [ -n "$fcov" ] && [ -n "$fft" ] && [ -n "$fcorp" ] && ! printf '%s\n%s' "$fout" "$fstats" | grep -qE 'AddressSanitizer|LeakSanitizer|Test unit written'; then
+      printf 'RESULT\tjson-boundary-fuzz\tpass\tmethod=libfuzzer-structure-aware-uninstrumented execs=%s cov=%s ft=%s corpus=%s\n' "$fexecs" "$fcov" "$fft" "$fcorp"
+      printf 'EVIDENCE FUZZ method=libfuzzer-structure-aware-uninstrumented execs=%s cov=%s ft=%s corpus=%s crashes=0 leaks=0 budget_seconds=%s\n' "$fexecs" "$fcov" "$fft" "$fcorp" "$fsec"
     else
       printf 'RESULT\tjson-boundary-fuzz\tfail\trc=%s execs=%s\n' "$frc" "$fexecs"
       fail=1
@@ -223,7 +243,7 @@ REMOTE
     fexecs="$(printf '%s' "$fout" | sed -n 's/.*BOUNDARY calls=\([0-9][0-9]*\).*/\1/p' | tail -1)"
     if [ "$frc" = 0 ] && [ -n "$fexecs" ] && [ "$fexecs" -ge 5000000 ]; then
       printf 'RESULT\tjson-boundary-fuzz\tpass\tmethod=in-process-random-mutation execs=%s\n' "$fexecs"
-      printf 'EVIDENCE FUZZ method=in-process-random-mutation execs=%s crashes=0 leaks=0 budget_calls=5000000\n' "$fexecs"
+      printf 'EVIDENCE FUZZ method=in-process-random-mutation execs=%s cov=0 ft=0 corpus=0 crashes=0 leaks=0 budget_calls=5000000\n' "$fexecs"
     else
       printf 'RESULT\tjson-boundary-fuzz\tfail\trc=%s execs=%s\n' "$frc" "$fexecs"
       fail=1

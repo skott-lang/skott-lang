@@ -37,7 +37,7 @@ theorem covers the joined `.so` or the `exports/` boundary crate.
 | AC3 parse accepts exactly what validate accepts; typed accessors; 1000-doc property test, fixed seed 20261221 | PASS | `PROPERTY agree=1000/1000 mismatches=0 accessor_checked=544`, sha256 `254c08a7…` (same seed ⇒ same documents, checked in-process); accessor values (type, string/number spans, array len/item0, object_get) asserted against a Python byte-level reference over the 1000 docs in `test/property.py`; `number_f64` in `exports/` exercised by `test/dlopen_test.c` |
 | AC4 `skott check` + coverage 0 rejected | PENDING E02-S03/E02-S08 | not runnable this round |
 | AC5 trusted-boundary layout + `[audit] trusted` | PASS layout/entry; audit run PENDING E03-S06 | `core/` proved, `exports/` proved=False depends on core; `[audit] trusted = ["rt-libs/json/exports"]` in `skott.toml`; `RESULT json-so-build pass` (sandboxed via `scripts/build-so.sh`); `RESULT json-so-dlopen-r38 pass (informational)` and gating dlopen on r141 printed `JSON_DLOPEN_OK` (7.0 kernel) |
-| AC6 wording strings | PASS (backed) | `DOCS PASS` from `test/check-docs.py`: README contains "core proved, boundary tested (1M calls, fuzz)", states the joined `.so` is not covered by a theorem, and contains no "fully verified"; the 1M/fuzz claim is backed by recorded `json-boundary` evidence above (BOUNDARY calls=1000001, FUZZ execs=180036504, crashes=0, leaks=0) which check-docs.py now requires |
+| AC6 wording strings | PASS (backed, honestly labelled) | `DOCS PASS` from `test/check-docs.py`: README contains "core proved, boundary tested (1M calls, fuzz)", states the joined `.so` is not covered by a theorem, and contains no "fully verified"; the 1M/fuzz claim is backed by recorded `json-boundary` evidence above (BOUNDARY calls=1000001; FUZZ method=libfuzzer-structure-aware-uninstrumented execs=174408797 cov=73 ft=353 corpus=211 — the `.so` cannot be SanitizerCoverage-instrumented at this pin since Rattle emits x86-64 itself, so cov/ft measure the harness's synthetic feedback only, recorded and labelled as such) which check-docs.py now requires |
 | AC7 frozen API + stable error-code table + caller crate | PASS | `RESULT json-caller pass` (caller crate compiles/runs against `validate(&[u8]) -> Result<(), JsonError>` + `parse`); `check-docs.py` extraction diff: 8 codes, source `pub const …: u32` == README table |
 
 ## Gate run (recorded)
@@ -64,7 +64,7 @@ Boundary gate (`scripts/r38-gate.sh json-boundary`, round 2):
 ```
 RESULT  json-boundary-so     pass
 RESULT  json-boundary-1m     pass   calls=1000001
-RESULT  json-boundary-fuzz   pass   method=libfuzzer execs=180036504
+RESULT  json-boundary-fuzz   pass   method=libfuzzer-structure-aware-uninstrumented execs=174408797 cov=73 ft=353 corpus=211
 GATE PASS
 ```
 
@@ -97,26 +97,58 @@ asserting validate/parse agreement and error-record bounds
 (code 1..8, offset <= len) plus span bounds on every call:
 
 ```
-BOUNDARY calls=1000001 validate=353443 parse=353443 accessors=234492 free=58623 crashes=0 failures=0 live_handles=0 rss_start_kb=2172 rss_end_kb=2324
-FUZZ method=libfuzzer execs=180036504 crashes=0 leaks=0 budget_seconds=600
+BOUNDARY calls=1000001 validate=353443 parse=353443 accessors=234492 free=58623 crashes=0 failures=0 live_handles=0 rss_start_kb=2176 rss_end_kb=2328
+FUZZ method=libfuzzer-structure-aware-uninstrumented execs=174408797 cov=73 ft=353 corpus=211 crashes=0 leaks=0 budget_seconds=600
 ```
 
 (b) Fuzz run: `clang -O1 -g -fsanitize=fuzzer,address` libFuzzer
 harness (`test/fuzz_driver.c`) dlopening the `.so`, seeded with
 the 375 suite+hand corpus files, `-max_total_time=600
--timeout=10 -rss_limit_mb=2048`, run sandboxed on r141 as above.
-Result: `Done 180036504 runs in 601 second(s)`, exit 0, no
-AddressSanitizer/LeakSanitizer report and no crash artifact
-(`leaks=0` is the gate's assertion of that absence under ASan
-leak detection). libFuzzer linked and ran, so no in-process
-fallback was needed; had it failed to build, the gate falls back
-to the random+mutation driver at 5,000,000 calls and labels the
-method `in-process-random-mutation` in this evidence line.
+-max_len=16384 -timeout=10 -rss_limit_mb=2048`, run sandboxed on
+r141 as above. Result: `Done 174408797 runs in 601 second(s)`,
+final line `#174408797 DONE cov: 73 ft: 353 corp: 211/13964b`,
+exit 0, no AddressSanitizer/LeakSanitizer report and no crash
+artifact (`leaks=0` is the gate's assertion of that absence
+under ASan leak detection).
+
+Coverage honesty (round 3): the pinned Rattle backend compiles
+`.rt` MIR to x86-64 machine code itself — there is no C or LLVM
+emission and no cc-toolchain compile step for library code at
+this pin (checked read-only in `/data/skott/src` on r38:
+`compiler/backend`, `bootstrap/BACKEND.md`, `bazel/rules.bzl`),
+so `-fsanitize-coverage` / `-fsanitize=fuzzer-no-link` cannot be
+passed to the JSON code and the `.so` is UNINSTRUMENTED:
+libFuzzer receives no edge-coverage feedback from the parser.
+Round 2's run confirmed this empirically (cov 9, seed corpus
+minimized to 5 entries — blind byte mutation). The round-3
+harness therefore uses (i) a structure-aware custom
+mutator/crossover over JSON tokens (string escapes, number
+forms, literals, nesting edits) and (ii) harness-synthesized
+feedback via `__sanitizer_cov_trace_cmp4` keyed on the boundary
+outcome (error code + offset, value type + span buckets, f64
+exponent bucket) and on the input's token-shape class, so the
+corpus keeps structurally diverse inputs: ft grew to 353 with
+`#N NEW` corpus additions through the run and a final corpus of
+211 entries. The reported cov=73/ft=353 measure the harness and
+its synthetic feedback ONLY, never the `.so`'s own edges; the
+method label says so in every evidence line. Had libFuzzer
+failed to build, the gate falls back to the random+mutation
+driver at 5,000,000 calls labelled `in-process-random-mutation`.
+
+ASan scope: the fuzz/boundary DRIVERS are ASan-instrumented and
+the `.so` is NOT (uninstrumented per above), so ASan checks the
+harness's own memory handling and reports leaks of handles the
+harness fails to free; the core's memory safety itself rests on
+its Rattle proof (`json-core-proved`), not on ASan.
 
 `test/check-docs.py` now refuses the plain AC6 phrase unless both
 evidence lines above exist in this doc with calls/execs >=
-1,000,000, crashes=0, leaks=0 — the wording is backed, not
-aspirational.
+1,000,000, crashes=0, leaks=0, a method label, and — for any
+libFuzzer method — recorded cov/ft/corpus figures (for an
+`instrumented` method additionally cov >= 100, a floor justified
+there: a JSON validator's modes yield hundreds of edges once
+instrumented, so <100 would mean instrumentation is not reaching
+the parser) — the wording is backed, not aspirational.
 
 Two defects found and fixed by this gate during the round:
 `[1` at EOF was accepted (number-at-EOF now requires an empty

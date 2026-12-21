@@ -205,6 +205,10 @@ check "json-boundary mode has 1m + fuzz steps" 0 $?
 check "json boundary drivers present" 0 $ok
 grep -q 'BOUNDARY calls=' "$ROOT/rt-libs/json/test/check-docs.py" && grep -q 'FUZZ method=' "$ROOT/rt-libs/json/test/check-docs.py"
 check "check-docs.py requires recorded boundary evidence" 0 $?
+grep -q 'HOME probe returned empty twice' "$ROOT/scripts/r38-gate.sh"
+check "json-boundary r141 HOME probe fails loud on empty" 0 $?
+grep -q 'libfuzzer-structure-aware-uninstrumented' "$ROOT/scripts/r38-gate.sh" && grep -q 'floor 100' "$ROOT/rt-libs/json/test/check-docs.py"
+check "fuzz evidence honest label + cov floor in check-docs" 0 $?
 
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
