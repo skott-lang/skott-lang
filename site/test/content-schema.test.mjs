@@ -27,6 +27,11 @@ test('AC1: docs entry without required title fails the build naming the file', (
     });
     symlinkSync(join(siteRoot, 'node_modules'), join(tmpSite, 'node_modules'), 'dir');
     symlinkSync(join(repoRoot, 'packages'), join(tmp, 'packages'), 'dir');
+    // E06-S03: stage the stamp-gate inputs at the temp repo root so
+    // the schema failure (not a gate failure) fails this build.
+    cpSync(join(repoRoot, 'skott.toml'), join(tmp, 'skott.toml'));
+    cpSync(join(repoRoot, 'package.json'), join(tmp, 'package.json'));
+    cpSync(join(repoRoot, 'proofs'), join(tmp, 'proofs'), { recursive: true });
 
     const entry = join(tmpSite, 'src', 'content', 'docs', 'getting-started.md');
     const broken = readFileSync(entry, 'utf8').replace(/^title:.*\n/m, '');

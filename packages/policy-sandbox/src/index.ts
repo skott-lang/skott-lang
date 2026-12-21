@@ -1252,7 +1252,16 @@ const ASK_FIRST_COMMANDS: ReadonlySet<string> = new Set([
   "init",
   "remote-run",
 ]);
-const REMOTE_INNER_COMMANDS: ReadonlySet<string> = new Set(["check", "build", "run", "translate"]);
+const REMOTE_INNER_COMMANDS: ReadonlySet<string> = new Set([
+  "check",
+  "build",
+  "run",
+  "translate",
+  // E06-S03: `skott bake --remote` re-validates the typed bake job
+  // remotely like check/build; the inner bake still spawns only
+  // through runSandboxed.
+  "bake",
+]);
 
 export interface ClassifyContext {
   writesOutsideProject?: boolean;

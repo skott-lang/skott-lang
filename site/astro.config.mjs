@@ -7,6 +7,7 @@ import { fileURLToPath } from 'node:url';
 import svelte from '@astrojs/svelte';
 import tailwindcss from '@tailwindcss/vite';
 import { synTheme } from './src/lib/syn-theme.mjs';
+import bakedProofGate from './integrations/baked-proof-gate.mjs';
 import { unified } from '@astrojs/markdown-remark';
 
 const here = fileURLToPath(new URL('.', import.meta.url));
@@ -138,6 +139,9 @@ export default defineConfig({
   // focus indicator and fails the a11y floor on every dev-rendered page.
   devToolbar: { enabled: false },
   integrations: [
+    // Baked-proof stamp gate (E06-S03 AC9): fails the production
+    // build on `astro:build:start`, before any page renders.
+    bakedProofGate(),
     svelte(),
     {
       name: 'dev-only-design-system',

@@ -36,6 +36,16 @@
   `skott_explain_syntax`. `skott_pending_proofs` output includes
   the E03-S06 `state` addition.
 
+## BakedProof (E06-S03)
+
+- `BakedProof` schema frozen at `schemaVersion: 1` with a JSON Schema
+  snapshot under `packages/protocol/snapshots/` (`baked-proof.*`):
+  sample id/source, `sourceSha256` over the normalised sample text,
+  generated `.rt` hash + path, proved-check exit, diagnostics,
+  `skott_audit_proof` findings, the tick list per contract line, and
+  the stamp `{compilerRev, compilerSha256, skottVersion, edition,
+  date, hostKernel}` written by `skott bake` to `proofs/<id>.json`.
+
 ## protocol-v1 (E02-S11)
 
 - Frozen protocol v1 schemas with golden snapshots under

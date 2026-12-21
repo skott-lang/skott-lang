@@ -1733,6 +1733,107 @@ export const AuditProofOutputSchema = z.strictObject({
 export type AuditProofOutput = z.infer<typeof AuditProofOutputSchema>;
 
 /**
+ * `BakedProof` (E06-S03): the stamped record `skott bake` writes to
+ * `proofs/<id>.json` for one site sample. Frozen with schemaVersion 1
+ * and a JSON Schema snapshot under `snapshots/` (E02-S11 mechanism).
+ * A tick is green only when `status` is "proved"; the site stamp gate
+ * recomputes `sourceSha256` over the normalised sample text and
+ * compares every stamp field against `skott.toml` + the workspace
+ * version before it lets a production build render ticks.
+ */
+export const BakedProofStampSchema = z.strictObject({
+  compilerRev: z.string().regex(/^[0-9a-f]{40}$/, "compilerRev must be a 40-hex commit"),
+  compilerSha256: sha256HexSchema,
+  skottVersion: z.string().min(1),
+  edition: z.string().min(1),
+  date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "date must be YYYY-MM-DD"),
+  hostKernel: z.string().min(1),
+});
+export type BakedProofStamp = z.infer<typeof BakedProofStampSchema>;
+
+export const BakedProofTickSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: ContractLinkKindSchema,
+  /** 1-based source line of the contract clause. */
+  line: z.number().int().min(1),
+  /** Trimmed source text of the contract line. */
+  statement: z.string().min(1),
+  status: z.enum(["proved", "failed"]),
+});
+export type BakedProofTick = z.infer<typeof BakedProofTickSchema>;
+
+export const BakedProofSchema = z.strictObject({
+  schemaVersion: z.literal(SCHEMA_VERSION),
+  /** Sample id: `proofs/<id>.json` + `proofs/<id>.rt` file stem. */
+  id: z.string().regex(/^[a-z0-9][a-z0-9-]*$/, "id must be kebab-case"),
+  /** Project-relative origin: a `.skott` path or a content fence (`path#bake=<id>`). */
+  source: z.string().min(1),
+  /** SHA-256 of the normalised sample text (see `normaliseSampleText`). */
+  sourceSha256: sha256HexSchema,
+  /** SHA-256 of the generated `.rt` text. */
+  generatedSha256: sha256HexSchema,
+  /** Repo-relative path of the generated `.rt` companion file. */
+  generatedPath: z.string().min(1),
+  /** The proved check that ran: exit code and diagnostics (relativised). */
+  check: z.strictObject({
+    mode: z.literal("proved"),
+    exit: z.number().int(),
+  }),
+  diagnostics: z.array(DiagnosticSchema),
+  /** `skott_audit_proof` findings for the sample (relativised files). */
+  audit: z.strictObject({
+    clean: z.boolean(),
+    findings: z.array(AuditFindingSchema),
+  }),
+  ticks: z.array(BakedProofTickSchema),
+  stamp: BakedProofStampSchema,
+});
+export type BakedProof = z.infer<typeof BakedProofSchema>;
+export const BakedProof = BakedProofSchema;
+
+/**
+ * Normalised sample text for `sourceSha256`: CRLF/CR -> LF, trailing
+ * whitespace trimmed per line, trailing blank lines dropped, exactly
+ * one trailing newline (empty text normalises to ""). Shared by
+ * `skott bake` and the site stamp gate so both hash identically.
+ */
+export function normaliseSampleText(text: string): string {
+  const lines = text
+    .replace(/\r\n?/g, "\n")
+    .split("\n")
+    .map((l) => l.replace(/\s+$/, ""));
+  while (lines.length > 0 && lines[lines.length - 1] === "") lines.pop();
+  return lines.length === 0 ? "" : `${lines.join("\n")}\n`;
+}
+
+/** One `skott bake=<id>` fence found in a markdown document. */
+export interface BakeFence {
+  id: string;
+  /** Fence body (the sample `.skott` text), LF-normalised by the reader. */
+  text: string;
+}
+
+/**
+ * Extract every fenced block whose info string is `skott` with a
+ * `bake=<id>` meta token. Shared by `skott bake` (enumeration) and
+ * the site stamp gate so both see the same fence set. A fence with a
+ * malformed bake id (empty or non-kebab) is reported with that raw
+ * id so callers fail naming it instead of silently skipping it.
+ */
+export function parseBakeFences(markdown: string): BakeFence[] {
+  const out: BakeFence[] = [];
+  const fenceRe = /^```skott\b([^\n]*)\n([\s\S]*?)^```/gm;
+  let m: RegExpExecArray | null;
+  while ((m = fenceRe.exec(markdown)) !== null) {
+    const meta = m[1] ?? "";
+    const idMatch = /\bbake=([^\s"]+)/.exec(meta);
+    if (idMatch === null) continue;
+    out.push({ id: idMatch[1] ?? "", text: m[2] ?? "" });
+  }
+  return out;
+}
+
+/**
  * MCP handshake (E03-S07 AC1): the `initialize` result carries these
  * fields at top level (plus `protocolVersion`/`serverInfo` per the MCP
  * spec). `capabilities` is the standard MCP server-capabilities object.

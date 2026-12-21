@@ -25,8 +25,10 @@ import {
   handleDoctorCleanDelete,
   handleDoctorCleanList,
   handleRemoteRun,
+  buildInnerRunSpec,
   handleRemoteTail,
   macRemoteHint,
+  pullRemoteProofs,
   newSessionId,
   parseVersionJson,
   runDoctorCleanRemote,
@@ -1077,6 +1079,60 @@ test("pin reader: missing skott.toml logs one plain line (no stack), config defa
     );
     assert.match(line, /no readable skott\.toml/);
   }
+});
+
+test("E06-S03: buildInnerRunSpec bake — inner `skott bake --local` argv, proofs/ RW bind only for bake", () => {
+  const bake = buildInnerRunSpec(
+    {
+      command: "bake",
+      args: ["site/src/data/samples/twice.skott"],
+      jobId: "J1",
+      sessionId: "S1",
+      mode: "proved",
+    },
+    "/data/skott-run/S1",
+  );
+  assert.equal(bake.command, "bake");
+  assert.deepEqual(bake.argv.slice(-3), ["bake", "site/src/data/samples/twice.skott", "--local"]);
+  assert.ok(
+    (bake.readWriteBinds ?? []).includes("/data/skott-run/S1/proofs"),
+    "bake writes proofs/ into the session dir",
+  );
+  const check = buildInnerRunSpec(
+    { command: "check", args: ["main.rt"], jobId: "J1", sessionId: "S1", mode: "proved" },
+    "/data/skott-run/S1",
+  );
+  assert.ok(
+    !(check.readWriteBinds ?? []).includes("/data/skott-run/S1/proofs"),
+    "proofs/ bind stays bake-only",
+  );
+});
+
+test("E06-S03: pullRemoteProofs pulls <session>/proofs into the local root via the fixed rsync seam", async () => {
+  const seen: string[] = [];
+  const res = await pullRemoteProofs({
+    host: "skott@192.168.1.40",
+    remoteSessionDir: "/data/skott-run/S1",
+    localProofsDir: "/work/proj",
+    seams: {
+      rsyncPullRun: async (host: string, remoteFile: string) => {
+        seen.push(`${host}:${remoteFile}`);
+        return { exitCode: 0, stdout: "", stderr: "" };
+      },
+    },
+  });
+  assert.equal(res.exitCode, 0);
+  assert.deepEqual(seen, ["skott@192.168.1.40:/data/skott-run/S1/proofs"]);
+  assert.throws(
+    () =>
+      pullRemoteProofs({
+        host: "skott@192.168.1.40",
+        remoteSessionDir: "relative/path",
+        localProofsDir: "/work/proj",
+      }),
+    /safe absolute path/,
+    "unsafe remote session dir refused before any pull",
+  );
 });
 
 test("pin reader: [remote].outputRoot parsed + normalized; unsafe values throw (SPK6)", async () => {

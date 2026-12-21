@@ -1,0 +1,15 @@
+pub total fn AddTo(x: ref u32, d: u32): u32
+  requires old(x) + d < 256;
+  ensures result == old(x) + d;
+  ensures new(x) == result;
+{
+    *x += d;
+    *x
+}
+
+total fn main(): u8
+  ensures result == 15;
+{
+    let mut v = 10;
+    AddTo(&mut v, 5) as u8
+}

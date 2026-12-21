@@ -22,6 +22,7 @@ import { fileURLToPath } from "node:url";
 import { test } from "node:test";
 import {
   AuditRecordSchema,
+  BakedProofSchema,
   CliEventSchema,
   CliResultSchema,
   CommandNameSchema,
@@ -53,6 +54,7 @@ const repoRoot = join(here, "..", "..", "..");
 const EXPECTED_SCHEMA_VERSION = 1;
 
 const FROZEN: ReadonlyArray<readonly [string, z.ZodType]> = [
+  ["BakedProof", BakedProofSchema],
   ["Diagnostic", DiagnosticSchema],
   ["SourceMapV1", SourceMapV1Schema],
   ["SkottToml", SkottTomlSchema],

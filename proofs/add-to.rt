@@ -1,0 +1,14 @@
+#[total]
+pub fn add_to(x: &mut u32, d: u32) -> u32
+    requires { x.old + d < 256 }
+    ensures { result ≡ x.old + d }
+    ensures { x.new ≡ result } {
+    *x += d;
+    *x
+}
+#[total]
+fn main() -> u8
+    ensures { result ≡ 15 } {
+    let mut v = 10;
+    add_to(&mut v, 5) as u8
+}
