@@ -35,6 +35,9 @@ function siteBase() {
 export default defineConfig({
   output: 'static',
   base: siteBase(),
+  // Dev toolbar is Astro chrome, not shipped UI: its tab stop has no visible
+  // focus indicator and fails the a11y floor on every dev-rendered page.
+  devToolbar: { enabled: false },
   integrations: [
     svelte(),
     {
