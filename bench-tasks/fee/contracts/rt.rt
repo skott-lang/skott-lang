@@ -1,0 +1,19 @@
+//! Frozen contract attachment for fee (rt arm). Read-only:
+//! do not edit. Signatures only; bodies are the agent's task.
+//! Clause ids C1-C4 are shared across the skott, rt and verus
+//! contract files of this task.
+
+//! C1: the fee never exceeds the cap.
+//! C2: the fee never exceeds the amount.
+//! C3: when the uncapped fee fits under the cap, the fee is the
+//!     uncapped fee amount * bps / 10000 (floor division).
+//! C4: when the uncapped fee exceeds the cap, the fee is the cap.
+
+#[total]
+pub fn fee_of(amount: u64, bps: u64, cap: u64) -> u64
+    requires { amount ≤ 4294967295 }
+    requires { bps ≤ 10000 }
+    ensures c1 { result ≤ cap }
+    ensures c2 { result ≤ amount }
+    ensures c3 { (¬(amount * bps / 10000 ≤ cap) ⊎ (result ≡ amount * bps / 10000)) × (¬(result ≡ amount * bps / 10000) ⊎ (amount * bps / 10000 ≤ cap)) }
+    ensures c4 { ¬(cap < amount * bps / 10000) ⊎ (result ≡ cap) };

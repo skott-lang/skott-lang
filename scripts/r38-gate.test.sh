@@ -392,6 +392,44 @@ check "transport run-sandbox hides HOME + propagates exit (static pin)" 0 $?
 check "transport server+client+harness sources present" 0 $ok
 if grep -q 'proved = False' "$ROOT/rt-libs/http/transport/server/BUILD.bazel" "$ROOT/rt-libs/http/transport/client/BUILD.bazel"; then ok=1; else ok=0; fi
 check "transport BUILD files carry no unproved marker (AC3, static pin)" 0 $ok
+# 14. E05-S02 bench reference drivers: the r38 driver builds proved
+#     references under the PRIVATE bazel root (never the shared
+#     skott-gate root) and fails closed over zero RESULT rows; the
+#     verus driver builds with the pinned Verus --compile on r141.
+#     Static pins only; live evidence is docs/gates/M4-bench-tasks.md.
+grep -q 'output_user_root=/data/skott-run/e05s02/bazel-root' "$ROOT/scripts/bench-ref-r38.sh"
+check "bench-ref-r38 uses private bazel root e05s02 (static pin)" 0 $?
+if grep -q 'output_user_root=/data/skott-run/skott-gate/bazel-root' "$ROOT/scripts/bench-ref-r38.sh"; then ok=1; else ok=0; fi
+check "bench-ref-r38 never uses the shared skott-gate root" 0 $ok
+grep -q 'SUMMARY rows=' "$ROOT/scripts/bench-ref-r38.sh" && grep -q 'rows" -gt 0' "$ROOT/scripts/bench-ref-r38.sh"
+check "bench-ref-r38 fails closed over zero RESULT rows (static pin)" 0 $?
+grep -q '0.2026.12.20.7c69201/verus-x86-linux/verus' "$ROOT/scripts/bench-verus-r141.sh" && grep -q -- '--compile' "$ROOT/scripts/bench-verus-r141.sh"
+check "bench-verus builds with pinned Verus --compile (static pin)" 0 $?
+grep -q 'skott_explain_syntax' "$ROOT/scripts/gen-skott-guide.ts" && grep -q 'grammar-coverage.md' "$ROOT/scripts/gen-skott-guide.ts"
+check "skott guide generated from grammar-coverage table (static pin)" 0 $?
+[ -f "$ROOT/bench-tasks/PREREG.md" ] && grep -q '20% fewer total tokens' "$ROOT/bench-tasks/PREREG.md"
+check "PREREG.md carries the bar lines (static pin)" 0 $?
+# Round 2 (cap F1/F2/F4/F5): report-check fails closed over a
+# missing model/arm/cell (CLI exit 3 fixtures), clause labels are
+# machine-readable per arm, the verus guide carries no unexpanded
+# mdBook include, and the r141 driver executes r38-built binaries
+# on the run host. Behavioural pins run the real test files.
+node --test "$ROOT/scripts/report-check.test.ts" "$ROOT/scripts/check-bench-tasks.test.ts" >/dev/null 2>&1
+check "report-check + check-bench-tasks unit tests pass (fail-closed fixtures)" 0 $?
+grep -q 'EXPECTED_MODEL_COUNT' "$ROOT/scripts/report-check.ts" && grep -q 'cell sets differ across arms' "$ROOT/scripts/report-check.ts"
+check "report-check validates model count + per-arm cell sets (static pin)" 0 $?
+grep -q 'machineClauseIds' "$ROOT/scripts/check-bench-tasks.ts" && grep -q 'ensures c1:' "$ROOT/bench-tasks/digitline/contracts/skott.skott" && grep -q 'ensures c2 {' "$ROOT/bench-tasks/digitline/contracts/rt.rt"
+check "clause labels machine-readable in all arms (static pin)" 0 $?
+if grep -q '{{#include ' "$ROOT/bench-tasks/guides/verus.md"; then ok=1; else ok=0; fi
+check "verus guide has no unexpanded mdBook include (static pin)" 0 $ok
+grep -q 'host=r141 build_host=r38' "$ROOT/scripts/bench-run-r141.sh" && grep -q 'bench-run-r141' "$ROOT/docs/gates/M4-bench-tasks.md"
+check "r141 run driver records build_host=r38 rows (static pin)" 0 $?
+# Behavioural: with ssh stubbed to fail, the r141 driver must fail
+# closed (exit 3, missing r38-built binary) — never fabricate rows.
+RUN_STUB="$TMP/run-stubbin"; mkdir -p "$RUN_STUB"
+printf '#!/bin/sh\nexit 1\n' > "$RUN_STUB/ssh"; chmod +x "$RUN_STUB/ssh"
+PATH="$RUN_STUB:$PATH" bash "$ROOT/scripts/bench-run-r141.sh" tempband >/dev/null 2>&1
+check "bench-run-r141 fails closed (exit 3) when r38 binary unreachable" 3 $?
 
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"

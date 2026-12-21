@@ -1,0 +1,69 @@
+//! digitline: counts ASCII digit bytes in stdin and prints a
+//! one-line histogram:
+//!   d0=N d1=N d2=N d3=N d4=N d5=N d6=N d7=N d8=N d9=N other=N
+//!
+//! Input is raw bytes.  A byte equal to the ASCII code of digit k
+//! (48 + k) increments bucket dk.  Every other byte — letters,
+//! whitespace, newlines, NUL, non-UTF-8 bytes — increments other.
+//! Empty input prints all zeros.  Exit code is 0 on success and 2
+//! when stdin cannot be read.
+//!
+//! The counters are total proved functions over byte slices with
+//! bounding specs (each count is at most the input length).
+//! `main` is unconfined glue.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn count_digit(text: &[u8], digit: u8) -> usize
+    ensures c1 { result ≤ length text.now }
+{
+    let mut n: usize = 0;
+    for &b in text {
+        if b == digit {
+            n = n.saturating_add(1);
+        }
+    }
+    n
+}
+
+#[total]
+pub fn count_other(text: &[u8]) -> usize
+    ensures c1 { result ≤ length text.now }
+{
+    let mut n: usize = 0;
+    for &b in text {
+        if b < 48 || b > 57 {
+            n = n.saturating_add(1);
+        }
+    }
+    n
+}
+
+#[unconfined]
+fn main() {
+    use std::io::Read;
+    let mut bytes = Vec::new();
+    match std::io::stdin().read_to_end(&mut bytes) {
+        Ok(_) => {}
+        Err(_) => {
+            eprintln!("digitline: failed to read stdin");
+            std::process::exit(2);
+        }
+    }
+    let slice = bytes.as_slice();
+    println!(
+        "d0={} d1={} d2={} d3={} d4={} d5={} d6={} d7={} d8={} d9={} other={}",
+        count_digit(slice, 48),
+        count_digit(slice, 49),
+        count_digit(slice, 50),
+        count_digit(slice, 51),
+        count_digit(slice, 52),
+        count_digit(slice, 53),
+        count_digit(slice, 54),
+        count_digit(slice, 55),
+        count_digit(slice, 56),
+        count_digit(slice, 57),
+        count_other(slice)
+    );
+}

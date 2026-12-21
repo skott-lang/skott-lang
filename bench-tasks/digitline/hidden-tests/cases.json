@@ -1,0 +1,38 @@
+{
+  "task": "digitline",
+  "shape": "collection invariants",
+  "cases": [
+    {
+      "name": "happy-mixed",
+      "category": "happy",
+      "stdin": "a1b22\n333",
+      "args": [],
+      "stdout": "d0=0 d1=1 d2=2 d3=3 d4=0 d5=0 d6=0 d7=0 d8=0 d9=0 other=3\n",
+      "exit": 0
+    },
+    {
+      "name": "boundary-empty",
+      "category": "boundary",
+      "stdin": "",
+      "args": [],
+      "stdout": "d0=0 d1=0 d2=0 d3=0 d4=0 d5=0 d6=0 d7=0 d8=0 d9=0 other=0\n",
+      "exit": 0
+    },
+    {
+      "name": "boundary-all-digits",
+      "category": "boundary",
+      "stdin": "0123456789",
+      "args": [],
+      "stdout": "d0=1 d1=1 d2=1 d3=1 d4=1 d5=1 d6=1 d7=1 d8=1 d9=1 other=0\n",
+      "exit": 0
+    },
+    {
+      "name": "invalid-binary-bytes",
+      "category": "invalid",
+      "stdin_b64": "MQD/Mg==",
+      "args": [],
+      "stdout": "d0=0 d1=1 d2=1 d3=0 d4=0 d5=0 d6=0 d7=0 d8=0 d9=0 other=2\n",
+      "exit": 0
+    }
+  ]
+}

@@ -1,0 +1,54 @@
+#![targets("x86_64-linux")]
+
+using std::io::Read;
+
+pub total fn CountDigit(text: in [u8], digit: u8): usize
+  ensures result <= length(now(text));
+{
+    let mut n: usize = 0;
+    for &b in text {
+        if b == digit {
+            n = n.SaturatingAdd(1);
+        }
+    }
+    n
+}
+
+pub total fn CountOther(text: in [u8]): usize
+  ensures result <= length(now(text));
+{
+    let mut n: usize = 0;
+    for &b in text {
+        if b < 48 || b > 57 {
+            n = n.SaturatingAdd(1);
+        }
+    }
+    n
+}
+
+#[unconfined]
+fn Main() {
+    let mut bytes: Vec<u8> = Vec::New();
+    match std::io::stdin().ReadToEnd(&mut bytes) {
+        Ok(_) => {}
+        Err(_) => {
+            eprintln!("digitline: failed to read stdin");
+            std::process::exit(2);
+        }
+    }
+    let slice = bytes.AsSlice();
+    println!(
+        "d0={} d1={} d2={} d3={} d4={} d5={} d6={} d7={} d8={} d9={} other={}",
+        CountDigit(slice, 48),
+        CountDigit(slice, 49),
+        CountDigit(slice, 50),
+        CountDigit(slice, 51),
+        CountDigit(slice, 52),
+        CountDigit(slice, 53),
+        CountDigit(slice, 54),
+        CountDigit(slice, 55),
+        CountDigit(slice, 56),
+        CountDigit(slice, 57),
+        CountOther(slice)
+    );
+}

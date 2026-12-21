@@ -1,0 +1,15 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.digitline.crate.given use count_digit-given, count_other-given
+from RattleGenerated.Prelude use length, ◌+◌, ◌≤◌
+
+abbrev pub count_digit {𝓁} : count_digit-given {𝓁, _}
+count_digit = record {
+  loop-b = λ now. now.n + length now.b-iterator ≤ length now.text.now;
+}
+
+abbrev pub count_other {𝓁} : count_other-given {𝓁, _}
+count_other = record {
+  loop-b = λ now. now.n + length now.b-iterator ≤ length now.text.now;
+}

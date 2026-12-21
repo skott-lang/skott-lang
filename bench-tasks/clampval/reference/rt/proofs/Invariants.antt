@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.clampval.specs as specs
+from Rattle.clampval.crate.given use scan_line-given
+from Rattle.clampval.specs use folded_line
+from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌≤◌, ◌≡◌
+
+abbrev pub scan_line {𝓁} : scan_line-given {𝓁, _}
+scan_line = record {
+  loop-b = λ now. (specs.fold_rest (now.acc, now.valid) now.b-iterator ≡ folded_line now.line.now)
+    × (now.acc ≤ 4294967295);
+}

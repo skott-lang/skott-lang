@@ -1,0 +1,40 @@
+from Prim.Native.Nat use suc, zero
+from RattleGenerated.Prelude use
+    Bool, Err, List, None, Ok, Option, Result, Some, [], bit_and, bit_or, bit_xor, cond, drop, eqb, false,
+    inl, inr, leb, length, ltb, max, min, not, pos, refl, take, true, ℕ, ℤ, ⊤, ◌%◌, ◌&&◌, ◌*◌, ◌*ℤ◌, ◌+◌, ◌++◌,
+    ◌-◌, ◌/◌, ◌<◌, ◌<ℤ◌, ◌>◌, ◌^◌, ◌||◌, ◌∷◌, ◌≡◌, ◌≢◌, ◌≤◌, ◌≤ℤ◌, ◌≥◌, ◌⊎◌
+from Rattle.core.specs.Lemmas.Unsafe.Elements use
+    at_back, at_bound, at_front, at_set, at_set_other, at_set_same, at_take, drop_next, has_some,
+    swap_permutes, take_next
+from native.List use
+    elements, get_elem?, get_elem?-eq-get_or, get_elem?-eq-none, get_or, lengths, replicate, set
+from std.List use Perm, append-nil, append_assoc, map, reverse
+use std.List.Perm
+from std.Path use ap, subst, sym, ◌∙◌
+
+-- Hex digit value and validity as a pair (value, is_hex).
+abbrev pub hex_val : ℕ → ℕ × Bool
+hex_val b =
+  cond (ltb 47 b && ltb b 58)
+    (b - 48, true)
+    (cond (ltb 96 b && ltb b 103)
+      (b - 87, true)
+      (cond (ltb 64 b && ltb b 71) (b - 55, true) (0, false)))
+
+-- One hex digit step with a u32 ceiling: state is (acc, ok).
+-- Crossing means acc > 268435455 before the step (acc * 16 + d
+-- would pass 4294967295 for every digit value d ≤ 15).
+abbrev pub hex_step : ℕ × Bool → ℕ → ℕ × Bool
+hex_step (acc, ok) b =
+  cond ok
+    (cond (hex_val b).1
+      (cond (ltb 268435455 acc) (4294967295, false) (acc * 16 + (hex_val b).0, true))
+      (acc, false))
+    (acc, false)
+
+abbrev pub hex_scan : ℕ × Bool → List ℕ → ℕ × Bool
+hex_scan st [] = st
+hex_scan st (b ∷ rest) = hex_scan (hex_step st b) rest
+
+abbrev pub hex_folded : List ℕ → ℕ × Bool
+hex_folded xs = hex_scan (0, true) xs

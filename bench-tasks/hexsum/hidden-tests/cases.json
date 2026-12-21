@@ -1,0 +1,46 @@
+{
+  "task": "hexsum",
+  "shape": "parsing/validation",
+  "cases": [
+    {
+      "name": "happy-mixed-case",
+      "category": "happy",
+      "stdin": "ff\n10\nA\n",
+      "args": [],
+      "stdout": "sum=281 valid=3 invalid=0\n",
+      "exit": 0
+    },
+    {
+      "name": "boundary-u32-max",
+      "category": "boundary",
+      "stdin": "FFFFFFFF\n0\n",
+      "args": [],
+      "stdout": "sum=4294967295 valid=2 invalid=0\n",
+      "exit": 0
+    },
+    {
+      "name": "invalid-overflow-and-junk",
+      "category": "invalid",
+      "stdin": "100000000\nxyz\n\n1g\n",
+      "args": [],
+      "stdout": "sum=0 valid=0 invalid=4\n",
+      "exit": 0
+    },
+    {
+      "name": "boundary-empty",
+      "category": "boundary",
+      "stdin": "",
+      "args": [],
+      "stdout": "sum=0 valid=0 invalid=0\n",
+      "exit": 0
+    },
+    {
+      "name": "boundary-leading-zeros-crlf",
+      "category": "happy",
+      "stdin": "000ff\r\n7",
+      "args": [],
+      "stdout": "sum=262 valid=2 invalid=0\n",
+      "exit": 0
+    }
+  ]
+}

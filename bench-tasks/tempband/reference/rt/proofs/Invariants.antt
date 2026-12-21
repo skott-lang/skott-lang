@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.tempband.specs as specs
+from Rattle.tempband.crate.given use read_temp-given
+from Rattle.tempband.specs use reading
+from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌≤◌, ◌≡◌
+
+abbrev pub read_temp {𝓁} : read_temp-given {𝓁, _}
+read_temp = record {
+  loop-b = λ now. (specs.scan_digits (now.value, now.ok) now.b-iterator ≡ reading now.line.now)
+    × (now.value ≤ 4294967295);
+}

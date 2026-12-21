@@ -1,0 +1,54 @@
+{
+  "task": "clampval",
+  "shape": "arithmetic bounds",
+  "cases": [
+    {
+      "name": "happy-clamp-both-ends",
+      "category": "happy",
+      "stdin": "5\n15\n99\n",
+      "args": ["10", "20"],
+      "stdout": "10\n15\n20\ninvalid=0\n",
+      "exit": 0
+    },
+    {
+      "name": "boundary-equal-bounds",
+      "category": "boundary",
+      "stdin": "7\n0\n100\n",
+      "args": ["7", "7"],
+      "stdout": "7\n7\n7\ninvalid=0\n",
+      "exit": 0
+    },
+    {
+      "name": "boundary-exact-edges",
+      "category": "boundary",
+      "stdin": "10\n20\n",
+      "args": ["10", "20"],
+      "stdout": "10\n20\ninvalid=0\n",
+      "exit": 0
+    },
+    {
+      "name": "invalid-lines",
+      "category": "invalid",
+      "stdin": "x\n\n4294967296\n12\n",
+      "args": ["10", "20"],
+      "stdout": "12\ninvalid=3\n",
+      "exit": 0
+    },
+    {
+      "name": "invalid-lo-gt-hi",
+      "category": "invalid",
+      "stdin": "5\n",
+      "args": ["20", "10"],
+      "stdout": "",
+      "exit": 2
+    },
+    {
+      "name": "boundary-empty-stdin",
+      "category": "boundary",
+      "stdin": "",
+      "args": ["0", "4294967295"],
+      "stdout": "invalid=0\n",
+      "exit": 0
+    }
+  ]
+}

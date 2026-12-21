@@ -42,6 +42,14 @@ async function fixtureManifest(): Promise<{
     hostLoadThresholdLoad1m: 4,
     maxRounds: 10,
     maxTaskLines: 300,
+    guidePins: {
+      skott: { bytes: 3, sha256: sha256("skg") },
+      rt: { bytes: 2, sha256: sha256("rg") },
+      verus: { bytes: 2, sha256: sha256("vg") },
+    },
+    contractHashes: {
+      t1: { skott: sha256("cs"), rt: sha256("cr"), verus: sha256("cv") },
+    },
     pins: {
       verus: {
         version: "0.2026.12.20.7c69201",
@@ -290,4 +298,32 @@ test("E05-S01 AC2: manifest schema rejects a manifest without maxRounds/maxTaskL
       `${field}=1 must be accepted`,
     );
   }
+});
+
+test("E05-S02 AC1a/AC2a: manifest schema requires guidePins + contractHashes and rejects bad hashes", async () => {
+  const url = new URL("../../../bench/manifest.json", import.meta.url);
+  const committed = JSON.parse(await readFile(url, "utf8")) as Record<string, unknown>;
+  for (const field of ["guidePins", "contractHashes"] as const) {
+    const missing = { ...committed };
+    delete missing[field];
+    assert.equal(
+      BenchManifestSchema.safeParse(missing).success,
+      false,
+      `${field} absent must be rejected`,
+    );
+  }
+  const badHash = {
+    ...committed,
+    contractHashes: { t1: { skott: "not-hex", rt: "x", verus: "y" } },
+  };
+  assert.equal(BenchManifestSchema.safeParse(badHash).success, false, "bad contract hash");
+  const badGuide = {
+    ...committed,
+    guidePins: {
+      skott: { bytes: -1, sha256: "0".repeat(64) },
+      rt: { bytes: 0, sha256: "0".repeat(64) },
+      verus: { bytes: 0, sha256: "0".repeat(64) },
+    },
+  };
+  assert.equal(BenchManifestSchema.safeParse(badGuide).success, false, "negative guide bytes");
 });

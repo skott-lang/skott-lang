@@ -1,0 +1,19 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+use Rattle.hexsum.specs as specs
+from Rattle.hexsum.crate.given use parse_hex-given, saturating_sum-given
+from Rattle.hexsum.specs use hex_folded
+from RattleGenerated.Prelude use length, ◌*◌, ◌+◌, ◌≤◌, ◌≡◌
+
+abbrev pub parse_hex {𝓁} : parse_hex-given {𝓁, _}
+parse_hex = record {
+  loop-b = λ now. (specs.hex_scan (now.acc, now.ok) now.b-iterator ≡ hex_folded now.line.now)
+    × (now.acc ≤ 4294967295);
+}
+
+abbrev pub saturating_sum {𝓁} : saturating_sum-given {𝓁, _}
+saturating_sum = record {
+  loop-v = λ now. now.total + length now.v-iterator * 4294967295
+    ≤ length now.values.now * 4294967295;
+}

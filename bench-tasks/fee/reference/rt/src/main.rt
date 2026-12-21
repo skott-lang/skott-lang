@@ -1,0 +1,102 @@
+//! fee: prints the capped percentage fee for an amount.
+//!
+//! Usage: fee <amount_cents> <bps> <cap_cents>
+//!   fee = min(amount_cents * bps / 10000, cap_cents)   (integer floor)
+//!
+//! All three arguments are decimal u32 values (non-empty digit
+//! strings fitting in u32; leading zeros accepted).  bps above
+//! 10000 is a usage error.  Output is exactly `fee=N`.
+//! Exit code is 0 on success and 2 on any usage error (wrong
+//! argument count, malformed or out-of-range argument, bps > 10000),
+//! with the usage line on stderr.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn is_dec(b: u8) -> bool
+    ensures { result ≡ specs.dec_ok b }
+{
+    b >= 48 && b <= 57
+}
+
+/// Decimal argument parse: (value, ok).  On the first non-digit or
+/// at the digit that would exceed u32::MAX the value pins at
+/// 4294967295 and ok flips to false.
+#[total]
+pub fn parse_arg(text: &[u8]) -> (u32, bool)
+    ensures { result.0 ≡ (specs.decimal text.now).0 }
+    ensures { result.1 ≡ (specs.decimal text.now).1 }
+{
+    let mut total: u64 = 0;
+    let mut good = true;
+    for &b in text {
+        if good && is_dec(b) {
+            let d = (b as u64).saturating_sub(48);
+            if total > 429496729 || (total == 429496729 && d > 5) {
+                total = 4294967295;
+                good = false;
+            } else {
+                total = total * 10 + d;
+            }
+        } else {
+            good = false;
+        }
+    }
+    (total as u32, good)
+}
+
+/// Capped fee on u64 amounts.  Callers pass u32-range amounts and
+/// bps <= 10000, so the product cannot overflow u64.
+#[total]
+pub fn fee_of(amount: u64, bps: u64, cap: u64) -> u64
+    requires { amount ≤ 4294967295 }
+    requires { bps ≤ 10000 }
+    ensures c1 { result ≤ cap }
+    ensures c2 { result ≤ amount }
+    ensures c3 { (¬(amount * bps / 10000 ≤ cap) ⊎ (result ≡ amount * bps / 10000)) × (¬(result ≡ amount * bps / 10000) ⊎ (amount * bps / 10000 ≤ cap)) }
+    ensures c4 { ¬(cap < amount * bps / 10000) ⊎ (result ≡ cap) }
+{
+    let raw = amount * bps / 10000;
+    if raw > cap {
+        cap
+    } else {
+        raw
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut arguments = std::env::args();
+    let _program = arguments.next_bytes();
+    let amount_b = arguments.next_bytes();
+    let bps_b = arguments.next_bytes();
+    let cap_b = arguments.next_bytes();
+    let extra = arguments.next_bytes();
+    let usage = || {
+        eprintln!("usage: fee <amount_cents> <bps> <cap_cents>");
+        std::process::exit(2);
+    };
+    if extra.is_some() {
+        usage();
+    }
+    let mut bad = extra.is_some();
+    let (mut amount, mut bps, mut cap) = (0u64, 0u64, 0u64);
+    match (amount_b, bps_b, cap_b) {
+        (Some(a), Some(b), Some(c)) => {
+            let pa = parse_arg(a);
+            let pb = parse_arg(b);
+            let pc = parse_arg(c);
+            if !pa.1 || a.is_empty() || !pb.1 || b.is_empty() || !pc.1 || c.is_empty() {
+                bad = true;
+            }
+            amount = pa.0 as u64;
+            bps = pb.0 as u64;
+            cap = pc.0 as u64;
+        }
+        _ => bad = true,
+    }
+    if bad || bps > 10000 {
+        usage();
+    }
+    println!("fee={}", fee_of(amount, bps, cap));
+}

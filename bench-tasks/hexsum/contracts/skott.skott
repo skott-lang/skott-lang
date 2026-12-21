@@ -1,0 +1,22 @@
+// Frozen contract attachment for hexsum (skott arm). Read-only:
+// do not edit. Signatures only; bodies are the agent's task.
+// Clause ids C1-C5 are shared across the skott, rt and verus
+// contract files of this task.
+
+// C1: a hex digit's value is at most 15.
+// C2: a byte from '0' to '9' is a hex digit worth b - 48.
+// C3: a byte from 'a' to 'f' is a hex digit worth b - 87.
+// C4: a byte from 'A' to 'F' is a hex digit worth b - 55.
+// C5: the line parse is the exact base-16 fold: the value is the
+//     running accumulator pinned at 4294967295 and ok false once
+//     the accumulator before a step exceeds 268435455, and ok is
+//     false on any non-hex byte from that byte on.
+
+pub total fn HexDigit(b: u8): (u32, bool)
+  ensures c1: result.0 <= 15;
+  ensures c2: ((b < 48 || b > 57) || (result.1 == true && result.0 == b - 48)) && ((result.1 == false || result.0 != b - 48) || (48 <= b && b <= 57));
+  ensures c3: (b < 97 || b > 102) || (result.1 == true && result.0 == b - 87);
+  ensures c4: (b < 65 || b > 70) || (result.1 == true && result.0 == b - 55);
+
+pub total fn ParseHex(line: in [u8]): (u32, bool)
+  ensures c5: result.0 == (specs.hex_folded now(line)).0 && result.1 == (specs.hex_folded now(line)).1;

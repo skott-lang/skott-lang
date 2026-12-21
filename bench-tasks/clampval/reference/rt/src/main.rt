@@ -1,0 +1,119 @@
+//! clampval: clamps each stdin integer line into [lo, hi].
+//!
+//! Usage: clampval <lo> <hi>     (decimal u32 args, lo <= hi)
+//!
+//! Stdin lines are read one per line.  A valid line (non-empty
+//! decimal digits fitting in u32, one trailing carriage return
+//! ignored, leading zeros accepted) prints its clamped value on
+//! its own line.  Invalid lines print nothing and are counted.
+//! After all input lines the program prints `invalid=N`.
+//! A final line without a trailing newline still counts; a
+//! trailing newline does not add an empty line.  Empty stdin
+//! prints only `invalid=0`.
+//! Exit code 0 on success; 2 on usage errors (wrong argument
+//! count, malformed argument, lo > hi) and on stdin read failure.
+
+#![targets("x86_64-linux")]
+
+#[total]
+pub fn dec_digit(b: u8) -> bool
+    ensures { result ≡ specs.dig b }
+{
+    b >= 48 && b <= 57
+}
+
+/// (value, ok) for one decimal line; over-range pins the value at
+/// u32::MAX and clears ok at the digit that crosses the ceiling.
+#[total]
+pub fn scan_line(line: &[u8]) -> (u32, bool)
+    ensures { result.0 ≡ (specs.folded_line line.now).0 }
+    ensures { result.1 ≡ (specs.folded_line line.now).1 }
+{
+    let mut acc: u64 = 0;
+    let mut valid = true;
+    for &b in line {
+        if valid && dec_digit(b) {
+            let d = (b as u64).saturating_sub(48);
+            if acc > 429496729 || (acc == 429496729 && d > 5) {
+                acc = 4294967295;
+                valid = false;
+            } else {
+                acc = acc * 10 + d;
+            }
+        } else {
+            valid = false;
+        }
+    }
+    (acc as u32, valid)
+}
+
+#[total]
+pub fn clamp_to(v: u32, lo: u32, hi: u32) -> u32
+    requires { lo ≤ hi }
+    ensures c1 { lo ≤ result }
+    ensures c2 { result ≤ hi }
+    ensures c3 { (¬(v < lo) ⊎ (result ≡ lo × v < lo)) × (¬(result ≡ lo × v < lo) ⊎ (v < lo)) }
+    ensures c4 { (¬(hi < v) ⊎ (result ≡ hi × hi < v)) × (¬(result ≡ hi × hi < v) ⊎ (hi < v)) }
+    ensures c5 { (¬(lo ≤ v × v ≤ hi) ⊎ (result ≡ v × lo ≤ v × v ≤ hi)) × (¬(result ≡ v × lo ≤ v × v ≤ hi) ⊎ (lo ≤ v × v ≤ hi)) }
+{
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+#[unconfined]
+fn main() {
+    let mut arguments = std::env::args();
+    let _program = arguments.next_bytes();
+    let lo_b = arguments.next_bytes();
+    let hi_b = arguments.next_bytes();
+    let extra = arguments.next_bytes();
+    let usage = || {
+        eprintln!("usage: clampval <lo> <hi>");
+        std::process::exit(2);
+    };
+    if extra.is_some() {
+        usage();
+    }
+    let mut bad = extra.is_some();
+    let (mut lo, mut hi) = (0u32, 0u32);
+    match (lo_b, hi_b) {
+        (Some(l), Some(h)) => {
+            let pl = scan_line(l);
+            let ph = scan_line(h);
+            if !pl.1 || l.is_empty() || !ph.1 || h.is_empty() {
+                bad = true;
+            }
+            lo = pl.0;
+            hi = ph.0;
+        }
+        _ => bad = true,
+    }
+    if bad || lo > hi {
+        usage();
+    }
+    use std::io::Read;
+    let mut all = String::new();
+    match std::io::stdin().read_to_string(&mut all) {
+        Ok(_) => {}
+        Err(_) => {
+            eprintln!("clampval: failed to read stdin");
+            std::process::exit(2);
+        }
+    }
+    let mut invalid: u64 = 0;
+    for line in all.lines() {
+        let bytes = line.as_bytes();
+        let (value, ok) = scan_line(bytes);
+        if ok && !bytes.is_empty() {
+            println!("{}", clamp_to(value, lo, hi));
+        } else {
+            invalid = invalid.saturating_add(1);
+        }
+    }
+    println!("invalid={invalid}");
+}

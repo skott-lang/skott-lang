@@ -1,0 +1,13 @@
+// Frozen contract attachment for digitline (skott arm). Read-only:
+// do not edit. Signatures only; bodies are the agent's task.
+// Clause ids C1-C2 are shared across the skott, rt and verus
+// contract files of this task.
+
+// C1: a digit bucket count never exceeds the input length.
+// C2: the other-byte count never exceeds the input length.
+
+pub total fn CountDigit(text: in [u8], digit: u8): usize
+  ensures c1: result <= length(now(text));
+
+pub total fn CountOther(text: in [u8]): usize
+  ensures c2: result <= length(now(text));

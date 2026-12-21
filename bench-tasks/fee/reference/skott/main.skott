@@ -1,0 +1,73 @@
+#![targets("x86_64-linux")]
+
+pub total fn IsDec(b: u8): bool
+  ensures result == specs.DecOk(b);
+{
+    b >= 48 && b <= 57
+}
+
+pub total fn ParseArg(text: in [u8]): (u32, bool)
+  ensures result.0 == (specs.Decimal(now(text))).0;
+  ensures result.1 == (specs.Decimal(now(text))).1;
+{
+    let mut total: u64 = 0;
+    let mut good = true;
+    for &b in text {
+        if good && IsDec(b) {
+            let d = (b as u64).SaturatingSub(48);
+            if total > 429496729 || (total == 429496729 && d > 5) {
+                total = 4294967295;
+                good = false;
+            } else {
+                total = total * 10 + d;
+            }
+        } else {
+            good = false;
+        }
+    }
+    (total as u32, good)
+}
+
+pub total fn FeeOf(amount: u64, bps: u64, cap: u64): u64
+  requires amount <= 4294967295;
+  requires bps <= 10000;
+  ensures result <= cap;
+  ensures result <= amount;
+  ensures ((cap < amount * bps / 10000) || result == amount * bps / 10000) && ((result != amount * bps / 10000) || amount * bps / 10000 <= cap);
+  ensures (amount * bps / 10000 <= cap) || result == cap;
+{
+    let raw = amount * bps / 10000;
+    if raw > cap {
+        cap
+    } else {
+        raw
+    }
+}
+
+#[unconfined]
+fn Main() {
+    let mut arguments = std::env::args();
+    let _program = arguments.NextBytes();
+    let amount_b = arguments.NextBytes();
+    let bps_b = arguments.NextBytes();
+    let cap_b = arguments.NextBytes();
+    let extra = arguments.NextBytes();
+    let a = amount_b.UnwrapOrDefault();
+    let b = bps_b.UnwrapOrDefault();
+    let c = cap_b.UnwrapOrDefault();
+    let pa = ParseArg(a);
+    let pb = ParseArg(b);
+    let pc = ParseArg(c);
+    let mut bad = extra.IsSome() || a.IsEmpty() || b.IsEmpty() || c.IsEmpty();
+    if !pa.1 || !pb.1 || !pc.1 {
+        bad = true;
+    }
+    let amount = pa.0 as u64;
+    let bps = pb.0 as u64;
+    let cap = pc.0 as u64;
+    if bad || bps > 10000 {
+        eprintln!("usage: fee <amount_cents> <bps> <cap_cents>");
+        std::process::exit(2);
+    }
+    println!("fee={}", FeeOf(amount, bps, cap));
+}
