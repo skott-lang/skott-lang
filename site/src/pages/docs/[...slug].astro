@@ -9,6 +9,7 @@ import Toc from '../../components/code/Toc.astro';
 import Search from '../../components/code/Search.astro';
 import PrevNext from '../../components/code/PrevNext.astro';
 import { withBase } from '../../data';
+import ProofTicks from '../../islands/ProofTicks.svelte';
 
 /**
  * Docs pages from the `docs` content collection (E06-S02 AC1/AC5): entries
@@ -23,6 +24,9 @@ export async function getStaticPaths() {
 }
 
 const { entry } = Astro.props;
+// E06-S04 AC2: one delegated tick island for the page, only when the
+// article carries a `skott bake=<id>` fence (ticks then exist).
+const hasBakeFence = /bake=[a-z0-9][a-z0-9-]*/.test(entry.body ?? '');
 const { Content, headings } = await render(entry);
 
 const all = (await getCollection('docs', ({ data }) => !data.draft)).sort(
@@ -76,6 +80,7 @@ const tocItems = headings
       </div>
     </DocsShell>
   </div>
+  {hasBakeFence && <ProofTicks client:idle />}
   <script>
     // "/" focuses docs search (not while typing in a field).
     document.addEventListener('keydown', (e) => {

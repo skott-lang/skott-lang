@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, renameSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { pathToFileURL } from 'node:url';
@@ -80,26 +80,52 @@ test('AC5/AC1: generated list equals the shipped server tools (8), no skott_tran
   assert.equal(generated.sourceHash, hash, 'sourceHash header does not match the tool array');
 });
 
-test('AC1: --check passes clean and fails on a hand edit (drift gate)', () => {
-  const script = join(repoRoot, 'scripts/gen-tools.ts');
-  const outPath = join(siteRoot, 'src/data/generated/tools.json');
+// Hermetic gen-tools fixture: a temp repo root whose scripts/gen-tools.ts
+// copy, symlinked packages/ and seeded tools.json keep every mutation off
+// the real tree. `node --test` runs test FILES in parallel, and the blog /
+// content-schema suites copy the real site tree — mutating the real
+// tools.json raced those copies (missing/malformed snapshot in temp builds).
+function makeGenToolsFixture() {
+  const realOutPath = join(siteRoot, 'src/data/generated/tools.json');
+  const original = read(realOutPath);
+  const tmp = mkdtempSync(join(repoRoot, '.tmp-gen-tools-'));
+  const scriptDir = join(tmp, 'scripts');
+  mkdirSync(scriptDir, { recursive: true });
+  cpSync(join(repoRoot, 'scripts/gen-tools.ts'), join(scriptDir, 'gen-tools.ts'));
+  symlinkSync(join(repoRoot, 'packages'), join(tmp, 'packages'), 'dir');
+  for (const extra of ['skott.toml', 'package.json']) {
+    const src = join(repoRoot, extra);
+    if (existsSync(src)) cpSync(src, join(tmp, extra));
+  }
+  const outPath = join(tmp, 'site', 'src', 'data', 'generated', 'tools.json');
+  mkdirSync(dirname(outPath), { recursive: true });
+  writeFileSync(outPath, original);
+  const script = join(scriptDir, 'gen-tools.ts');
   const runCheck = () =>
-    spawnSync(process.execPath, [script, '--check'], { cwd: repoRoot, encoding: 'utf8', timeout: 120_000 });
-  const ok = runCheck();
-  assert.equal(ok.status, 0, ok.stderr);
-  const original = read(outPath);
+    spawnSync(process.execPath, [script, '--check'], { cwd: tmp, encoding: 'utf8', timeout: 120_000 });
+  const assertRealUntouched = () =>
+    assert.equal(read(realOutPath), original, 'gen-tools test mutated the real tools.json');
+  return { tmp, outPath, original, runCheck, assertRealUntouched };
+}
+
+test('AC1: --check passes clean and fails on a hand edit (drift gate)', () => {
+  const { tmp, outPath, original, runCheck, assertRealUntouched } = makeGenToolsFixture();
   try {
+    const ok = runCheck();
+    assert.equal(ok.status, 0, ok.stderr);
     const tampered = original.replace('Type-check .skott sources', 'Type-check .skott sourcex');
     assert.notEqual(tampered, original, 'tamper fixture did not change the file');
     writeFileSync(outPath, tampered);
     const bad = runCheck();
     assert.notEqual(bad.status, 0, 'hand-edited generated file must fail --check');
     assert.match(bad.stderr, /gen-tools/, 'drift failure must name gen-tools');
-  } finally {
     writeFileSync(outPath, original);
+    const restored = runCheck();
+    assert.equal(restored.status, 0, restored.stderr);
+    assertRealUntouched();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
-  const restored = runCheck();
-  assert.equal(restored.status, 0, restored.stderr);
 });
 
 test('AC2: two snippets present (Claude Code + remote) and their skott argv parses with the CLI parser', { skip }, async () => {
@@ -204,12 +230,8 @@ test('AC1 negative: getTools missing/malformed snapshot fails with a named error
 });
 
 test('AC1 negative: gen-tools --check fails named when the generated file is missing or malformed', () => {
-  const script = join(repoRoot, 'scripts/gen-tools.ts');
-  const outPath = join(siteRoot, 'src/data/generated/tools.json');
+  const { tmp, outPath, original, runCheck, assertRealUntouched } = makeGenToolsFixture();
   const backupPath = `${outPath}.bak-test`;
-  const runCheck = () =>
-    spawnSync(process.execPath, [script, '--check'], { cwd: repoRoot, encoding: 'utf8', timeout: 120_000 });
-  const original = read(outPath);
   try {
     // Missing generated file.
     renameSync(outPath, backupPath);
@@ -223,12 +245,13 @@ test('AC1 negative: gen-tools --check fails named when the generated file is mis
     const malformed = runCheck();
     assert.notEqual(malformed.status, 0, '--check must fail when tools.json is malformed');
     assert.match(malformed.stderr, /\[gen-tools\] sourceHash/, 'malformed-file failure must name gen-tools');
-  } finally {
-    if (existsSync(backupPath)) renameSync(backupPath, outPath);
     writeFileSync(outPath, original);
+    const restored = runCheck();
+    assert.equal(restored.status, 0, restored.stderr);
+    assertRealUntouched();
+  } finally {
+    rmSync(tmp, { recursive: true, force: true });
   }
-  const restored = runCheck();
-  assert.equal(restored.status, 0, restored.stderr);
 });
 
 test('AC4: duty intro is derived from verdicts — planned/not-yet-proven while unproven, never present-tense working', () => {

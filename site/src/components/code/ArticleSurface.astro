@@ -72,17 +72,19 @@ const PROSE =
   document.addEventListener('click', async (e) => {
     const btn = (e.target as HTMLElement).closest<HTMLElement>('[data-copy-code]');
     if (!btn || btn.dataset.copyBusy) return;
-    const pre = btn.closest('div')?.nextElementSibling?.tagName === 'PRE'
-      ? btn.closest('div')?.nextElementSibling
-      : btn.closest('div')?.parentElement?.querySelector('pre');
-    if (!pre) return;
+    // Bake fences (rehypeProofTicks) have no <pre>: the host carries the
+    // exact source in data-code-text so tick labels never pollute a copy.
+    const host = btn.closest<HTMLElement>('.astro-code-host');
+    const preText = host?.querySelector('pre')?.textContent ?? '';
+    const text = host?.dataset.codeText || preText;
+    if (!text) return;
     btn.dataset.copyBusy = '1';
     const original = btn.textContent ?? 'Copy';
     let ok = false;
-    try { await navigator.clipboard.writeText(pre.textContent ?? ''); ok = true; }
+    try { await navigator.clipboard.writeText(text); ok = true; }
     catch {
       const ta = document.createElement('textarea');
-      ta.value = pre.textContent ?? '';
+      ta.value = text;
       document.body.appendChild(ta);
       ta.select();
       try { ok = document.execCommand('copy'); } catch { ok = false; }

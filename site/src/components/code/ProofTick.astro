@@ -1,17 +1,59 @@
 ---
 import { Check, CircleX } from '@lucide/astro';
-import ProofPopover from '../../islands/ProofPopover.svelte';
-/** Tick with popover (live island). failed=true renders circle-x + "failed", dashed, no claim. Forced static render when `static` (gallery state rows). */
-interface Props { statement: string; ariaLabel: string; failed?: boolean; static?: boolean; defaultOpen?: boolean }
-const { statement, ariaLabel, failed = false, static: isStatic = false, defaultOpen = false } = Astro.props;
+import { PROVED_TICK_CLASS, PROVED_TICK_STATIC_CLASS, FAILED_TICK_CLASS, proofMetaLine, tickDelayMs } from '../../lib/proof-ticks.mjs';
+/**
+ * Server-rendered proof tick (E06-S04). Proved ticks are plain
+ * `[data-tick]` buttons — the ONE delegated ProofTicks island per
+ * page (client:idle) serves them all; this component hydrates
+ * nothing. Failed ticks are non-interactive spans with no claim.
+ * `static` renders the gallery span. `defaultOpen` (gallery only)
+ * also renders the open popover card in-flow under the tick.
+ */
+interface Props {
+  statement: string;
+  ariaLabel: string;
+  failed?: boolean;
+  static?: boolean;
+  defaultOpen?: boolean;
+  rev7?: string;
+  date?: string;
+  rtHref?: string;
+  sequenceIndex?: number;
+}
+const { statement, ariaLabel, failed = false, static: isStatic = false, defaultOpen = false, rev7, date, rtHref, sequenceIndex } = Astro.props;
+const isLive = !failed && !isStatic;
+const delayStyle = isLive && sequenceIndex !== undefined ? `animation-delay:${tickDelayMs(sequenceIndex)}ms` : undefined;
 ---
 {
-  isStatic ? (
-    <span class={`relative inline-flex h-6 items-center gap-1.5 rounded-full border px-1.5 font-sans text-caption transition-colors duration-150 sm:px-2.5 ${failed ? 'border-dashed border-line-strong bg-fill-rest text-ink-100' : 'border-focus bg-fill-rest text-focus'}`} aria-label={ariaLabel}>
+  failed || isStatic ? (
+    <span class={failed ? FAILED_TICK_CLASS : PROVED_TICK_STATIC_CLASS} aria-label={ariaLabel}>
       {failed ? <CircleX size={14} stroke-width={1.75} aria-hidden="true" /> : <Check size={14} stroke-width={2.5} aria-hidden="true" />}
       <span class="max-sm:sr-only font-medium text-ink-100">{failed ? 'failed' : 'proved'}</span>
     </span>
   ) : (
-    <ProofPopover client:load statement={statement} ariaLabel={ariaLabel} failed={failed} defaultOpen={defaultOpen} />
+    <button
+      type="button"
+      data-tick
+      data-statement={statement}
+      data-status="proved"
+      data-rev7={rev7}
+      data-date={date}
+      data-rt-href={rtHref}
+      aria-label={ariaLabel}
+      class={PROVED_TICK_CLASS}
+      style={delayStyle}
+    >
+      <Check size={14} stroke-width={2.5} aria-hidden="true" />
+      <span class="max-sm:sr-only font-medium text-ink-100">proved</span>
+    </button>
+  )
+}
+{
+  defaultOpen && !failed && (
+    <span role="tooltip" class="glass-popover mt-2 block w-max max-w-[min(21.25rem,86vw)] rounded-md p-4 font-sans text-small text-ink-100">
+      <span class="block font-semibold">Proved: <code class="font-mono">{statement}</code> holds for every call.</span>
+      <span class="mt-2 block text-caption text-ink-300">{proofMetaLine({ rev7, date })}</span>
+      {rtHref && <a href={rtHref} class="mt-1 inline-flex min-h-11 items-center text-small text-ink-100 underline underline-offset-[3px] decoration-focus/45 transition-colors duration-150 hover:decoration-focus focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus">View generated .rt</a>}
+    </span>
   )
 }

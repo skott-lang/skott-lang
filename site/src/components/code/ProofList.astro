@@ -1,15 +1,28 @@
 ---
 import ProofTick from './ProofTick.astro';
-/** JS-on rows (tick opens the proof popover) or the JS-off static list (`nojs`) showing "Proved: …" lines. */
-interface Props { statements: string[]; nojs?: boolean }
-const { statements, nojs = false } = Astro.props;
+import { proofMetaLine } from '../../lib/proof-ticks.mjs';
+/**
+ * JS-on rows (tick opens the proof popover) or the JS-off static list (`nojs`)
+ * showing "Proved: …" lines + the checked-by wording. `proof` supplies the
+ * rev7/date/rtHref defaults every live tick carries (E06-S04 AC2), so no
+ * consumer can silently render unstamped ticks.
+ */
+interface Props {
+  statements: string[];
+  nojs?: boolean;
+  proof?: { rev7?: string; date?: string; rtHref?: string };
+}
+const { statements, nojs = false, proof } = Astro.props;
 ---
 {
   nojs ? (
     <ul data-plain class="flex flex-col gap-3" data-nojs>
       {statements.map((s) => (
         <li class="flex items-start gap-3 rounded-sm border border-line bg-fill-rest p-4 shadow-none-edge">
-          <p class="min-w-0 flex-1 font-mono text-small text-ink-100">Proved: <code>{s}</code> holds for every call.</p>
+          <p class="min-w-0 flex-1 font-mono text-small text-ink-100">
+            Proved: <code>{s}</code>
+            <span class="mt-1 block font-sans text-caption text-ink-300">{proofMetaLine(proof ?? {})}</span>
+          </p>
         </li>
       ))}
     </ul>
@@ -18,7 +31,7 @@ const { statements, nojs = false } = Astro.props;
       {statements.map((s) => (
         <li class="flex items-start gap-3 rounded-sm border border-line bg-fill-rest p-4 shadow-none-edge">
           <p class="min-w-0 flex-1 font-mono text-small text-ink-100">{s}</p>
-          <span class="shrink-0 self-center"><ProofTick statement={s} ariaLabel={`Proved: ${s}`} /></span>
+          <span class="shrink-0 self-center"><ProofTick statement={s} ariaLabel={`Proved: ${s}`} rev7={proof?.rev7} date={proof?.date} rtHref={proof?.rtHref} /></span>
         </li>
       ))}
     </ul>

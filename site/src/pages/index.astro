@@ -11,9 +11,15 @@ import CommandLine from '../components/code/CommandLine.astro';
 import ToolList from '../components/code/ToolList.astro';
 import BenchStrip from '../components/code/BenchStrip.astro';
 import ProofList from '../components/code/ProofList.astro';
-import { getProofSample, getSampleTicks, getTools, getDuties, dutyIntroText, install, proofFieldStatements, withBase } from '../data';
+import ProofTicks from '../islands/ProofTicks.svelte';
+import { getProof, getProofSample, getSampleTicks, getTools, getDuties, dutyIntroText, install, proofFieldStatements, withBase } from '../data';
 
 const heroSample = getProofSample('bank-hero');
+// Proof-field ticks carry the fixture proofs' stamp (all share rev/date);
+// hero ticks get rev7/date per-tick via getSampleTicks. No .rt href until
+// the real bake replaces the mock fixture (E06-S05 AC13).
+const fieldProof = getProof('bank-requires');
+const fieldProofDefaults = fieldProof ? { rev7: fieldProof.rev7, date: fieldProof.date } : undefined;
 const transferSample = getProofSample('transfer');
 const tools = getTools();
 const duties = getDuties();
@@ -54,6 +60,7 @@ const codeCls = 'font-mono text-code-inline text-ink-100';
 
     <!-- 0b Hero code -->
     <ProofCode code={heroSample.code} ticks={getSampleTicks(heroSample)} failedLines={heroSample.failedLines} label="Skott example with proved contracts" class="mx-auto mt-5 w-full max-w-wide" />
+    <ProofTicks client:idle />
   </section>
 
   <!-- 1 Intro band -->
@@ -118,8 +125,8 @@ const codeCls = 'font-mono text-code-inline text-ink-100';
       <p class={kickerCls}>Proof</p>
       <h2 id="proof-h" class={h2Cls}>Where the proof is computed.</h2>
       <p class={bodyCls}>Each proved statement comes back with its check. Activate a tick to see who checked it and when.</p>
-      <ProofList statements={proofFieldStatements} />
-      <noscript><ProofList nojs statements={proofFieldStatements} /></noscript>
+      <ProofList statements={proofFieldStatements} proof={fieldProofDefaults} />
+      <noscript><ProofList nojs statements={proofFieldStatements} proof={fieldProofDefaults} /></noscript>
     </GlassPanel>
   </section>
 

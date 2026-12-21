@@ -38,6 +38,7 @@ import PrevNext from '../components/code/PrevNext.astro';
 import ArticleSurface from '../components/code/ArticleSurface.astro';
 import Callout from '../components/code/Callout.astro';
 import ReplayTile from '../islands/ReplayTile.svelte';
+import ProofTicks from '../islands/ProofTicks.svelte';
 import { withBase } from '../data';
 import Specimen from './_ds/Specimen.astro';
 import StateCell from './_ds/StateCell.astro';
@@ -60,6 +61,11 @@ const failedCode = `fn Withdraw(balance: i64, amount: i64) -> i64
   requires amount > 0
   ensures result >= 0
 { return balance - amount; }`;
+
+// Demo stamp every live gallery tick carries (same values the mock fixture
+// proofs use), so gallery popovers show rev7/date like production ticks.
+// No rtHref: gallery ticks are demos, not served proofs.
+const demoProof = { rev7: '3f9a2c1', date: '2026-12-20' };
 
 const syntaxCode = `// contracts are checked, not trusted
 fn Withdraw(balance: i64, amount: i64) -> i64
@@ -610,33 +616,33 @@ const sections = [
               <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">ProofCode + ProofTick</h3>
               <p class="mt-1 font-mono text-caption text-ink-300">ProofCode · code · ticks (line → statement) · failedLines? — 1280 shows “proved”, 375 glyph-only, 44px gutter</p></div>
               <div class="mt-4 flex flex-col gap-5">
-                <ProofCode code={heroCode} ticks={{ 1: 'requires amount > 0', 2: 'requires amount <= balance', 3: 'ensures result == old(balance) - amount' }} />
+                <ProofCode code={heroCode} ticks={{ 1: 'requires amount > 0', 2: 'requires amount <= balance', 3: 'ensures result == old(balance) - amount' }} proof={demoProof} />
                 <div>
                   <p class="glass-chip mb-2 inline-flex rounded-full px-3 py-2 font-sans text-caption text-ink-100">Failed state</p>
-                  <ProofCode code={failedCode} ticks={{ 1: 'requires amount > 0' }} failedLines={[2]} label="Failed line sample" />
+                  <ProofCode code={failedCode} ticks={{ 1: 'requires amount > 0' }} failedLines={[2]} label="Failed line sample" proof={demoProof} />
                 </div>
                 <div class="flex flex-wrap gap-5">
                   <StateCell caption="proved (static)"><ProofTick statement="requires amount > 0" ariaLabel="Proved: requires amount > 0" static /></StateCell>
                   <StateCell caption="failed (static)"><ProofTick statement="" ariaLabel="Failed: ensures result >= 0" failed static /></StateCell>
-                  <StateCell caption="live tick"><ProofTick statement="requires amount > 0" ariaLabel="Proved: requires amount > 0" /></StateCell>
+                  <StateCell caption="live tick"><ProofTick statement="requires amount > 0" ariaLabel="Proved: requires amount > 0" rev7={demoProof.rev7} date={demoProof.date} /></StateCell>
                 </div>
                 <p class="glass-chip inline-flex rounded-full px-3 py-2 font-sans text-caption text-ink-100">Tick states: proved default/hover/focus/active live on the tick above; failed = circle-x + “failed”, dashed border, no claim. Appear animation replays via the rise/tick-pop tiles in Tokens.</p>
               </div>
             </div>
 
             <div id="proof-popover-spec">
-              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">ProofPopover</h3>
-              <p class="mt-1 font-mono text-caption text-ink-300">ProofPopover (island) · statement · ariaLabel · failed? — trigger [data-tick], selector [role=tooltip], close Esc / leave / outside</p></div>
+              <div class="glass-panel rounded-md p-4"><h3 class="font-sans text-h3 font-semibold text-ink-100">ProofTicks popover</h3>
+              <p class="mt-1 font-mono text-caption text-ink-300">ProofTicks (one delegated island per page) · statement · ariaLabel · failed? — trigger [data-tick], selector [role=tooltip], close Esc / leave / outside</p></div>
               <div class="mt-4 flex flex-col gap-5">
                 <GlassPanel>
                   <p class="font-sans text-small text-ink-200">Hover, focus or tap the tick. Content: “Proved: <code class="font-mono">requires amount &gt; 0</code> holds for every call.” / “Checked by Rattle on the generated .rt · proved with Rattle 3f9a2c1, 2026-12-20” / link “View generated .rt”.</p>
-                  <div class="mt-4 flex flex-col items-start gap-3"><span class="font-sans text-small font-semibold text-ink-100">Open popover</span><ProofTick statement="requires amount > 0" ariaLabel="Proved: requires amount > 0" defaultOpen /></div>
+                  <div class="mt-4 flex flex-col items-start gap-3"><span class="font-sans text-small font-semibold text-ink-100">Open popover</span><ProofTick statement="requires amount > 0" ariaLabel="Proved: requires amount > 0" rev7={demoProof.rev7} date={demoProof.date} defaultOpen /></div>
                 </GlassPanel>
                 <Specimen on="still" title="Flip demo — tick near the top edge flips the popover below">
-                  <div class="flex justify-start pt-2"><ProofTick statement="requires amount > 0" ariaLabel="Proved (flip demo): requires amount > 0" /></div>
+                  <div class="flex justify-start pt-2"><ProofTick statement="requires amount > 0" ariaLabel="Proved (flip demo): requires amount > 0" rev7={demoProof.rev7} date={demoProof.date} /></div>
                 </Specimen>
                 <Specimen on="still" title="Clamp demo — tick at the right edge clamps to 12px (resize to 375)">
-                  <div class="flex justify-end pt-10"><ProofTick statement="requires amount > 0" ariaLabel="Proved (clamp demo): requires amount > 0" /></div>
+                  <div class="flex justify-end pt-10"><ProofTick statement="requires amount > 0" ariaLabel="Proved (clamp demo): requires amount > 0" rev7={demoProof.rev7} date={demoProof.date} /></div>
                 </Specimen>
               </div>
             </div>
@@ -647,7 +653,7 @@ const sections = [
                 <table class="w-full min-w-[30rem] border-collapse font-sans text-small">
                   <thead><tr><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Surface</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Trigger</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Selector</th><th scope="col" class="h-11 px-4 text-left text-caption font-medium uppercase tracking-[.08em] text-ink-300">Close</th></tr></thead>
                   <tbody>
-                    {[['MobileSheet', 'burger IconButton', '#mobile-sheet', 'burger · Esc · link tap'], ['ProofPopover', '[data-tick] hover/focus/tap', '[role=tooltip]', 'Esc · pointer leave · outside tap'], ['Search dropdown', 'field focus/typing or /', '[role=listbox]', 'Esc · outside · blur']].map((r) => (
+                    {[['MobileSheet', 'burger IconButton', '#mobile-sheet', 'burger · Esc · link tap'], ['ProofTicks popover', '[data-tick] hover/focus/tap', '[role=tooltip]', 'Esc · pointer leave · outside tap'], ['Search dropdown', 'field focus/typing or /', '[role=listbox]', 'Esc · outside · blur']].map((r) => (
                       <tr>{r.map((c, i) => <td class={`border-t border-line px-4 py-3 align-top ${i === 0 ? 'font-semibold text-ink-100' : 'text-ink-200'}`}><code class="font-mono">{c}</code></td>)}</tr>
                     ))}
                   </tbody>
@@ -661,11 +667,11 @@ const sections = [
               <p class="mt-1 font-mono text-caption text-ink-300">ProofList · statements — JS-on rows, then the JS-off static list</p></div>
               <div class="mt-4 flex flex-col gap-5">
                 <GlassPanel>
-                  <ProofList statements={['requires amount > 0', 'ensures balance == old(balance) - amount', 'ensures result.len() <= input.len()']} />
+                  <ProofList statements={['requires amount > 0', 'ensures balance == old(balance) - amount', 'ensures result.len() <= input.len()']} proof={demoProof} />
                 </GlassPanel>
                 <GlassPanel>
                   <p class="mb-3 font-sans text-caption text-ink-300">What shows without JavaScript</p>
-                  <ProofList nojs statements={['requires amount > 0', 'ensures balance == old(balance) - amount', 'ensures result.len() <= input.len()']} />
+                  <ProofList nojs statements={['requires amount > 0', 'ensures balance == old(balance) - amount', 'ensures result.len() <= input.len()']} proof={demoProof} />
                 </GlassPanel>
               </div>
             </div>
@@ -821,7 +827,7 @@ const sections = [
                   <p class="mt-5 flex flex-wrap items-center justify-center gap-3 font-sans text-small text-ink-300">Apache-2.0 · open source · rerun it yourself <Badge>0.x preview, syntax may change</Badge></p>
                 </GlassPanel>
                 <div class="mx-auto mt-5 max-w-wide">
-                  <ProofCode code={heroCode} ticks={{ 1: 'requires amount > 0', 2: 'requires amount <= balance', 3: 'ensures result == old(balance) - amount' }} />
+                  <ProofCode code={heroCode} ticks={{ 1: 'requires amount > 0', 2: 'requires amount <= balance', 3: 'ensures result == old(balance) - amount' }} proof={demoProof} />
                 </div>
               </Specimen>
             </div>
@@ -863,6 +869,7 @@ const sections = [
       </div>
     </PageContainer>
   </main>
+  <ProofTicks client:idle />
   <script is:inline>
     // Gallery wiring: every burger/close specimen button drives the static MobileSheet specimen.
     (() => {

@@ -190,14 +190,22 @@ export function getProofSample(id: string): ProofSample {
   return sample;
 }
 
-/** Tick statements for a sample: line index -> statement text (proofs lookup by id). */
-export function getSampleTicks(sample: ProofSample): Record<number, string> {
+/**
+ * Tick records for a sample: line index -> statement + status + rev7/date
+ * (proofs lookup by id). Rev/date ride along so every live tick popover
+ * carries "proved with Rattle <rev7>, <date>" (E06-S04 AC2) — dropping
+ * them here silently unstamps every consumer (Home hero, gallery).
+ * No rtHref yet: fixture proofs are mocks with no generated .rt; the
+ * base-prefixed /proofs/<id>.rt link lands when the real bake replaces
+ * the fixture (E06-S05 AC13), recorded here rather than fabricated.
+ */
+export function getSampleTicks(sample: ProofSample): Record<number, { statement: string; status: 'proved' | 'failed'; rev7?: string; date?: string }> {
   const byId = new Map(proofsFixture.map((p) => [p.id, p] as const));
-  const out: Record<number, string> = {};
+  const out: Record<number, { statement: string; status: 'proved' | 'failed'; rev7?: string; date?: string }> = {};
   for (const [line, proofId] of Object.entries(sample.ticks)) {
     const proof = byId.get(proofId);
     if (!proof) throw new Error(`[data.getSampleTicks] unknown proof id: ${proofId}`);
-    out[Number(line)] = proof.statement;
+    out[Number(line)] = { statement: proof.statement, status: proof.status, rev7: proof.rev7, date: proof.date };
   }
   return out;
 }
