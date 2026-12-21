@@ -18,7 +18,11 @@ import {
 const sha256 = (data: string | Buffer): string => createHash("sha256").update(data).digest("hex");
 
 // Fixture binaries with known content; the manifest pins their real hashes.
-async function fixtureManifest(): Promise<{ manifest: BenchManifest; rustcVv: string; dir: string }> {
+async function fixtureManifest(): Promise<{
+  manifest: BenchManifest;
+  rustcVv: string;
+  dir: string;
+}> {
   const dir = await mkdtemp(join(tmpdir(), "bench-pins-"));
   const files: Record<string, string> = {
     verus: "fake-verus-binary",
@@ -37,8 +41,16 @@ async function fixtureManifest(): Promise<{ manifest: BenchManifest; rustcVv: st
     hosts: { buildHost: "r38", runHost: "r141" },
     hostLoadThresholdLoad1m: 4,
     pins: {
-      verus: { version: "0.2026.12.20.7c69201", releaseZipSha256: sha256(files.zip!), binarySha256: sha256(files.verus!) },
-      rust: { toolchain: "1.100.1-x86_64-unknown-linux-gnu", rustcSha256: sha256(files.rustc!), rustcVersionOutputSha256: sha256(rustcVv) },
+      verus: {
+        version: "0.2026.12.20.7c69201",
+        releaseZipSha256: sha256(files.zip!),
+        binarySha256: sha256(files.verus!),
+      },
+      rust: {
+        toolchain: "1.100.1-x86_64-unknown-linux-gnu",
+        rustcSha256: sha256(files.rustc!),
+        rustcVersionOutputSha256: sha256(rustcVv),
+      },
       z3: { version: "4.16.0", sha256: sha256(files.z3!) },
     },
     paths: {
@@ -60,8 +72,14 @@ async function fixtureManifest(): Promise<{ manifest: BenchManifest; rustcVv: st
 test("AC1: preflight passes when every checksum matches", async () => {
   const { manifest, rustcVv } = await fixtureManifest();
   const { checks } = await preflightToolchainPins(manifest, { rustcVersionOutput: rustcVv });
-  assert.ok(checks.length >= 6, "zip, verus, z3, rustc, version-output and version-agreement checks");
-  assert.ok(checks.every((c) => c.ok), JSON.stringify(checks.filter((c) => !c.ok)));
+  assert.ok(
+    checks.length >= 6,
+    "zip, verus, z3, rustc, version-output and version-agreement checks",
+  );
+  assert.ok(
+    checks.every((c) => c.ok),
+    JSON.stringify(checks.filter((c) => !c.ok)),
+  );
 });
 
 test("AC1 tamper: one flipped byte in the verus binary refuses the run", async () => {
@@ -80,21 +98,41 @@ test("AC1 tamper: one flipped byte in the verus binary refuses the run", async (
 });
 
 test("AC1/AC6 tamper siblings: z3, rustc binary, zip, version output and missing file each refuse", async () => {
-  const cases: Array<{ name: string; tamper: (m: BenchManifest, rustcVv: string) => Promise<string> }> = [
-    { name: "z3-binary", tamper: async (m) => { await writeFile(m.paths.z3Binary, "tampered-z3"); return (await fixtureManifest()).rustcVv; } },
-    { name: "rust-version output", tamper: async (_m, rustcVv) => rustcVv.replace("1.100.1", "1.99.0") },
+  const cases: Array<{
+    name: string;
+    tamper: (m: BenchManifest, rustcVv: string) => Promise<string>;
+  }> = [
+    {
+      name: "z3-binary",
+      tamper: async (m) => {
+        await writeFile(m.paths.z3Binary, "tampered-z3");
+        return (await fixtureManifest()).rustcVv;
+      },
+    },
+    {
+      name: "rust-version output",
+      tamper: async (_m, rustcVv) => rustcVv.replace("1.100.1", "1.99.0"),
+    },
   ];
   for (const c of cases) {
     const { manifest, rustcVv } = await fixtureManifest();
     const vv = await c.tamper(manifest, rustcVv);
-    await assert.rejects(() => preflightToolchainPins(manifest, { rustcVersionOutput: vv }), ToolchainPinRefusal, c.name);
+    await assert.rejects(
+      () => preflightToolchainPins(manifest, { rustcVersionOutput: vv }),
+      ToolchainPinRefusal,
+      c.name,
+    );
   }
   // Missing file: hash target deleted -> refusal, never a silent pass.
   const missing = await fixtureManifest();
   await writeFile(missing.manifest.paths.rustcBinary, "x");
   const { readFile: _rf, rm } = await import("node:fs/promises");
   await rm(missing.manifest.paths.rustcBinary);
-  await assert.rejects(() => preflightToolchainPins(missing.manifest, { rustcVersionOutput: missing.rustcVv }), ToolchainPinRefusal, "missing rustc refuses");
+  await assert.rejects(
+    () => preflightToolchainPins(missing.manifest, { rustcVersionOutput: missing.rustcVv }),
+    ToolchainPinRefusal,
+    "missing rustc refuses",
+  );
   // All mismatches collected at once (no first-failure short-circuit).
   const both = await fixtureManifest();
   await writeFile(both.manifest.paths.verusBinary, "bad-verus");
@@ -103,7 +141,10 @@ test("AC1/AC6 tamper siblings: z3, rustc binary, zip, version output and missing
     () => preflightToolchainPins(both.manifest, { rustcVersionOutput: both.rustcVv }),
     (err: unknown) => {
       assert.ok(err instanceof ToolchainPinRefusal);
-      assert.ok(err.mismatches.length >= 2, `expected >=2 mismatches, got ${err.mismatches.join("|")}`);
+      assert.ok(
+        err.mismatches.length >= 2,
+        `expected >=2 mismatches, got ${err.mismatches.join("|")}`,
+      );
       return true;
     },
   );
@@ -115,13 +156,19 @@ test("AC6: each arm's env carries exactly one toolchain root; overlapping roots 
   assert.equal(verus.RUSTUP_HOME, "/data/skott-run/verus-rustup/rustup");
   assert.equal(verus.RUSTUP_TOOLCHAIN, "1.100.1-x86_64-unknown-linux-gnu");
   assert.match(verus.PATH ?? "", /verus-rustup/);
-  assert.ok(!Object.values(verus).some((v) => v.includes("/data/skott/toolchain/")), "verus env must not see rattle roots");
+  assert.ok(
+    !Object.values(verus).some((v) => v.includes("/data/skott/toolchain/")),
+    "verus env must not see rattle roots",
+  );
   assert.ok(verus.VERUS_BIN !== undefined);
   for (const arm of ["skott", "rt", "rattle-nomcp"] as const) {
     const env = armToolchainEnv(manifest, arm);
     assert.equal(env.RUSTUP_HOME, "/data/skott/toolchain/rustup", arm);
     assert.equal(env.RUSTUP_TOOLCHAIN, "nightly-2026-08-15-x86_64-unknown-linux-gnu", arm);
-    assert.ok(!Object.values(env).some((v) => v.includes("verus-rustup") || v.includes("VERUS")), `${arm} env must not see verus roots`);
+    assert.ok(
+      !Object.values(env).some((v) => v.includes("verus-rustup") || v.includes("VERUS")),
+      `${arm} env must not see verus roots`,
+    );
     assert.equal(env.VERUS_BIN, undefined, `${arm} env carries no VERUS_BIN`);
   }
   const overlapping: BenchManifest = {
@@ -137,14 +184,36 @@ test("AC6: each arm's env carries exactly one toolchain root; overlapping roots 
     "/data/skott-run//verus-rustup/rustup",
     "/data/skott-run/verus-rustup/rustup/",
   ]) {
-    const aliased: BenchManifest = { ...manifest, paths: { ...manifest.paths, rattleRustupHome: alias } };
-    assert.throws(() => armToolchainEnv(aliased, "verus"), /overlap/, `alias ${alias} must be refused`);
-    assert.equal(BenchManifestSchema.safeParse(aliased).success, false, `schema rejects non-normalized ${alias}`);
+    const aliased: BenchManifest = {
+      ...manifest,
+      paths: { ...manifest.paths, rattleRustupHome: alias },
+    };
+    assert.throws(
+      () => armToolchainEnv(aliased, "verus"),
+      /overlap/,
+      `alias ${alias} must be refused`,
+    );
+    assert.equal(
+      BenchManifestSchema.safeParse(aliased).success,
+      false,
+      `schema rejects non-normalized ${alias}`,
+    );
   }
-  const parentAliased: BenchManifest = { ...manifest, paths: { ...manifest.paths, rattleRustupHome: "/data/skott-run/verus-rustup" } };
-  assert.throws(() => armToolchainEnv(parentAliased, "verus"), /overlap/, "parent-of-root alias must be refused");
+  const parentAliased: BenchManifest = {
+    ...manifest,
+    paths: { ...manifest.paths, rattleRustupHome: "/data/skott-run/verus-rustup" },
+  };
   assert.throws(
-    () => armToolchainEnv({ ...manifest, paths: { ...manifest.paths, rattleRustupHome: "relative/rustup" } }, "skott"),
+    () => armToolchainEnv(parentAliased, "verus"),
+    /overlap/,
+    "parent-of-root alias must be refused",
+  );
+  assert.throws(
+    () =>
+      armToolchainEnv(
+        { ...manifest, paths: { ...manifest.paths, rattleRustupHome: "relative/rustup" } },
+        "skott",
+      ),
     /absolute/,
   );
 });
@@ -154,10 +223,11 @@ test("AC3: uptime parsing and threshold fallback (boundary: exactly at threshold
     parseUptimeLoad(" 15:36:14 up 50 days, 14:42, 14 users,  load average: 3.21, 6.16, 12.53"),
     { load1m: 3.21, load5m: 6.16, load15m: 12.53 },
   );
-  assert.deepEqual(
-    parseUptimeLoad("up 3 days, load averages: 16.55, 17.71, 18.41"),
-    { load1m: 16.55, load5m: 17.71, load15m: 18.41 },
-  );
+  assert.deepEqual(parseUptimeLoad("up 3 days, load averages: 16.55, 17.71, 18.41"), {
+    load1m: 16.55,
+    load5m: 17.71,
+    load15m: 18.41,
+  });
   assert.throws(() => parseUptimeLoad("no load here"), RangeError);
   assert.throws(() => parseUptimeLoad("load average: NaN, 1, 1"), RangeError);
   assert.equal(needsCpuSecondsFallback(4.0, 4), false, "exactly at threshold: wall");
@@ -180,5 +250,9 @@ test("manifest: the committed bench/manifest.json parses against the schema and 
   assert.match(parsed.paths.verusBinary, /^\/data\/skott-run\/verus\//);
   assert.match(parsed.paths.verusRustupHome, /^\/data\/skott-run\/verus-rustup\//);
   const { releaseZip: _rz, ...noZip } = parsed.paths;
-  assert.equal(BenchManifestSchema.safeParse({ ...parsed, paths: noZip }).success, false, "releaseZip path is required (zip check must not silently drop)");
+  assert.equal(
+    BenchManifestSchema.safeParse({ ...parsed, paths: noZip }).success,
+    false,
+    "releaseZip path is required (zip check must not silently drop)",
+  );
 });
