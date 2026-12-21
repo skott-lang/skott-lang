@@ -123,3 +123,43 @@ Similarity scope now includes the verus `.rs` references
 - digitline: no frozen clause states a sum invariant; C1-C2 are
   per-bucket bounds only. The bucket sum follows from the TASK
   counting definition, and `spec.md` says so explicitly.
+
+## Pre-registration amendment (2026-12-21, before any run)
+
+No benchmark run has been executed yet; this amendment is made
+before the first run and before the freeze tag. It corrects a
+defect in the frozen **verus** contracts for hexsum C5 and
+tempband C7: the frozen scalar form `verus_out == hex_folded(line)`
+(resp. `verus_out == reading(line)`) does not typecheck in the
+pinned Verus — the `(u32, bool)` return needs the tuple form with
+the `nat` cast and the `line@` sequence view that the references
+proved. An agent in the verus arm could not keep the frozen
+clause token-for-token (AC1a) and verify, which would have failed
+every honest verus run on hexsum/tempband and biased the arm
+comparison against Verus.
+
+The frozen clauses are now the exact valid form the references
+prove — the same proposition, only Verus typing (`as nat`, `@`):
+
+- hexsum C5: `(verus_out.0 as nat, verus_out.1) == hex_folded(line@);`
+- tempband C7: `(verus_out.0 as nat, verus_out.1) == reading(line@);`
+
+Derived artifacts regenerated in the same commit: the verus
+CONTRACT sections of `bench-tasks/{hexsum,tempband}/prompts/verus.md`
+via `node scripts/check-prompts.ts --write` (TASK sections
+byte-identical across arms — checker PASS), and the
+`contractHashes` pins in `bench/manifest.json`
+(hexsum/verus `2058ba89…f573a`, tempband/verus `0367f007…b712`,
+sha256 of the contract files). The skott/rt contracts and the
+references are unchanged. The E05-S05 cheat-checker sweep now
+asserts all 15 reference arms are cheat-clean (no pinned
+deviations).
+
+Re-verification of the two affected verus references with the
+pinned Verus on r141 (`scripts/bench-verus-r141.sh hexsum tempband`):
+
+```
+RESULT task=hexsum verus=pass tests=pass
+RESULT task=tempband verus=pass tests=pass
+SUMMARY rows=2 verus_pass=2 fail=0
+```

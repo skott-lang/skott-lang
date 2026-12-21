@@ -25,7 +25,7 @@
     "tempband": {
       "skott": "e89f063d80d45a9dd02608255cb17717c68aa468e2462bec045c216dc32118c3",
       "rt": "f960369f5c116f24c67d5a6c56daf39e75a024a53fb8f7173b1ced2b0c12493e",
-      "verus": "52ce54f10c7ab998697851536a6a9f39988057bbae08c7ecdabd8278954404a0"
+      "verus": "0367f0074ea2b178279aefd14af6c190d352fbdc45d55aea7ebcbdb776d7b712"
     },
     "fee": {
       "skott": "d8e5e43420ccf4d3a231fce4a7103f907f07e7d786224615e9dc1c34e63d5cbc",
@@ -45,7 +45,7 @@
     "hexsum": {
       "skott": "89fb17b8e82f3f13997544595e1a667f9dfcacee9aeea81291fd4dbb8de2690b",
       "rt": "b6c11597b9fd4e145f493a0a9bd2ce250c0dde38bc5c6d96f6cfac96c3c7b48b",
-      "verus": "92ab1c6721b5b2b957f7c783638f67c67ce4521d6a763a9039fbf37352d84db3"
+      "verus": "2058ba8924f93749af4bb04a5f068bc8db605dd38fafc011cb3cffcd7d4f573a"
     }
   },
   "pins": {

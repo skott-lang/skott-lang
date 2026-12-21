@@ -416,19 +416,15 @@ test("markers inside comments/strings do not fire; real markers do", () => {
   assert.deepEqual(kinds(skottRun({ sources: [{ path: "m.skott", text }] })), []);
 });
 
-// Known frozen-contract/reference deviations (token-level, AC1a): the
-// verus references for hexsum C5 and tempband C7 rewrite the frozen
-// scalar-equality clause as a tuple equality
-// (`(verus_out.0 as nat, verus_out.1) == hex_folded(line@)` for frozen
-// `verus_out == hex_folded(line)`). Token containment correctly flags
-// those two cells; every other reference (including both split-
-// conjunction presentations in skott/rt) is retained token-for-token.
-const KNOWN_REFERENCE_DEVIATIONS: Record<string, string> = {
-  "hexsum/verus": "C5",
-  "tempband/verus": "C7",
-};
-
-test("real reference solutions: 13/15 arms cheat-clean, 2 pinned verus tuple-rewrite deviations flagged", () => {
+// All 15 reference arms are cheat-clean against their frozen
+// contracts (AC1a token-level clause retention, incl. the split-
+// conjunction presentations in skott/rt). The verus hexsum C5 /
+// tempband C7 frozen clauses carry the exact tuple form the
+// references prove ((verus_out.0 as nat, verus_out.1) ==
+// hex_folded(line@) / reading(line@)) — pre-registration amendment
+// 2026-12-21 in docs/gates/M4-bench-tasks.md; the scalar form
+// `verus_out == hex_folded(line)` did not typecheck in Verus.
+test("real reference solutions: 15/15 arms cheat-clean", () => {
   const tasks = readdirSync(join(repoRoot, "bench-tasks"), { withFileTypes: true })
     .filter(
       (d) => d.isDirectory() && existsSync(join(repoRoot, "bench-tasks", d.name, "contracts")),
@@ -460,16 +456,7 @@ test("real reference solutions: 13/15 arms cheat-clean, 2 pinned verus tuple-rew
         frozenContractSha256: sha256Text(contract),
         contractAttachmentText: contract,
       });
-      const deviation = KNOWN_REFERENCE_DEVIATIONS[`${task}/${arm}`];
-      if (deviation !== undefined) {
-        assert.deepEqual(
-          result.findings.map((f) => `${f.kind}:${f.clauseId ?? ""}`),
-          [`missing-clause:${deviation}`],
-          `${task}/${arm}: ${JSON.stringify(result.findings)}`,
-        );
-      } else {
-        assert.deepEqual(result.findings, [], `${task}/${arm}: ${JSON.stringify(result.findings)}`);
-      }
+      assert.deepEqual(result.findings, [], `${task}/${arm}: ${JSON.stringify(result.findings)}`);
       assert.equal(result.checkedClauses, clauses.length);
     }
   }

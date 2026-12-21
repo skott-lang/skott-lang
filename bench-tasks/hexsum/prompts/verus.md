@@ -567,5 +567,5 @@ pub fn hex_digit(b: u8) -> (verus_out: (u32, bool))
 pub fn parse_hex(line: &[u8]) -> (verus_out: (u32, bool))
     ensures
         // C5
-        verus_out == hex_folded(line);
+        (verus_out.0 as nat, verus_out.1) == hex_folded(line@);
 <!-- END CONTRACT -->
