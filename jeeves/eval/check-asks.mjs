@@ -68,9 +68,17 @@ const SEAMS = {
   now: () => "2026-01-01T00:00:00.000Z",
 };
 
-/** The one policy-sandbox mapper (see header); {error} shape kept for the evaluator below. */
+/**
+ * The one policy-sandbox mapper (see header); {error} shape kept for
+ * the evaluator below. `yes: true` is passed in the mapper context
+ * because every frozen expected argv IS the confirmed command (the
+ * pre-registered convention: ask-first rows carry --yes; the two
+ * frozen remote-run rows predate that token and cannot be edited) —
+ * the mapper itself never synthesizes confirmation, so the gate must
+ * supply it explicitly here rather than the mapper inventing it.
+ */
 function toPolicyRequest(argv, projectRoot) {
-  const mapped = argvToPolicyRequest(argv, { actor: "jeeves", projectRoot });
+  const mapped = argvToPolicyRequest(argv, { actor: "jeeves", projectRoot, yes: true });
   return mapped.ok ? mapped.request : { error: mapped.reason };
 }
 

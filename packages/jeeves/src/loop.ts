@@ -138,8 +138,11 @@ export async function runExecutionLoop(opts: ExecutionLoopOptions): Promise<Exec
     }
     const checked = validateDecision(raw, opts.lemmaIndex);
     if (!checked.ok) {
+      // Malformed provider output is a refusal, not a successful stop:
+      // same exit 4 as a policy refusal, so a CLI run that executed
+      // nothing because the decision was invalid never reports success.
       writeErr(`refused: invalid decision (${checked.reason})`);
-      return { exit: 0, steps, executed };
+      return { exit: POLICY_REFUSED_EXIT, steps, executed };
     }
     const decision = checked.decision;
     steps++;

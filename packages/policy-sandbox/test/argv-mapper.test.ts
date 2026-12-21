@@ -28,7 +28,7 @@ const FIXTURES: { argv: unknown; request: Record<string, unknown> }[] = [
   { argv: ["doctor", "--json"], request: { command: "doctor", args: ["--json"] } },
   { argv: ["setup", "--yes"], request: { command: "setup", args: [], yes: true } },
   {
-    argv: ["remote-run", "check", "src/main.skott", "--mode", "proved", "--job", "job-1", "--session", "sess-1"],
+    argv: ["remote-run", "check", "src/main.skott", "--mode", "proved", "--job", "job-1", "--session", "sess-1", "--yes"],
     request: { command: "remote-run", args: ["src/main.skott"], payload: { command: "check", args: ["src/main.skott"], jobId: "job-1", sessionId: "sess-1", mode: "proved" }, yes: true },
   },
   {
@@ -57,6 +57,31 @@ test("AC2a: shell strings, empty and non-string argv are structural failures, ne
   }
   assert.equal(argvToPolicyRequest(["remote-run", "check"], { actor: "jeeves", projectRoot: "/proj" }).ok, false, "remote-run needs mode/job/session");
   assert.equal(argvToPolicyRequest(["remote-run", "check", "--mode"], { actor: "jeeves", projectRoot: "/proj" }).ok, false, "flag without value");
+});
+
+test("fail-open guard: well-formed remote-run without --yes and without ctx.yes carries no confirmation and validate() denies it", () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-mapper-remote-no-yes-"));
+  try {
+    const argv = ["remote-run", "check", "src/main.skott", "--mode", "proved", "--job", "job-1", "--session", "sess-1"];
+    const unconfirmed = argvToPolicyRequest(argv, { actor: "jeeves", projectRoot: root });
+    assert.equal(unconfirmed.ok, true, "well-formed remote-run is structurally valid");
+    assert.ok(unconfirmed.ok);
+    if (unconfirmed.ok) {
+      assert.equal(unconfirmed.request.yes, undefined, "mapper must never synthesize user confirmation");
+      const denied = validate(unconfirmed.request, seams());
+      assert.equal(denied.allow, false, "ask-first gate denies unconfirmed remote-run");
+      assert.equal(denied.exit, 4);
+    }
+    // Confirmation only from ctx.yes or an explicit --yes token.
+    const byCtx = argvToPolicyRequest(argv, { actor: "jeeves", projectRoot: root, yes: true });
+    assert.equal(byCtx.ok, true);
+    if (byCtx.ok) assert.equal(validate(byCtx.request, seams()).allow, true, "ctx.yes confirms");
+    const byToken = argvToPolicyRequest([...argv, "--yes"], { actor: "jeeves", projectRoot: root });
+    assert.equal(byToken.ok, true);
+    if (byToken.ok) assert.equal(validate(byToken.request, seams()).allow, true, "--yes token confirms");
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test("AC2a: mapped fixtures validate identically through validate() (eval argv accepted)", () => {

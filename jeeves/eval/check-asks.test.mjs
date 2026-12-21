@@ -71,6 +71,21 @@ test("E04-S02: a malformed remote-run argv is rejected through the shared policy
   }
 });
 
+test("frozen remote-run rows (no --yes token) pass via the gate's explicit ctx.yes confirmation (E04-S02 fix round)", () => {
+  // The two frozen remote-run rows carry no --yes token and asks.jsonl
+  // cannot be edited; the gate supplies confirmation explicitly in the
+  // mapper context. If that ctx.yes is dropped, validate()'s ask-first
+  // gate rejects both rows and this test fails.
+  const rows = readFileSync(ASKS, "utf8").split("\n").filter((l) => l.trim().length > 0).map((l) => JSON.parse(l));
+  const remote = rows.filter((r) => Array.isArray(r.expected) && r.expected[0] === "remote-run");
+  assert.equal(remote.length, 2);
+  assert.ok(remote.every((r) => !r.expected.includes("--yes")), "frozen rows have no --yes token");
+  const res = runGate(ASKS);
+  assert.equal(res.status, 0, `stdout:\n${res.stdout}\nstderr:\n${res.stderr}`);
+  assert.match(res.stdout, /remote-run: 2/);
+  assert.match(res.stdout, /validate\(\) rejected: 0/);
+});
+
 test("an unreadable asks file fails closed (exit 1, logged)", () => {
   const res = runGate(join(HERE, "does-not-exist.jsonl"));
   assert.equal(res.status, 1);

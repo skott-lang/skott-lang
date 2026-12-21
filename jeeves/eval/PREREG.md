@@ -87,6 +87,18 @@ both splits.
 
 ## Gate
 
+Recorded amendment (E04-S02 fix round, cap review wf-E04-S02-cap):
+the `>= 1 ask per allow-listed command` minimum has one named
+exemption — `remote-env`. It entered the closed `CommandName` enum
+at E03-S11, after this set was pre-registered, and `asks.jsonl` is
+frozen, so no ask can be added for it. `remote-env` is an internal
+ssh transport probe with no NL-ask surface (never produced by a
+user ask), so the minimum applies to every *askable* command; the
+gate (`NON_ASKABLE_COMMANDS` in `check-asks.mjs`) still prints
+`remote-env: 0` and the self-probe still bites for askable commands.
+This corrects a factual mismatch between the enum and the frozen
+set; it does not move the accuracy bar above.
+
 `node jeeves/eval/check-asks.mjs` exits 0 only when all minima hold
 (>= 50 asks; 30 dev / 20 held-out; >= 1 ask per allow-listed command;
 >= 5 refuse; >= 5 asks with flags or paths; every category in both

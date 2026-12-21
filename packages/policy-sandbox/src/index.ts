@@ -1427,7 +1427,11 @@ export function argvToPolicyRequest(argv: unknown, ctx: ArgvMapperContext): Argv
       payload: { command: inner, args: innerArgs, jobId, sessionId, mode },
       actor: ctx.actor,
       projectRoot: ctx.projectRoot,
-      yes: true,
+      // Confirmation is never synthesized: yes only from ctx.yes or an
+      // explicit --yes token in argv (same rule as every other command
+      // above). A model remote-run with neither must fail validate()'s
+      // ask-first gate unconfirmed.
+      ...(yes ? { yes: true } : {}),
     },
   };
 }

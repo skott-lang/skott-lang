@@ -227,7 +227,59 @@ test("AC1 loop half: lemma-pick validated against injected index; absent lemma r
       projectRoot: root, gate: gate(), lemmaIndex: index, ...c2,
     });
     assert.equal(bad.steps, 0, "absent lemma decision never becomes a step");
+    assert.equal(bad.exit, 4, "schema-invalid decision stops with refusal exit 4, never success");
     assert.ok(c2.err.some((l) => l.includes("refused: invalid decision")));
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("fail-open guard: model remote-run with no --yes and no session confirmation is denied at the loop (exit 4, 0 executions)", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-loop-remote-no-yes-"));
+  try {
+    let executed = 0;
+    const c = capture();
+    const r = await runExecutionLoop({
+      nextDecision: plan([cmd(["remote-run", "check", "src/main.skott", "--mode", "proved", "--job", "job-1", "--session", "sess-1"])]),
+      projectRoot: root,
+      gate: gate(),
+      execute: async () => { executed++; return 0; },
+      ...c,
+    });
+    assert.equal(r.exit, 4, "unconfirmed remote-run refused by policy at validate(), before any confirmation gate");
+    assert.equal(executed, 0);
+    assert.ok(c.err.some((l) => l.includes("refused by policy")), `${JSON.stringify(c.err)}`);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+});
+
+test("AC2/AC5: schema-invalid decision exits 4 (not success) and executes nothing; throwing confirm denies beyond-read execution", async () => {
+  const root = mkdtempSync(join(tmpdir(), "skott-loop-invalid-"));
+  try {
+    let executed = 0;
+    const exec = async (): Promise<number> => { executed++; return 0; };
+    const c1 = capture();
+    const bad = await runExecutionLoop({
+      nextDecision: plan([{ kind: "command", rationale: "r", argv: [] } as unknown as Decision]),
+      projectRoot: root, gate: gate(), execute: exec, ...c1,
+    });
+    assert.equal(bad.exit, 4, "malformed provider output is a refusal exit, never CLI success");
+    assert.equal(executed, 0);
+    assert.ok(c1.err.some((l) => l.includes("refused: invalid decision")));
+
+    const c2 = capture();
+    const thrown = await runExecutionLoop({
+      nextDecision: plan([cmd(["check", "src/main.skott"])]),
+      projectRoot: root,
+      gate: gate(),
+      confirm: async () => { throw new Error("confirm backend down"); },
+      execute: exec,
+      ...c2,
+    });
+    assert.equal(thrown.exit, 4, "throwing confirm fails closed");
+    assert.equal(executed, 0, "throwing confirm executes nothing");
+    assert.ok(c2.err.some((l) => l.includes("refused by policy")));
   } finally {
     rmSync(root, { recursive: true, force: true });
   }
