@@ -1,0 +1,31 @@
+//! Crate root for the proved HTTP/1.1 core (E09-S02).
+//!
+//! The implementation lives in the `skott_http_core` submodule so
+//! its module path is `Rattle.skott_http_core.skott_http_core.*`
+//! in every layout: here (the Bazel `rattle_library` crate root is
+//! this file, depending on the `skott_json_core` crate for the
+//! JSON gate) and in the `skott check` adapter crate (whose root
+//! is the generated trailer file with `mod skott_http_core;` and
+//! `mod skott_json_core;`, see `core/check/`). This root re-exports
+//! the public surface so consumers import it as
+//! `skott_http_core::{...}`.
+
+#![targets("x86_64-linux")]
+
+mod skott_http_core;
+
+/// The JSON core crate, re-exported at the root so the
+/// submodule's `crate::skott_json_core::...` paths resolve
+/// exactly as they do in the `skott check` crate (where
+/// `skott_json_core` is a staged submodule of the root).
+pub use skott_json_core;
+
+pub use skott_http_core::{
+    BAD_HEADER, BAD_REQUEST_LINE, BAD_RESPONSE_HEADER, BAD_STATUS, BODY_SHORT, BARE_LF,
+    CL_CONFLICT, CL_INVALID, CL_NEGATIVE, CL_OVERFLOW, HEAD_TOO_LARGE, HttpError, HttpHeader,
+    HttpRequest, MAX_HEADERS, MAX_HEAD_BYTES, OK, TE_UNSUPPORTED, TE_WITH_CL, TOO_MANY_HEADERS,
+    UNEXPECTED_END, bad_request_response, build_response, parse_request, validate_json_body,
+};
+
+/// The JSON gate's error record, re-exported from the JSON core.
+pub use skott_json_core::JsonError;

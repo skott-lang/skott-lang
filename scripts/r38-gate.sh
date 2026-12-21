@@ -36,7 +36,15 @@
 # then dlopens the .so with a C loader on the run host r141 (and,
 # informationally/non-gating, on r38 kernel 5.15). Own block below.
 #
-# Usage: scripts/r38-gate.sh corpus-dev|corpus-heldout|contracts|so-build
+# `http` (E09-S02) proves the rt-libs/http core Bazel crate
+# (which depends on the proved JSON core crate, staged from
+# rt-libs/json/core), builds its harness binary, and runs the
+# python table/JSON-gate/golden driver plus the docs check.
+# The literal `skott check --mode proved` on the HTTP core entry
+# (rt-libs/http/core/check/skott_json_core.skott) is recorded in
+# docs/gates/M7-http-core.md, as with the json set.
+#
+# Usage: scripts/r38-gate.sh corpus-dev|corpus-heldout|contracts|so-build|http
 # Env: SKOTT_R38_HOST (default 192.168.1.40), SKOTT_GATE_ONLY=<name> to run
 # a single program (smoke/debug).
 #
@@ -52,10 +60,11 @@ case "$SET" in
   stdnet) DIR=stdnet; BAR=0 ;;  # E09-S01 SPK-STDNET probes (own block below)
   so-build) DIR=so-build; BAR=0 ;;  # E07-S01 SPK9 step 0 (own block below)
   json) DIR=json; BAR=0 ;;  # E07-S02 JSON core (own block below)
+  http) DIR=http; BAR=0 ;;  # E09-S02 HTTP core (own block below)
   json-boundary) DIR=json-boundary; BAR=0 ;;  # E07-S02 boundary runs on r141 (own block below)
   incremental) DIR=incremental; BAR=0 ;;  # E05-S01 SPK11 timings (guard below; timings land with S01)
   samples) DIR=samples; BAR=0 ;;  # E05-S10 I/O probes + sample CLIs (own block below)
-  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build|json|json-boundary|incremental|samples" >&2; exit 2 ;;
+  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build|json|json-boundary|http|incremental|samples" >&2; exit 2 ;;
 esac
 
 # Fork-PR guard: never run on CI for a fork PR.
@@ -304,6 +313,15 @@ if [ "$SET" = json ]; then
     "skott@$HOST:$GATE_DIR/json-sync/docs/gates/M5-json-core.md" || { echo "r38-gate: rsync gate doc failed" >&2; exit 3; }
   rsync -a "$ROOT/scripts/build-so.sh" \
     "skott@$HOST:$GATE_DIR/json-sync/build-so.sh" || { echo "r38-gate: rsync build-so.sh failed" >&2; exit 3; }
+fi
+
+# E09-S02: sync rt-libs/http plus the JSON core it depends on.
+if [ "$SET" = http ]; then
+  $SSH "mkdir -p $GATE_DIR/http-sync/http $GATE_DIR/http-sync/json-core" || { echo "r38-gate: cannot create remote http dir" >&2; exit 3; }
+  rsync -a --delete "$ROOT/rt-libs/http/" \
+    "skott@$HOST:$GATE_DIR/http-sync/http/" || { echo "r38-gate: rsync rt-libs/http failed" >&2; exit 3; }
+  rsync -a --delete "$ROOT/rt-libs/json/core/" \
+    "skott@$HOST:$GATE_DIR/http-sync/json-core/" || { echo "r38-gate: rsync rt-libs/json/core failed" >&2; exit 3; }
 fi
 
 # E05-S10: sync bench-samples/ (probes + 5 sample CLIs) for the samples set.
@@ -631,6 +649,68 @@ if [ "$DIR" = json ]; then
     echo "RESULT\tjson-so-dlopen-r38\tpass (informational)"
   else
     echo "RESULT\tjson-so-dlopen-r38\tfail (informational, non-gating; gating run is on r141)"
+  fi
+  if [ "$fail" = 0 ]; then echo "GATE PASS"; exit 0; else echo "GATE FAIL"; exit 1; fi
+fi
+
+# --- http set (E09-S02): proved rt-libs/http core + harness ---
+# Stages the JSON core crate (tests/skott_json/core) and the HTTP
+# core + harness crates (tests/skott_http/<sub>) from the synced
+# trees; proves the HTTP core (the JSON core proves as its
+# dependency); builds the harness; runs the python table /
+# JSON-gate / golden driver and the docs check against it.
+# Exit 0 iff all pass.
+if [ "$DIR" = http ]; then
+  HSYNC="$GATE/http-sync"
+  mkdir -p "$WORK/out" "$GATE/http-out"
+  fail=0
+  build_retry() { # $1 target $2 log; retry once after bazel-server socket death
+    if $BZ build "$1" >"$2" 2>&1 </dev/null; then return 0; fi
+    if grep -qE 'Socket closed|terminated abruptly' "$2" 2>/dev/null; then
+      $BAZEL --output_user_root=$GATE/bazel-root shutdown >/dev/null 2>&1 || true
+      $BZ build "$1" >"$2" 2>&1 </dev/null
+    else
+      return 1
+    fi
+  }
+  stage_crate() { # $1 sync subdir (src/ + BUILD.bazel) $2 target dir
+    rm -rf "$SRC/rattle/$2"; mkdir -p "$SRC/rattle/$2"
+    cp -r "$1/src" "$SRC/rattle/$2/src"
+    cp "$1/BUILD.bazel" "$SRC/rattle/$2/BUILD.bazel"
+    if [ -d "$SRC/rattle/$2/src/proofs" ]; then
+      cp -r "$SRC/rattle/$2/src/proofs" "$SRC/rattle/$2/proofs"
+      rm -rf "$SRC/rattle/$2/src/proofs"
+    fi
+  }
+  stage_crate "$HSYNC/json-core" "tests/skott_json/core"
+  stage_crate "$HSYNC/http/core" "tests/skott_http/core"
+  stage_crate "$HSYNC/http/harness" "tests/skott_http/harness"
+  echo "--- http: prove http core (json core proves as dependency)"
+  if build_retry "//tests/skott_http/core:skott_http_core" "$WORK/out/http_core.prove.log"; then
+    echo "RESULT\thttp-core-proved\tpass"
+  else
+    echo "RESULT\thttp-core-proved\tfail"
+    grep -m3 -E 'error:' "$WORK/out/http_core.prove.log" | sed 's/^/PROVE_ERR /' | cut -c1-220
+    fail=1
+  fi
+  echo "--- http: build harness"
+  if build_retry "//tests/skott_http/harness:http_harness" "$WORK/out/http_harness.log"; then
+    echo "RESULT\thttp-harness-build\tpass"
+  else
+    echo "RESULT\thttp-harness-build\tfail"
+    grep -m3 -E 'error:|ERROR:' "$WORK/out/http_harness.log" | sed 's/^/BIN_ERR /' | cut -c1-220
+    fail=1
+  fi
+  HARNESS_BIN="$SRC/rattle/bazel-bin/tests/skott_http/harness/http_harness"
+  if [ -x "$HARNESS_BIN" ]; then
+    cp "$HARNESS_BIN" "$GATE/http-out/http_harness"
+    echo "--- http: table / JSON-gate / golden driver"
+    python3 "$HSYNC/http/test/http_test.py" --bin "$HARNESS_BIN" --root "$HSYNC/http" || fail=1
+    echo "--- http: docs + proof-mirror check"
+    python3 "$HSYNC/http/test/check-docs.py" || fail=1
+  else
+    echo "RESULT\thttp-harness-run\tfail (binary missing)"
+    fail=1
   fi
   if [ "$fail" = 0 ]; then echo "GATE PASS"; exit 0; else echo "GATE FAIL"; exit 1; fi
 fi

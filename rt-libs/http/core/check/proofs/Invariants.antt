@@ -1,0 +1,195 @@
+from RattleGenerated.Prelude use ThisTarget, length, ◌≡◌
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Rattle.skott_json_core.crate.given use
+  skott_http_core-append_span-given as append_span-given,
+  skott_http_core-append_u64-given as append_u64-given,
+  skott_http_core-build_response-given as build_response-given,
+  skott_http_core-copy_span-given as copy_span-given,
+  skott_http_core-find_in_span-given as find_in_span-given,
+  skott_http_core-line_end-given as line_end-given,
+  skott_http_core-parse_cl-given as parse_cl-given,
+  skott_http_core-parse_request-given as parse_request-given,
+  skott_http_core-path_valid-given as path_valid-given,
+  skott_http_core-span_eq_icase-given as span_eq_icase-given,
+  skott_http_core-span_eq_lit-given as span_eq_lit-given,
+  skott_http_core-token_valid-given as token_valid-given,
+  skott_http_core-trim_span-given as trim_span-given,
+  skott_http_core-value_valid-given as value_valid-given,
+  skott_json_core-impl-Document-array_item-given as impl-Document-array_item-given,
+  skott_json_core-impl-Document-array_len-given as impl-Document-array_len-given,
+  skott_json_core-impl-Document-first_value-given as impl-Document-first_value-given,
+  skott_json_core-impl-Document-number_span-given as impl-Document-number_span-given,
+  skott_json_core-impl-Document-object_get-given as impl-Document-object_get-given,
+  skott_json_core-impl-Document-string_span-given as impl-Document-string_span-given,
+  skott_json_core-skip_value-given as skip_value-given,
+  skott_json_core-skip_ws-given as skip_ws-given,
+  skott_json_core-span_eq-given as span_eq-given,
+  skott_json_core-string_end_at-given as string_end_at-given,
+  skott_json_core-validate-given as validate-given
+from Prim.Native.Nat use ℕ, ◌≤◌, ◌<◌, ◌-◌, ◌+◌
+
+-- JSON core records (verbatim from rt-libs/json/core/src/proofs/Invariants.antt;
+-- in this crate the JSON core sits at the same module path, so its givens
+-- are the same names under Rattle.skott_json_core.crate.given).
+
+abbrev pub skott_json_core-validate {𝓁} : validate-given {𝓁, _}
+skott_json_core-validate = record {
+  loop-i = λ now. now.i ≤ length now.bytes.now × length now.stack ≤ 128;
+  loop-i-measure = λ now. length now.bytes - now.i;
+}
+
+abbrev pub skott_json_core-skip_ws {𝓁} : skip_ws-given {𝓁, _}
+skott_json_core-skip_ws = record {
+  loop-i = λ now. now.start ≤ now.i × now.i ≤ length now.data.now;
+  loop-i-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub skott_json_core-string_end_at {𝓁} : string_end_at-given {𝓁, _}
+skott_json_core-string_end_at = record {
+  scan = λ now. now.i ≤ length now.data.now × now.start < now.i;
+  scan-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub skott_json_core-span_eq {𝓁} : span_eq-given {𝓁, _}
+skott_json_core-span_eq = record {
+  loop-k = λ now. now.k ≤ length now.key.now;
+  loop-k-measure = λ now. length now.key - now.k;
+}
+
+abbrev pub skott_json_core-skip_value {𝓁} : skip_value-given {𝓁, _}
+skott_json_core-skip_value = record {
+  cont = λ now. now.i ≤ length now.data.now × length now.stack ≤ 128 × now.start ≤ now.i;
+  cont-measure = λ now. length now.data - now.i;
+  scalar = λ now. now.i ≤ length now.data.now × now.start < now.i;
+  scalar-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub skott_json_core-impl-Document-first_value {𝓁} : impl-Document-first_value-given {𝓁, _}
+skott_json_core-impl-Document-first_value = record {
+  loop-i = λ now. now.i ≤ length now.self.now.data;
+  loop-i-measure = λ now. length now.self.data - now.i;
+}
+
+abbrev pub skott_json_core-impl-Document-string_span {𝓁} : impl-Document-string_span-given {𝓁, _}
+skott_json_core-impl-Document-string_span = record {
+  loop-i = λ now. now.i ≤ length now.self.now.data × now.start ≤ length now.self.now.data × now.start < now.i;
+  loop-i-measure = λ now. length now.self.data - now.i;
+}
+
+abbrev pub skott_json_core-impl-Document-number_span {𝓁} : impl-Document-number_span-given {𝓁, _}
+skott_json_core-impl-Document-number_span = record {
+  loop-i = λ now. now.i ≤ length now.self.now.data × now.start ≤ length now.self.now.data × now.start ≤ now.i;
+  loop-i-measure = λ now. length now.self.data - now.i;
+}
+
+abbrev pub skott_json_core-impl-Document-array_len {𝓁} : impl-Document-array_len-given {𝓁, _}
+skott_json_core-impl-Document-array_len = record {
+  elem = λ now. now.i ≤ length now.self.now.data × now.count ≤ now.i;
+  elem-measure = λ now. length now.self.data - now.i;
+}
+
+abbrev pub skott_json_core-impl-Document-array_item {𝓁} : impl-Document-array_item-given {𝓁, _}
+skott_json_core-impl-Document-array_item = record {
+  elem = λ now. now.i ≤ length now.self.now.data × now.n ≤ now.i;
+  elem-measure = λ now. length now.self.data - now.i;
+}
+
+abbrev pub skott_json_core-impl-Document-object_get {𝓁} : impl-Document-object_get-given {𝓁, _}
+skott_json_core-impl-Document-object_get = record {
+  pair = λ now. now.i ≤ length now.self.now.data;
+  pair-measure = λ now. length now.self.data - now.i;
+}
+
+-- HTTP core records (mirror of ../../src/proofs/Invariants.antt, with the
+-- given import above: this crate is named skott_json_core, see the entry).
+
+abbrev pub skott_http_core-append_span {𝓁} : append_span-given {𝓁, _}
+skott_http_core-append_span = record {
+  loop-i = λ now. now.i ≤ length now.data.now;
+  loop-i-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub skott_http_core-append_u64 {𝓁} : append_u64-given {𝓁, _}
+skott_http_core-append_u64 = record {
+  digits = λ now. now.x ≤ now.n;
+  digits-measure = λ now. now.x;
+  emit = λ now. length now.rev ≤ length now.rev-initial × length now.text + length now.rev ≡ length now.rev-initial;
+  emit-measure = λ now. length now.rev;
+}
+
+abbrev pub skott_http_core-build_response {𝓁} : build_response-given {𝓁, _}
+skott_http_core-build_response = record {
+  validate = λ now. now.vi ≤ length now.headers.now;
+  validate-measure = λ now. length now.headers - now.vi;
+  emit = λ now. now.i ≤ length now.headers.now;
+  emit-measure = λ now. length now.headers - now.i;
+}
+
+abbrev pub skott_http_core-copy_span {𝓁} : copy_span-given {𝓁, _}
+skott_http_core-copy_span = record {
+  loop-i = λ now. now.s ≤ now.i × now.i ≤ now.e × length now.out ≡ now.i - now.s;
+  loop-i-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub skott_http_core-find_in_span {𝓁} : find_in_span-given {𝓁, _}
+skott_http_core-find_in_span = record {
+  loop-i = λ now. now.s ≤ now.i × now.i ≤ now.e;
+  loop-i-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub skott_http_core-line_end {𝓁} : line_end-given {𝓁, _}
+skott_http_core-line_end = record {
+  loop-i = λ now. now.start ≤ now.i × now.i ≤ length now.data.now;
+  loop-i-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub skott_http_core-parse_cl {𝓁} : parse_cl-given {𝓁, _}
+skott_http_core-parse_cl = record {
+  loop-i = λ now. now.s ≤ now.i × now.i ≤ now.e;
+  loop-i-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub skott_http_core-parse_request {𝓁} : parse_request-given {𝓁, _}
+skott_http_core-parse_request = record {
+  hdr = λ now. now.pos ≤ length now.bytes.now × length now.headers ≤ 100 × now.rl_end ≤ now.pos × now.te_off ≤ length now.bytes.now;
+  hdr-measure = λ now. length now.bytes - now.pos;
+}
+
+abbrev pub skott_http_core-path_valid {𝓁} : path_valid-given {𝓁, _}
+skott_http_core-path_valid = record {
+  loop-i = λ now. now.s ≤ now.i × now.i ≤ now.e + 1;
+  loop-i-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub skott_http_core-span_eq_icase {𝓁} : span_eq_icase-given {𝓁, _}
+skott_http_core-span_eq_icase = record {
+  loop-k = λ now. now.k ≤ length now.lit.now;
+  loop-k-measure = λ now. length now.lit - now.k;
+}
+
+abbrev pub skott_http_core-span_eq_lit {𝓁} : span_eq_lit-given {𝓁, _}
+skott_http_core-span_eq_lit = record {
+  loop-k = λ now. now.k ≤ length now.lit.now;
+  loop-k-measure = λ now. length now.lit - now.k;
+}
+
+abbrev pub skott_http_core-token_valid {𝓁} : token_valid-given {𝓁, _}
+skott_http_core-token_valid = record {
+  loop-i = λ now. now.s ≤ now.i × now.i ≤ now.e;
+  loop-i-measure = λ now. length now.data - now.i;
+}
+
+abbrev pub skott_http_core-trim_span {𝓁} : trim_span-given {𝓁, _}
+skott_http_core-trim_span = record {
+  triml = λ now. now.s ≤ now.a × now.a ≤ now.e;
+  triml-measure = λ now. length now.data - now.a;
+  trimr = λ now. now.a ≤ now.b × now.b ≤ now.e;
+  trimr-measure = λ now. now.b;
+}
+
+abbrev pub skott_http_core-value_valid {𝓁} : value_valid-given {𝓁, _}
+skott_http_core-value_valid = record {
+  loop-i = λ now. now.s ≤ now.i × now.i ≤ now.e;
+  loop-i-measure = λ now. length now.data - now.i;
+}

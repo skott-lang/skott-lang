@@ -1,0 +1,2 @@
+# Test corpora are byte-exact fixtures: never apply CRLF conversion.
+* -text

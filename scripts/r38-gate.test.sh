@@ -221,6 +221,26 @@ check "json-boundary r141 HOME probe fails loud on empty" 0 $?
 grep -q 'libfuzzer-structure-aware-uninstrumented' "$ROOT/scripts/r38-gate.sh" && grep -q 'floor 100' "$ROOT/rt-libs/json/test/check-docs.py"
 check "fuzz evidence honest label + cov floor in check-docs" 0 $?
 
+# 8b. E09-S02 http mode: gate wires the proved-core + harness +
+#     python driver steps, and the skott check entry imports
+#     both cores inside the project (no copied JSON core).
+grep -q 'http) DIR=http' "$ROOT/scripts/r38-gate.sh"
+check "r38-gate.sh has http mode" 0 $?
+grep -q 'http-core-proved' "$ROOT/scripts/r38-gate.sh" && grep -q 'http_test.py' "$ROOT/scripts/r38-gate.sh"
+check "http mode proves core + runs python driver" 0 $?
+grep -q 'using "../../../json/core/src/skott_json_core.rt";' "$ROOT/rt-libs/http/core/check/skott_json_core.skott"
+check "http check entry imports JSON core in-project" 0 $?
+grep -q 'using "../src/skott_http_core.rt";' "$ROOT/rt-libs/http/core/check/skott_json_core.skott"
+check "http check entry imports HTTP core" 0 $?
+[ -f "$ROOT/rt-libs/http/core/check/skott_json_core.skott" ] && [ -f "$ROOT/rt-libs/http/core/check/proofs/Lib.antt" ] && [ -f "$ROOT/rt-libs/http/core/src/proofs/Lib.antt" ] && ok=0 || ok=1
+check "http check entry + beside-source proofs present" 0 $ok
+[ "$(ls "$ROOT/rt-libs/http/test-data/golden" | wc -l | tr -d ' ')" = "5" ] && ok=0 || ok=1
+check "http golden responses: exactly 5 files" 0 $ok
+"$ROOT/scripts/r38-gate.sh" httpx >/dev/null 2>&1
+check "r38-gate.sh httpx usage exits 2" 2 $?
+python3 "$ROOT/rt-libs/http/test/check-docs.py" >/dev/null 2>&1
+check "http check-docs.py passes" 0 $?
+
 # 9. E05-S03 AC2a: benchmark host decision gate. While docs/bench-host.md
 #    is absent the gate exits 3 before any ssh; `incremental` (E05-S01)
 #    additionally refuses until its timings land. Usage still exits 2.
