@@ -34,8 +34,10 @@ export function readCompilerPin(projectRoot: string): CompilerPin {
   return CompilerPinSchema.parse({ repo: get("repo"), rev: get("rev"), sha256: get("sha256") });
 }
 
-/** The one supported grammar edition in v1 (E03-S11 AC1: edition mismatch = usage exit 2). */
-export const SUPPORTED_EDITION = "0.1" as const;
+/** The one supported grammar edition in v1 (E03-S11 AC1: edition mismatch = usage exit 2).
+ * Single-sourced from the transpiler so the CLI exit-2 gate and the
+ * transpiler edition gate can never desync. */
+export { SUPPORTED_EDITION } from "@skott-lang/transpiler";
 
 /**
  * `[language].edition` from skott.toml, or null when absent. An edition

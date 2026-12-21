@@ -142,14 +142,15 @@ export const PRODUCTIONS: readonly Production[] = [
     syntax:
       "(pub)? (total|partial|static|mut|own)* fn Name<T>(params): Ret requires/ensures ... { }",
     notes:
-      "`total` emits #[total]; `mut fn` = &mut self; implicit method receiver = &self; `static fn` = no receiver; `own fn Name(this, ...)` = owned self (`mut self` when the body mutates through this). Contracts lower per docs/contract-subset.md. An iterator factory (`fn CollatzChain(..): Collatz` building a Collatz that implements Iterator) emits as `fn collatz(..) -> impl Iterator<Item = ..>` with call sites renamed.",
+      "`total` emits #[total]; `mut fn` = &mut self; implicit method receiver = &self; `static fn` = no receiver; `own fn Name(this, ...)` = owned self (`mut self` when the body mutates through this). Contracts lower per docs/contract-subset.md. An iterator factory (`fn CollatzChain(..): Collatz` building a Collatz that implements Iterator) emits as `fn collatz(..) -> impl Iterator<Item = ..>` with call sites renamed — skipped when the target name collides with an existing declaration in the file.",
   },
   {
     name: "parseParam",
     fn: "parseParam",
     status: "lowered",
     syntax: "(in|ref)? (mut)? name: Type",
-    notes: "`in T` = &T, `ref T` = &mut T; lifetimes retained. Receiver spellings: see alias rows.",
+    notes:
+      "`in T` = &T, `ref T` = &mut T; lifetimes retained. Receiver spellings: see alias rows. A receiver spelling in any position but first (or on a free fn) is rejected SKOTT-T110/T111/T114 with a span.",
   },
   {
     name: "parseType",
@@ -157,7 +158,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "lowered",
     syntax: "Type := path<args> | (tuple) | [T] | [T; len] | dyn T | in T | ref T",
     notes:
-      "Array lengths may be identifiers or numeric literals. Numeric consts used only as lengths are inlined and their declarations dropped. A complex type used (>=3x) only as whole parameter/let types under one binding name factors into a synthesised `type Name = ...;` alias.",
+      "Array lengths may be identifiers or numeric literals. Numeric consts used only as lengths are inlined and their declarations dropped. A complex type used (>=3x) only as whole parameter/let types under one binding name factors into a synthesised `type Name = ...;` alias — skipped when that name already denotes a declared type in the file.",
   },
   {
     name: "parseTypeArg",
@@ -173,7 +174,8 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "lowered",
     syntax:
       "let (mut)? pat (: Type)? (= expr)? (else block)?; | return expr?; | break/continue; | expr;?",
-    notes: "`break <value>` is outside the subset and rejected.",
+    notes:
+      '`break <value>` is outside the subset and rejected. A typed let feeding a sole-argument `println!("{}", x)` inlines its value into the macro and drops the let — only when the binding has no other use in any remaining statement (whole-scope use count is exactly that one macro argument).',
   },
   {
     name: "parseExpr",
@@ -224,7 +226,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "lowered",
     syntax: "(a, b) => body",
     notes:
-      "Speculative: only a parenthesised bare-name list followed by `=>` is a closure. Dereferences of a closure parameter in the body hoist onto the emitted Rust pattern ((n) => f[*n] emits |&n| f[n]; **x likewise becomes &&x).",
+      "Speculative: only a parenthesised bare-name list followed by `=>` is a closure. Dereferences of a closure parameter in the body hoist onto the emitted Rust pattern ((n) => f[*n] emits |&n| f[n]; **x likewise becomes &&x). A single-parameter closure whose whole body is `param.<n>`, let-bound through a tuple pattern, destructures from that pattern: `let (a, b) = xs.MaxByKey((p) => p.1)` emits `|&(_, b)| b`.",
   },
   {
     name: "parsePrimary",
@@ -233,7 +235,7 @@ export const PRODUCTIONS: readonly Production[] = [
     syntax:
       "literals | paths | tuples | arrays | [elem; len] | struct literals | macros | if/while/for/loop/block | closures",
     notes:
-      "Array repeat `[elem; len]` lowers verbatim. Macros are captured as balanced token runs and re-emitted with the casing/borrow token rewrite. `this`/PascalCase fields and free functions snake-case at emit time.",
+      "Array repeat `[elem; len]` lowers verbatim (declared const lengths keep their declared spelling). Macros are captured as balanced token runs and re-emitted with the casing/borrow token rewrite. `this`/PascalCase fields and free functions snake-case at emit time. Struct-update elision: identity fields of the enclosing impl self type (`Pos { Row: this.Row - 1, Col: this.Col }` inside `impl Pos`) collapse to `..self`.",
   },
   {
     name: "parseIf",
@@ -320,7 +322,8 @@ export const PRODUCTIONS: readonly Production[] = [
     fn: "tryParseFn",
     status: "rejected",
     syntax: "own fn f(...)",
-    notes: "SKOTT-T111 with span; `own fn` requires the explicit `(this, ...)` receiver parameter.",
+    notes:
+      "SKOTT-T111 with span; `own fn` requires the explicit `(this, ...)` receiver parameter, and is only valid inside an impl or trait (a free `own fn` is rejected).",
   },
   {
     name: "alias:receiver-rust-self",
@@ -341,8 +344,9 @@ export const PRODUCTIONS: readonly Production[] = [
     name: "alias:receiver-mut-static-this",
     fn: "tryParseFn",
     status: "rejected",
-    syntax: "mut fn f(this) / static fn f(this)",
-    notes: "SKOTT-T114 with span; `mut fn`/`static fn` take no receiver parameter.",
+    syntax: "mut fn f(this) / static fn f(this) / free mut fn",
+    notes:
+      "SKOTT-T114 with span; `mut fn`/`static fn` take no receiver parameter, and `mut fn` outside an impl/trait is rejected (no self to borrow).",
   },
   {
     name: "alias:receiver-in-this",
@@ -882,6 +886,44 @@ export class Parser {
     // `own fn Name(this, ...)`; `mut fn` / implicit defaults cover the rest.
     const firstParam = params[0];
     const sawOwn = modReceiver === "owned";
+    // A receiver spelling anywhere but first position is misplaced:
+    // reject here (SKOTT-T110 + span) instead of emitting a typeless
+    // `this` parameter downstream.
+    for (let pi = 1; pi < params.length; pi++) {
+      const p = params[pi]!;
+      if (!p.isReceiver) continue;
+      throw aliasError(
+        "SKOTT-T110",
+        p.col !== undefined ? { t: "id", v: "this", line: p.line, col: p.col } : start,
+        "a receiver parameter ('this') is only valid as the first parameter of 'own fn Name(this, ...)' inside an impl/trait",
+      );
+    }
+    // Receiver forms need a method context: a free `own fn`/`mut fn`
+    // (or an explicit receiver parameter) would emit an invalid free
+    // `fn f(self)`, so reject instead of accepting it.
+    if (sawOwn && !inMethodCtx) {
+      throw aliasError(
+        "SKOTT-T111",
+        start,
+        "'own fn Name(this, ...)' is only valid inside an impl or trait (a free fn has no owned self)",
+      );
+    }
+    if (modReceiver === "mut" && !inMethodCtx) {
+      throw aliasError(
+        "SKOTT-T114",
+        start,
+        "'mut fn' (&mut self) is only valid inside an impl or trait; a free fn has no receiver",
+      );
+    }
+    if (firstParam?.isReceiver && !inMethodCtx && !sawOwn) {
+      throw aliasError(
+        "SKOTT-T110",
+        firstParam.col !== undefined
+          ? { t: "id", v: "this", line: firstParam.line, col: firstParam.col }
+          : start,
+        "an explicit receiver parameter is only valid inside an impl or trait; write 'own fn Name(this, ...)' there",
+      );
+    }
     if (sawOwn && !(firstParam?.isReceiver && firstParam.receiverSpelling === "plain-this")) {
       throw aliasError(
         "SKOTT-T111",

@@ -9,7 +9,10 @@ import { renderGrammarTable } from "../src/table.ts";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repoRoot = join(here, "..", "..", "..");
-const outPath = join(repoRoot, "docs", "grammar-coverage.md");
+// SKOTT_GRAMMAR_COVERAGE_PATH overrides the output path (used by tests to
+// exercise the missing-doc --check branch without touching the real file).
+const outPath =
+  process.env.SKOTT_GRAMMAR_COVERAGE_PATH ?? join(repoRoot, "docs", "grammar-coverage.md");
 const rendered = renderGrammarTable();
 const rows = PRODUCTIONS.length;
 
