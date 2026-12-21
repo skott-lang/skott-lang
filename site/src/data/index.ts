@@ -19,7 +19,22 @@ import { resolveDuties, dutyIntroText, type ResolvedDuty } from '../lib/duty-ver
 import { parseGeneratedTools } from '../lib/generated-tools.mjs';
 
 export { dutyIntroText };
-import { benchResults as benchFixture, benchArms, type BenchResults } from './fixtures/bench';
+import {
+  parseBenchResults,
+  parseBenchManifest,
+  aggregateArms,
+  distinctSorted,
+  formatInt,
+  formatWallMs,
+  formatCpuSeconds,
+  BENCH_ARM_ORDER,
+  type BenchResults,
+  type BenchManifestFacts,
+  type BenchArmAggregate,
+} from '../lib/bench-results.mjs';
+
+export { aggregateArms, distinctSorted, formatInt, formatWallMs, formatCpuSeconds, BENCH_ARM_ORDER };
+export type { BenchResults, BenchManifestFacts, BenchArmAggregate };
 import {
   bakedProofs as proofsFixture,
   proofSamples as samplesFixture,
@@ -30,7 +45,7 @@ import {
 } from './fixtures/proofs';
 import { credits as creditsFixture, type Credit } from './fixtures/about';
 
-export type { NavItem, FooterLink, BenchResults, BakedProof, ProofSample, Credit };
+export type { NavItem, FooterLink, BakedProof, ProofSample, Credit };
 
 /** One shipped MCP tool, from the generated server `tools/list` snapshot. */
 export interface Tool {
@@ -52,7 +67,7 @@ export type BlogPost = CollectionEntry<'blog'>;
 export type ChangelogEntry = CollectionEntry<'changelog'>;
 // Docs pages no longer pass through this seam: they render from the `docs`
 // content collection (src/content.config.ts, E06-S02 AC1).
-export { install, benchArms, proofFieldStatements, depositStatement };
+export { install, proofFieldStatements, depositStatement };
 
 /** Prefix a logical path with the Astro base ('' at the default root base). External URLs pass through. */
 const base = (import.meta.env.BASE_URL ?? '/').replace(/\/$/, '');
@@ -115,6 +130,14 @@ const DUTY_VERDICTS_CANDIDATES = [
   join(process.cwd(), '../docs/gates/E04-duty-verdicts.json'),
   join(process.cwd(), 'docs/gates/E04-duty-verdicts.json'),
 ];
+const BENCH_RESULTS_CANDIDATES = [
+  join(process.cwd(), '../bench/results.json'),
+  join(process.cwd(), 'bench/results.json'),
+];
+const BENCH_MANIFEST_CANDIDATES = [
+  join(process.cwd(), '../bench/manifest.json'),
+  join(process.cwd(), 'bench/manifest.json'),
+];
 
 /**
  * Shipped MCP tools (E06-S08 AC1/AC5): read from the generated
@@ -141,9 +164,23 @@ export function getDuties(): Duty[] {
   return resolveDuties(readFirstExisting(DUTY_VERDICTS_CANDIDATES));
 }
 
+/**
+ * Benchmark results (E06-S07 AC1/AC2): `bench/results.json` read at build
+ * and validated fail-closed by `lib/bench-results.mjs` (mirrors the
+ * protocol BenchReportSchema). Absent file = null (first run pending);
+ * a present but malformed file throws, failing the build.
+ */
 export function getBenchResults(): BenchResults | null {
-  // MOCK: E05 replaces this import (bench/results.json) — unchanged by E06-S08
-  return benchFixture;
+  return parseBenchResults(readFirstExisting(BENCH_RESULTS_CANDIDATES));
+}
+
+/**
+ * Method facts from `bench/manifest.json` (hosts, pin versions) for the
+ * pending state and as fallback when no results file exists yet.
+ * Absent = null; malformed = throws (fail closed). Paths are never kept.
+ */
+export function getBenchManifest(): BenchManifestFacts | null {
+  return parseBenchManifest(readFirstExisting(BENCH_MANIFEST_CANDIDATES));
 }
 
 export function getProofSample(id: string): ProofSample {

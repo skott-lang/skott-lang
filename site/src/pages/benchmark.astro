@@ -2,13 +2,53 @@
 import Base from '../layouts/Base.astro';
 import PageHeader from '../components/layout/PageHeader.astro';
 import GlassPanel from '../components/ui/GlassPanel.astro';
+import Badge from '../components/ui/Badge.astro';
 import Button from '../components/ui/Button.astro';
 import SegmentedControl from '../components/ui/SegmentedControl.astro';
 import StatusLabel from '../components/ui/StatusLabel.astro';
 import BenchBar from '../components/code/BenchBar.astro';
 import StaticTable from '../components/code/StaticTable.astro';
 import CodeBlock from '../components/code/CodeBlock.astro';
-import { benchArms, withBase } from '../data';
+import {
+  getBenchResults,
+  getBenchManifest,
+  aggregateArms,
+  distinctSorted,
+  formatInt,
+  formatWallMs,
+  formatCpuSeconds,
+  BENCH_ARM_ORDER,
+  withBase,
+} from '../data';
+
+// E06-S07: bench/results.json read fail-closed at build (absent = pending).
+// Every number below comes from the validated report or bench/manifest.json;
+// nothing is hard-coded from those files.
+const report = getBenchResults();
+const manifest = getBenchManifest();
+const arms = report ? aggregateArms(report) : null;
+const hasCpu = arms?.some((a) => a.cpuMedianSeconds !== null) ?? false;
+const maxTokens = arms ? Math.max(0, ...arms.map((a) => a.tokensMedian ?? 0)) : 0;
+const maxWall = arms ? Math.max(0, ...arms.map((a) => a.wallMedianMs ?? 0)) : 0;
+const minTokens = arms ? Math.min(...arms.map((a) => a.tokensMedian ?? Number.POSITIVE_INFINITY)) : null;
+const pctOf = (v: number | null, max: number) => (v === null || max <= 0 ? 0 : Math.round((v / max) * 100));
+const tasks = report ? distinctSorted(report.cells.map((c) => c.taskId)) : [];
+const models = report ? distinctSorted(report.cells.map((c) => c.modelSnapshotId)) : [];
+const buildHost = report?.buildHost ?? manifest?.buildHost;
+const runHost = report?.runHost ?? manifest?.runHost;
+const pinFacts = report
+  ? [
+      { label: 'Verus', value: report.toolchain.verus.version },
+      { label: 'Rust toolchain', value: report.toolchain.rust.toolchain },
+      { label: 'z3', value: report.toolchain.z3.version },
+    ]
+  : manifest
+    ? [
+        { label: 'Verus', value: manifest.pins.verusVersion },
+        { label: 'Rust toolchain', value: manifest.pins.rustToolchain },
+        { label: 'z3', value: manifest.pins.z3Version },
+      ]
+    : [];
 
 const h2Cls = 'font-display text-h2 font-bold uppercase tracking-[.06em] text-balance text-ink-100';
 const proseListCls = 'mt-4 list-disc space-y-2 pl-6 marker:text-ink-300';
@@ -23,26 +63,82 @@ const method = [
   'Negative results are published.',
   'x86-64 + AVX2 Linux required.',
 ];
+const measuredHeads = hasCpu
+  ? ['Arm', 'Total tokens median', 'Total tokens min–max', 'Wall time median', 'Wall time min–max', 'CPU median', 'Success']
+  : ['Arm', 'Total tokens median', 'Total tokens min–max', 'Wall time median', 'Wall time min–max', 'Success'];
+const measuredRows = arms?.map((arm) => {
+  const cells = [
+    { text: arm.label },
+    { text: arm.tokensMedian === null ? '—' : formatInt(arm.tokensMedian) },
+    { text: arm.tokensMin === null ? '—' : `${formatInt(arm.tokensMin)}–${formatInt(arm.tokensMax ?? 0)}` },
+    { text: arm.wallMedianMs === null ? '—' : formatWallMs(arm.wallMedianMs) },
+    { text: arm.wallMedianMs === null ? '—' : `${formatWallMs(arm.wallMinMs ?? 0)}–${formatWallMs(arm.wallMaxMs ?? 0)}` },
+  ];
+  if (hasCpu) cells.push({ text: arm.cpuMedianSeconds === null ? '—' : formatCpuSeconds(arm.cpuMedianSeconds) });
+  cells.push({ text: arm.seeds === 0 ? '—' : `${formatInt(arm.successCount)} / ${formatInt(arm.seeds)}` });
+  return { cells };
+});
+const failureRows = report
+  ? report.failures.length > 0
+    ? report.failures.map((f) => ({
+        cells: [
+          { text: f.resultId },
+          { text: f.taskId },
+          { text: BENCH_ARM_ORDER.find((a) => a.id === f.arm)?.label ?? f.arm },
+          { text: f.modelSnapshotId },
+          { text: String(f.seed) },
+          { status: f.status },
+          { text: f.reasons.join('; ') },
+        ],
+      }))
+    : [{ cells: [{ text: '—' }, { text: '—' }, { text: '—' }, { text: '—' }, { text: '—' }, { text: '—' }, { text: 'No failed or capped runs in this report.' }] }]
+  : [{ cells: [{ text: '—' }, { text: 'No runs yet; failures and negative results will be published here' }] }];
 ---
-<Base title="Benchmark — Skott" description="Total tokens, lower is better, median of 3 seeds. The method below is the contract the run will be judged against." current="benchmark">
+<Base title="Benchmark — Skott" description="The method below is the contract the run will be judged against." current="benchmark">
   <div class="pt-28 pb-16 sm:pb-20 lg:pt-36 lg:pb-24">
     <div class="flex flex-col gap-5 sm:gap-6">
-      <PageHeader kicker="Benchmark" title="Benchmark" lede="Total tokens, lower is better, median of 3 seeds. The method below is the contract the run will be judged against.">
-        <StatusLabel slot="right" variant="pending" label="First run pending" />
+      <PageHeader kicker="Benchmark" title="Benchmark" lede="The method below is the contract the run will be judged against.">
+        {report ? (
+          <Badge slot="right">{report.tag} · {report.generatedAt.slice(0, 10)}</Badge>
+        ) : (
+          <StatusLabel slot="right" variant="pending" label="First run pending" />
+        )}
       </PageHeader>
 
       <div class="grid gap-5 sm:gap-6 lg:grid-cols-[minmax(0,11fr)_minmax(0,9fr)]">
         <GlassPanel class="min-w-0">
           <section aria-labelledby="bench-results-h">
             <h2 id="bench-results-h" class={h2Cls}>Results</h2>
-            <div class="mt-4"><SegmentedControl form="toggle" items={['Total tokens', 'Wall time']} label="Metric" /></div>
-            <p id="metricNote" class="mt-4 text-small text-ink-300">Total tokens, lower is better, median of 3 seeds.</p>
-            <div class="mt-4 flex flex-col gap-4">
-              {benchArms.map((arm) => (
-                <BenchBar label={arm.label} sub={arm.sub} pct={0} value="—" pattern={arm.pattern} />
-              ))}
-            </div>
-            <p class="mt-4 text-small text-ink-300">Measure your own workload.</p>
+            {arms ? (
+              <>
+                <div class="mt-4"><SegmentedControl form="toggle" items={['Total tokens', 'Wall time']} label="Metric" /></div>
+                <p id="metricNote" class="mt-4 text-small text-ink-300">Total tokens, lower is better, median of 3 seeds.</p>
+                <div class="mt-4 flex flex-col gap-4">
+                  {arms.map((arm) => (
+                    <BenchBar
+                      label={arm.label}
+                      sub={arm.tokensMedian !== null && arm.tokensMedian === minTokens ? 'lowest median' : undefined}
+                      pct={pctOf(arm.tokensMedian, maxTokens)}
+                      value={arm.tokensMedian === null ? '—' : formatInt(arm.tokensMedian)}
+                      pattern={arm.pattern}
+                      wallPct={pctOf(arm.wallMedianMs, maxWall)}
+                      wallValue={arm.wallMedianMs === null ? '—' : formatWallMs(arm.wallMedianMs)}
+                    />
+                  ))}
+                </div>
+                <p class="mt-4 text-small text-ink-300">
+                  Timing comparability: {report?.timingComparability}. Measure your own workload.
+                </p>
+              </>
+            ) : (
+              <>
+                <p class="mt-4 text-body text-ink-200">First run pending. No results yet — these arms will be compared:</p>
+                <ul class={`${proseListCls} text-body text-ink-200`}>
+                  {BENCH_ARM_ORDER.map((arm) => <li>{arm.label}</li>)}
+                </ul>
+                <p class="mt-4 text-small text-ink-300">Measure your own workload. Rerun it yourself — see the Rerun panel below.</p>
+              </>
+            )}
           </section>
         </GlassPanel>
 
@@ -50,13 +146,23 @@ const method = [
           <section aria-labelledby="bench-table-h">
             <h2 id="bench-table-h" class={h2Cls}>Accessible table</h2>
             <div class="mt-4">
-              <StaticTable
-                compact
-                label="Benchmark results by arm"
-                heads={['Arm', 'Median', 'Spread', 'Failures']}
-                rows={benchArms.map((arm) => ({ cells: [{ text: arm.label }, { text: '—' }, { text: '—' }, { text: '—' }] }))}
-              />
+              {report ? (
+                <StaticTable compact label="Benchmark results by arm" heads={measuredHeads} rows={measuredRows ?? []} numericCol={1} />
+              ) : (
+                <StaticTable
+                  compact
+                  label="Benchmark results by arm"
+                  heads={['Arm', 'Median', 'Spread', 'Failures']}
+                  rows={BENCH_ARM_ORDER.map((arm) => ({ cells: [{ text: arm.label }, { text: '—' }, { text: '—' }, { text: '—' }] }))}
+                />
+              )}
             </div>
+            {report && (
+              <p class="mt-4 text-small text-ink-300">
+                Token min–max is over seeds. Wall time min–max spans the per-cell median wall times in this report.
+                Success is successful seeds over total seeds per arm. Every capped or failed run is listed under Failures.
+              </p>
+            )}
           </section>
         </GlassPanel>
       </div>
@@ -67,20 +173,48 @@ const method = [
           <ul class={`${proseListCls} text-body text-ink-200`}>
             {method.map((m) => <li>{m}</li>)}
           </ul>
+          {report && (
+            <div class="mt-4 flex flex-col gap-2 text-body text-ink-200">
+              <p>Tasks in this run: {tasks.join(', ')}.</p>
+              <p>Models in this run (dated snapshot IDs): {models.join(', ')}.</p>
+              <p>Built on {report.buildHost}; runs executed on {report.runHost}. Report tag: {report.tag}.</p>
+            </div>
+          )}
         </section>
       </GlassPanel>
 
       <GlassPanel>
         <section aria-labelledby="bench-env-h">
           <h2 id="bench-env-h" class={h2Cls}>Environment</h2>
-          <p class="mt-4 text-body text-ink-200">To be filled at first run.</p>
+          {buildHost && runHost ? (
+            <div class="mt-4 flex flex-col gap-2 text-body text-ink-200">
+              <p>Build host: {buildHost}.</p>
+              <p>Run host: {runHost}.</p>
+              {report ? (
+                <p>Generated at {report.generatedAt} from report {report.tag} (timing comparability: {report.timingComparability}).</p>
+              ) : (
+                <p>x86-64 + AVX2 Linux required. Full environment details are published with the first results file.</p>
+              )}
+            </div>
+          ) : (
+            <p class="mt-4 text-body text-ink-200">To be filled at first run.</p>
+          )}
         </section>
       </GlassPanel>
 
       <GlassPanel>
         <section aria-labelledby="bench-pins-h">
           <h2 id="bench-pins-h" class={h2Cls}>Pinned versions</h2>
-          <p class="mt-4 text-body text-ink-200">Pinned at git tag before the run.</p>
+          {pinFacts.length > 0 ? (
+            <>
+              <ul class={`${proseListCls} text-body text-ink-200`}>
+                {pinFacts.map((pin) => <li>{pin.label}: <span class="font-mono text-code-inline text-ink-100">{pin.value}</span></li>)}
+              </ul>
+              <p class="mt-4 text-body text-ink-200">{report ? `Pinned at git tag ${report.tag} before the run.` : 'Pinned at git tag before the run.'}</p>
+            </>
+          ) : (
+            <p class="mt-4 text-body text-ink-200">Pinned at git tag before the run.</p>
+          )}
         </section>
       </GlassPanel>
 
@@ -101,8 +235,8 @@ const method = [
           <div class="mt-4">
             <StaticTable
               label="Failed and capped runs"
-              heads={['Run', 'Status']}
-              rows={[{ cells: [{ text: '—' }, { text: 'No runs yet; failures and negative results will be published here' }] }]}
+              heads={report ? ['Run', 'Task', 'Arm', 'Model', 'Seed', 'Status', 'Reasons'] : ['Run', 'Status']}
+              rows={failureRows}
             />
           </div>
         </section>
@@ -122,7 +256,8 @@ const method = [
     </div>
   </div>
   <script>
-    // F-5: metric toggle swaps only the note text (pending: no widths to animate).
+    // F-5: metric toggle swaps only the note text and, when measured values
+    // exist, each bar's width/value from its data attributes (pending: no widths).
     const notes = [
       'Total tokens, lower is better, median of 3 seeds.',
       'Wall time, lower is better, median of 3 seeds.',
@@ -132,6 +267,18 @@ const method = [
       if (!detail || detail.label !== 'Metric') return;
       const note = document.getElementById('metricNote');
       if (note) note.textContent = notes[detail.index] ?? notes[0];
+      const isWall = detail.index === 1;
+      document.querySelectorAll('[data-bench-bar]').forEach((bar) => {
+        const el = bar as HTMLElement;
+        const pct = Number(isWall ? el.dataset.wallPct : el.dataset.tokensPct);
+        const value = isWall ? el.dataset.wallValue : el.dataset.tokensValue;
+        const fill = el.querySelector('[aria-hidden="true"] > div');
+        if (fill instanceof HTMLElement && Number.isFinite(pct)) {
+          fill.style.width = pct > 0 ? `${Math.max(pct, 2)}%` : '0%';
+        }
+        const valueEl = el.lastElementChild;
+        if (valueEl && value !== undefined) valueEl.textContent = value;
+      });
     });
   </script>
 </Base>

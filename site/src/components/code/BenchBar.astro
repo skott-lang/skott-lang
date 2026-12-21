@@ -1,7 +1,7 @@
 ---
-/** Single benchmark arm row (BenchStrip is the composed surface; this is one bar). pct: fill width 0-100 (min 2). */
-interface Props { label: string; sub?: string; pct?: number; value?: string; pattern?: 'solid1' | 'solid2' | 'hatch' | 'dots' }
-const { label, sub, pct = 0, value = '—', pattern = 'solid1' } = Astro.props;
+/** Single benchmark arm row (BenchStrip is the composed surface; this is one bar). pct: fill width 0-100 (min 2). Optional wallPct/wallValue carry the alternate metric for the P3 toggle (data attrs only; gallery/pending rows unaffected). */
+interface Props { label: string; sub?: string; pct?: number; value?: string; pattern?: 'solid1' | 'solid2' | 'hatch' | 'dots'; wallPct?: number; wallValue?: string }
+const { label, sub, pct = 0, value = '—', pattern = 'solid1', wallPct, wallValue } = Astro.props;
 const fillCls = {
   solid1: 'bg-arm-1',
   solid2: 'bg-arm-2',
@@ -9,7 +9,14 @@ const fillCls = {
   dots: 'bg-[radial-gradient(circle,var(--color-arm-4)_0_1.5px,transparent_2px)] bg-[length:8px_8px]',
 } as const;
 ---
-<div class="grid grid-cols-1 gap-2 sm:grid-cols-[11rem_minmax(0,1fr)_9rem] sm:items-center sm:gap-4">
+<div
+  class="grid grid-cols-1 gap-2 sm:grid-cols-[11rem_minmax(0,1fr)_9rem] sm:items-center sm:gap-4"
+  data-bench-bar={wallValue !== undefined ? '' : undefined}
+  data-tokens-pct={wallValue !== undefined ? String(pct) : undefined}
+  data-wall-pct={wallValue !== undefined ? String(wallPct ?? 0) : undefined}
+  data-tokens-value={wallValue !== undefined ? value : undefined}
+  data-wall-value={wallValue}
+>
   <p class="font-sans text-small font-semibold text-ink-100">{label}{sub && <span class="block text-caption font-normal text-ink-300">{sub}</span>}</p>
   <div class="relative h-7 rounded-full border border-line bg-fill-ghost p-[3px]" aria-hidden="true">
     {pct > 0 && <div class={`${fillCls[pattern]} h-full rounded-full border border-ink-200 transition-[width] duration-[600ms] ease-standard motion-reduce:transition-none`} style={`width:${Math.max(pct, 2)}%`}></div>}
