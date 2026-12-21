@@ -4,8 +4,8 @@ Proved HTTP/1.1 message handling in `.rt`, for linux-x64 (glibc)
 only: request parsing, JSON-body gating through the E07 JSON
 core, and response building. The transport (accept loop, socket
 I/O) is **not** in this core and is unproved on either path; it
-is E09-S03 on the native std-net path (Path A, see
-`docs/gates/M7-stdnet.md`). Only the parse, build and validate
+is E09-S03 in `transport/` on the native std-net path (Path A,
+see `docs/gates/M7-stdnet.md`). Only the parse, build and validate
 functions here carry proofs.
 
 ## Layout
@@ -29,6 +29,14 @@ functions here carry proofs.
   the trailer root defines `JsonError` just like the JSON core's
   own entry. `core/check/proofs/` answers both cores' loop
   givens in that single-crate layout.
+- `transport/` — E09-S03 server and client binaries
+  (`transport/server`, `transport/client`, native std-net,
+  unconfined socket I/O; they build as the default checked
+  targets and call only the proved core above). One connection
+  at a time, one request per connection. See
+  `transport/run-sandbox.sh` (the one-sandbox-invocation
+  harness: server + `curl` + client) and
+  `samples/http-backend/README.md` for the 5-route table.
 - `harness/`, `test/`, `test-data/` — test tooling (not shipped;
   `harness/` is a `proved = False` test binary outside every
   package, the `rt-libs/json/harness` precedent).
