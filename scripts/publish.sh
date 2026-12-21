@@ -20,6 +20,10 @@
 #   .metadata_never_index  local indexer marker
 #   CLAUDE.md              auto-generated internal agent context (stale,
 #                          points at .iftech/; regenerated locally as needed)
+#   jeeves/train/data/pairs.jsonl
+#                          verbatim upstream-derived training data; committed
+#                          once (25902e9), replaced by pairs.manifest.json +
+#                          a regeneration recipe, never published
 #
 # Commit messages are rewritten by a message callback that replaces internal
 # harness persona/tool names with neutral words (ironman/spiderman/thor/
@@ -180,6 +184,7 @@ git filter-repo --force --quiet \
   --path .cache/ \
   --path .metadata_never_index \
   --path CLAUDE.md \
+  --path jeeves/train/data/pairs.jsonl \
   --path-glob 'glob:**/__pycache__/**' \
   --prune-empty always \
   --replace-refs delete-no-add \

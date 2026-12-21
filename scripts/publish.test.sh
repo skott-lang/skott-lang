@@ -7,7 +7,8 @@
 #              exempt fixture, and persona/home bytes inside a binary blob
 #              -> scan must FAIL and name every mechanism.
 #   clean repo: only the exact exempt AKIA fixture, an .env.example, and a
-#              benign binary blob -> scan must pass with 0 hits.
+#              benign binary blob -> scan must pass with 0 hits; a >5 MB
+#              jeeves/train/data/pairs.jsonl in history is cut by the filter.
 #
 # All hunted literals below are assembled at runtime from pieces, so this
 # file itself stays clean under the very scan it tests (no contiguous
@@ -78,7 +79,14 @@ printf '%s\n' "$AKIA_FIX" > "$CLEAN/packages/cli/test/cli-surface.test.ts"
 rm "$CLEAN/.keep-fixture"
 printf 'EXAMPLE=1\n' > "$CLEAN/.env.example"
 printf 'x\0plain-bytes\0y' > "$CLEAN/blob.bin"
+# Cut-path case: the training pairs file is >5 MB and was committed once,
+# then removed. It must be cut from history, not trip (or pass) the scan.
+mkdir -p "$CLEAN/jeeves/train/data"
+head -c 5500000 /dev/zero | tr '\0' 'x' > "$CLEAN/jeeves/train/data/pairs.jsonl"
 commit_all "$CLEAN" "clean commit"
+rm "$CLEAN/jeeves/train/data/pairs.jsonl"
+printf 'lock\n' > "$CLEAN/jeeves/train/data/pairs.manifest.json"
+commit_all "$CLEAN" "replace training pairs with a manifest"
 
 CLEAN_OUT="$(bash "$PUBLISH" --dry-run "$CLEAN" 2>&1)"
 case "$CLEAN_OUT" in
