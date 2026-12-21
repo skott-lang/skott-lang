@@ -35,7 +35,13 @@ export const CONFIG_KEYS = [
   "jeeves.apiKeyEnv",
   "escalation.provider",
   "escalation.apiKeyEnv",
+  "host.role",
 ] as const;
+
+/** Host role for role-aware `skott doctor` (E03-S11 AC5 follow-up): build hosts fail on missing Bazel/toolchain rows; run hosts report them n/a and never offer unsandboxed mode. Set on a host by scripts/install-remote.sh --role. */
+export type HostRole = "build" | "run";
+
+export const HOST_ROLES: readonly HostRole[] = ["build", "run"];
 export type ConfigKey = (typeof CONFIG_KEYS)[number];
 
 // Env-var REFERENCES must be conventional SHOUTY_SNAKE names: a
@@ -120,6 +126,7 @@ function renderConfig(values: Map<string, string>): string {
     ["ssh", ["alias"]],
     ["jeeves", ["endpoint", "model", "apiKeyEnv"]],
     ["escalation", ["provider", "apiKeyEnv"]],
+    ["host", ["role"]],
   ];
   const lines: string[] = [];
   for (const [section, keys] of sections) {
@@ -164,6 +171,22 @@ export function readUserConfig(homeDir: string): Map<string, string> | null {
   return read.status === "ok" ? read.values : null;
 }
 
+/**
+ * This host's role from `host.role` (default "build" — the stricter
+ * verdict: build rows fail doctor). Missing config/key, an
+ * unreadable config, or a hand-edited bogus value all resolve to
+ * "build" (logged, value never echoed) so a run host can never be
+ * silently misclassified by a typo'd file read.
+ */
+export function readHostRole(homeDir: string): HostRole {
+  const read = readUserConfigDetailed(homeDir);
+  if (read.status !== "ok") return "build";
+  const role = read.values.get("host.role");
+  if (role === "run" || role === "build") return role;
+  if (role !== undefined) console.error("[cli.config] host.role in config is not build|run; doctor defaults to build role");
+  return "build";
+}
+
 function writeUserConfig(homeDir: string, values: Map<string, string>): void {
   const path = configPath(homeDir);
   mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -204,6 +227,9 @@ export function validateConfigSet(key: string, value: string): string | null {
   }
   if (looksLikeSecretValue(value, key)) {
     return `config set refused: value for ${key} looks like a plaintext secret (long random-looking value / known secret prefix); reference it by env-var name (jeeves.apiKeyEnv) instead — nothing was written`;
+  }
+  if (key === "host.role" && !(HOST_ROLES as readonly string[]).includes(value)) {
+    return `config set refused: host.role must be "build" or "run", got ${JSON.stringify(value)}`;
   }
   if (key === "ssh.alias" && !/^[A-Za-z0-9._-]+(@[A-Za-z0-9._-]+)?$/.test(value)) {
     return `config set refused: ssh.alias ${JSON.stringify(value)} is not a safe user@host or ssh alias`;

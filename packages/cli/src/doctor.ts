@@ -1,4 +1,5 @@
 import { defaultDoctorSeams, runDoctor, type DoctorResult, type DoctorSeams } from "@skott-lang/compiler-adapter";
+import { readHostRole, resolveHome } from "./config.ts";
 
 /** Render a doctor result as ok/fail lines with fix hints for failures. */
 export function renderDoctor(result: DoctorResult): string {
@@ -13,16 +14,21 @@ export function renderDoctor(result: DoctorResult): string {
 
 /**
  * `skott doctor`: read-only preflight; exit 3 on any fail.
- * Under `--json` (E03-S11 AC2) stdout carries one NDJSON event per
- * check and the human render goes to stderr (the final object is
- * emitted by the caller in index.ts).
+ * Role-aware (E03-S11 AC5 follow-up): the host role comes from
+ * `host.role` in ~/.config/skott/config.toml (set by
+ * scripts/install-remote.sh --role; default build) unless the
+ * caller's seams pin one. Under `--json` (E03-S11 AC2) stdout
+ * carries one NDJSON event per check and the human render goes to
+ * stderr (the final object is emitted by the caller in index.ts).
  */
 export async function runDoctorCommand(
-  seams: DoctorSeams = defaultDoctorSeams(),
+  seams?: DoctorSeams,
   writeOut: (text: string) => void = (t) => console.log(t),
   opts: { json?: boolean; writeErr?: (text: string) => void } = {},
 ): Promise<number> {
-  const result = await runDoctor(seams);
+  const role = seams?.hostRole ?? readHostRole(resolveHome(process.env));
+  const effective: DoctorSeams = seams === undefined ? defaultDoctorSeams(process.env.PATH ?? "", [], role) : { ...seams, hostRole: seams.hostRole ?? role };
+  const result = await runDoctor(effective);
   if (opts.json === true) {
     for (const c of result.checks) {
       writeOut(JSON.stringify({ event: "doctor-check", id: c.id, label: c.label, ok: c.ok, detail: c.detail, ...(c.hint !== undefined ? { hint: c.hint } : {}) }));

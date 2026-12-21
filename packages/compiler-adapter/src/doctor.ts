@@ -1,7 +1,8 @@
 import { existsSync, readFileSync, readdirSync, statSync, statfsSync } from "node:fs";
 import { homedir, totalmem } from "node:os";
 import { join } from "node:path";
-import { captureReadonly, kernelAtLeastRunFloor, probeSandbox, RUN_KERNEL_FLOOR, unsandboxedAvailable, whichInPath, type SandboxProbe } from "@skott-lang/policy-sandbox";
+import { captureReadonly, kernelAtLeastRunFloor, probeSandbox, RUN_KERNEL_FLOOR, unsandboxedAvailable, whichInPath, type HostRole, type SandboxProbe } from "@skott-lang/policy-sandbox";
+export type { HostRole } from "@skott-lang/policy-sandbox";
 export type { SandboxProbe } from "@skott-lang/policy-sandbox";
 
 /**
@@ -22,11 +23,15 @@ export interface DoctorResult {
   checks: DoctorCheck[];
   ok: boolean;
   exitCode: 0 | 3;
-  /** AC5: the unsandboxed fallback branch exists only when the sandbox probe failed. */
+  /** Host role this verdict was computed for (E03-S11 AC5 follow-up). */
+  hostRole: HostRole;
+  /** AC5: the unsandboxed fallback branch exists only on build hosts when the sandbox probe failed; always false on run hosts (run is never unsandboxed). */
   unsandboxedAvailable: boolean;
 }
 
 export interface DoctorSeams {
+  /** Host role: "build" (default) keeps every toolchain row gating; "run" reports build-only rows n/a and never offers unsandboxed mode. */
+  hostRole?: HostRole;
   totalMemBytes: () => number;
   detectAvx2: () => boolean;
   freeDiskBytes: (path: string) => number;
@@ -72,9 +77,10 @@ export function dirSizeBytes(dir: string, maxEntries = 20_000): number {
 
 const GIB = 1024 ** 3;
 
-export function defaultDoctorSeams(pathEnv: string = process.env.PATH ?? "", extraDirs: readonly string[] = []): DoctorSeams {
+export function defaultDoctorSeams(pathEnv: string = process.env.PATH ?? "", extraDirs: readonly string[] = [], hostRole: HostRole = "build"): DoctorSeams {
   const dirs = [join(homedir(), ".cargo", "bin"), ...extraDirs];
   return {
+    hostRole,
     totalMemBytes: () => totalmem(),
     detectAvx2: detectAvx2Default,
     freeDiskBytes: (path) => {
@@ -83,7 +89,7 @@ export function defaultDoctorSeams(pathEnv: string = process.env.PATH ?? "", ext
     },
     which: (name) => whichInPath(name, pathEnv, dirs),
     diskPath: homedir(),
-    sandboxProbe: () => probeSandbox(),
+    sandboxProbe: () => probeSandbox({ role: hostRole }),
   };
 }
 
@@ -109,6 +115,18 @@ function detectAvx2Default(): boolean {
 export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Promise<DoctorResult> {
   const checks: DoctorCheck[] = [];
   const push = (c: DoctorCheck) => checks.push(c);
+  // Role-aware verdict (E03-S11 AC5 follow-up): a run host has no
+  // compiler by design, so build-only rows (bazelisk, rustup,
+  // Bazel-in-bwrap) report n/a there instead of failing doctor;
+  // every run-tier/userns/bwrap/floor row gates on both roles.
+  const role: HostRole = seams.hostRole ?? "build";
+  const isRun = role === "run";
+  push({
+    id: "host-role",
+    label: "host role",
+    ok: true,
+    detail: isRun ? "run host (no compiler by design; build rows n/a)" : "build host",
+  });
 
   const ramGiB = seams.totalMemBytes() / GIB;
   push({
@@ -160,8 +178,8 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
   push({
     id: "bazelisk",
     label: "bazelisk",
-    ok: bazelisk !== null,
-    detail: bazelisk !== null ? bazelisk : "bazelisk/bazel not on PATH",
+    ok: isRun || bazelisk !== null,
+    detail: isRun ? "n/a (run host)" : bazelisk !== null ? bazelisk : "bazelisk/bazel not on PATH",
     hint: "install bazelisk (https://github.com/bazelbuild/bazelisk/releases)",
   });
 
@@ -169,8 +187,8 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
   push({
     id: "rustup",
     label: "rustup",
-    ok: rustup !== null,
-    detail: rustup !== null ? rustup : "rustup not on PATH",
+    ok: isRun || rustup !== null,
+    detail: isRun ? "n/a (run host)" : rustup !== null ? rustup : "rustup not on PATH",
     hint: "install rustup (https://rustup.rs) — the compiler bootstrap needs it",
   });
 
@@ -207,7 +225,7 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
   // E03-S03 AC4: sandbox probes — userns, AppArmor setting, bwrap
   // version (+ required flags), kernel, Bazel-in-bwrap smoke. Any
   // failure fails doctor (exit 3) and makes check/build refuse.
-  const probe = (seams.sandboxProbe ?? (() => probeSandbox()))();
+  const probe = (seams.sandboxProbe ?? (() => probeSandbox({ role })))();
   push({
     id: "sandbox-userns",
     label: "sandbox userns",
@@ -244,9 +262,9 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
   push({
     id: "sandbox-bazel-smoke",
     label: "sandbox Bazel-in-bwrap",
-    ok: probe.bazelInBwrap,
-    detail: probe.bazelInBwrap ? "bazel runs inside bwrap --unshare-net" : "bazel-in-bwrap smoke failed or bazel missing (run hosts need no Bazel; see run-tier row)",
-    hint: "install bazel and verify `bwrap --unshare-net … bazel --version` exits 0 — build hosts only; a pure run host (r141) legitimately fails this row",
+    ok: isRun || probe.bazelInBwrap,
+    detail: isRun ? "n/a (run host)" : probe.bazelInBwrap ? "bazel runs inside bwrap --unshare-net" : "bazel-in-bwrap smoke failed or bazel missing",
+    hint: "install bazel and verify `bwrap --unshare-net … bazel --version` exits 0 (build hosts only)",
   });
   // E03-S11 AC5: run-tier sandbox (userns+bwrap+run argv, no Bazel)
   // and the 6.18 run floor, listed on every Linux host.
@@ -284,5 +302,8 @@ export async function runDoctor(seams: DoctorSeams = defaultDoctorSeams()): Prom
   });
 
   const ok = checks.every((c) => c.ok);
-  return { checks, ok, exitCode: ok ? 0 : 3, unsandboxedAvailable: unsandboxedAvailable(probe) };
+  // Run hosts never offer unsandboxed mode (no compiler there, and
+  // `skott run` is never unsandboxed) — even when the build-role
+  // probe verdict is false, which is the normal run-host state.
+  return { checks, ok, exitCode: ok ? 0 : 3, hostRole: role, unsandboxedAvailable: isRun ? false : unsandboxedAvailable(probe) };
 }

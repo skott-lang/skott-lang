@@ -226,7 +226,7 @@ test("doctor: all probes ok -> exit 0 (AC2)", async () => {
   assert.equal(result.exitCode, 0);
   assert.deepEqual(
     result.checks.map((c) => c.id),
-    ["ram", "avx2", "disk", "bash-coreutils", "bazelisk", "rustup", "systemd-run", "tool-rsync", "tool-flock", "tool-setsid", "prlimit", "sandbox-userns", "sandbox-apparmor", "sandbox-bwrap", "sandbox-kernel", "sandbox-bazel-smoke", "sandbox-run-tier", "run-floor", "compiler-cache"],
+    ["host-role", "ram", "avx2", "disk", "bash-coreutils", "bazelisk", "rustup", "systemd-run", "tool-rsync", "tool-flock", "tool-setsid", "prlimit", "sandbox-userns", "sandbox-apparmor", "sandbox-bwrap", "sandbox-kernel", "sandbox-bazel-smoke", "sandbox-run-tier", "run-floor", "compiler-cache"],
   );
   assert.equal(result.unsandboxedAvailable, false, "sandbox healthy: no unsandboxed fallback (AC5)");
   const floor = result.checks.find((c) => c.id === "run-floor");
@@ -244,6 +244,55 @@ test("doctor: simulated unshare denial fails the sandbox probes -> exit 3, unsan
   assert.equal(result.checks.find((c) => c.id === "sandbox-userns")?.ok, false);
   assert.equal(result.checks.find((c) => c.id === "sandbox-bazel-smoke")?.ok, false);
   assert.equal(result.unsandboxedAvailable, true);
+});
+
+const RUN_HOST_PROBE = { ...HEALTHY_PROBE, ok: false, okBuild: false, okRun: true, bazelInBwrap: false };
+
+test("doctor run role: build-only rows are n/a (run host), exit 0, unsandboxed never available", async () => {
+  const result = await runDoctor(
+    doctorSeams({
+      hostRole: "run",
+      sandboxProbe: () => RUN_HOST_PROBE,
+      which: (name) => (name === "bazelisk" || name === "bazel" || name === "rustup" ? null : `/usr/bin/${name}`),
+    }),
+  );
+  assert.equal(result.hostRole, "run");
+  assert.match(result.checks.find((c) => c.id === "host-role")?.detail ?? "", /run/);
+  for (const id of ["bazelisk", "rustup", "sandbox-bazel-smoke"]) {
+    const row = result.checks.find((c) => c.id === id);
+    assert.equal(row?.ok, true, `${id} must not fail a run host`);
+    assert.match(row?.detail ?? "", /n\/a \(run host\)/, id);
+  }
+  assert.equal(result.checks.find((c) => c.id === "sandbox-run-tier")?.ok, true);
+  assert.equal(result.ok, true);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.unsandboxedAvailable, false, "run is never unsandboxed, even though the build probe fails");
+});
+
+test("doctor run role: userns/bwrap failure still fails closed exit 3, unsandboxed still no", async () => {
+  for (const probe of ["userns" as const, "bwrap" as const]) {
+    const broken = probe === "userns"
+      ? { ...RUN_HOST_PROBE, okRun: false, userns: false }
+      : { ...RUN_HOST_PROBE, okRun: false, bwrapPath: null, bwrapVersion: null };
+    const result = await runDoctor(doctorSeams({ hostRole: "run", sandboxProbe: () => broken }));
+    assert.equal(result.exitCode, 3, probe);
+    assert.equal(result.checks.find((c) => c.id === (probe === "userns" ? "sandbox-userns" : "sandbox-bwrap"))?.ok, false, probe);
+    assert.equal(result.checks.find((c) => c.id === "sandbox-run-tier")?.ok, false, probe);
+    assert.equal(result.unsandboxedAvailable, false, `${probe}: run hosts never report unsandboxed available`);
+  }
+});
+
+test("doctor build role (default): missing Bazel still fails exit 3", async () => {
+  const result = await runDoctor(
+    doctorSeams({
+      sandboxProbe: () => RUN_HOST_PROBE,
+      which: (name) => (name === "bazelisk" || name === "bazel" || name === "rustup" ? null : `/usr/bin/${name}`),
+    }),
+  );
+  assert.equal(result.hostRole, "build");
+  assert.equal(result.exitCode, 3);
+  assert.equal(result.checks.find((c) => c.id === "sandbox-bazel-smoke")?.ok, false);
+  assert.equal(result.checks.find((c) => c.id === "bazelisk")?.ok, false);
 });
 
 test("doctor: AVX2 missing -> fail with hint and exit 3 (AC2, the Mac case)", async () => {

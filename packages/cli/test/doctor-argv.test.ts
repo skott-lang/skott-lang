@@ -96,6 +96,7 @@ test("doctor render: ok/fail lines carry hints and the exit-3 summary (AC2)", ()
   const text = renderDoctor({
     ok: false,
     exitCode: 3,
+    hostRole: "build",
     unsandboxedAvailable: true,
     checks: [
       { id: "ram", label: "RAM", ok: true, detail: "64.0 GiB (need >= 32 GiB)" },
@@ -108,7 +109,7 @@ test("doctor render: ok/fail lines carry hints and the exit-3 summary (AC2)", ()
 });
 
 test("doctor render: unsandboxed mode line yes/no (E03-S03 AC5)", () => {
-  const base = { ok: true, exitCode: 0 as const, checks: [] };
+  const base = { ok: true, exitCode: 0 as const, hostRole: "build" as const, checks: [] };
   assert.match(renderDoctor({ ...base, unsandboxedAvailable: true }), /unsandboxed mode available: yes/);
   assert.match(renderDoctor({ ...base, unsandboxedAvailable: false }), /unsandboxed mode available: no/);
 });

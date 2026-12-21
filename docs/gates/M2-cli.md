@@ -128,3 +128,76 @@ available: yes` (build-role honest).
 Note the behaviour change: r38 doctor now exits 3 (run-floor row)
 where it previously exited 0 — the row is honest about `run`, the
 build-host rows are unaffected.
+
+### AC5 follow-up (MAIN verify defect): role-aware doctor
+
+MAIN verified the routed run (Mac → r38 build → r141 run, grades
+table, exit 0) but found r141 `skott doctor` still exiting 3 on
+the build-only rows. Doctor is now role-aware end to end: the
+role comes from `host.role` (`build`|`run`, default `build`) in
+`~/.config/skott/config.toml`, set by
+`scripts/install-remote.sh <host> --role build|run` (applied on
+both the install and no-change paths). On a run host the
+build-only rows (`bazelisk`, `rustup`, `sandbox Bazel-in-bwrap`)
+report `n/a (run host)` and do not fail; run-tier/userns/bwrap/
+run-floor rows still gate fail-closed; `unsandboxed mode
+available` is always `no` on a run host. Reinstalled:
+r141 `--role run`, r38 `--role build`. Fresh reports:
+
+**r141 (run role)** — all rows ok, `DOCTOR_EXIT=0`:
+
+```
+ok    host role: run host (no compiler by design; build rows n/a)
+ok    RAM: 62.7 GiB (need >= 32 GiB)
+ok    AVX2: AVX2 present
+ok    free disk: 54.5 GiB free at ~skott (need >= 32 GiB)
+ok    bash/coreutils: bash at /usr/bin/bash; coreutils present
+ok    bazelisk: n/a (run host)
+ok    rustup: n/a (run host)
+ok    systemd-run: /usr/bin/systemd-run
+ok    rsync: /usr/bin/rsync
+ok    flock: /usr/bin/flock
+ok    setsid: /usr/bin/setsid
+ok    prlimit: /usr/bin/prlimit
+ok    sandbox userns: unprivileged user namespaces work
+ok    sandbox AppArmor: apparmor_restrict_unprivileged_userns = 0
+ok    sandbox bwrap: bubblewrap 0.9.0 at /usr/bin/bwrap; missing flags: none
+ok    sandbox kernel: linux kernel 7.0.0-29-generic
+ok    sandbox Bazel-in-bwrap: n/a (run host)
+ok    sandbox run-tier (no Bazel needed): userns+bwrap run-tier argv works (run host ready)
+ok    run floor (kernel >= 6.18): kernel 7.0.0-29-generic meets the 6.18 run floor
+ok    compiler cache size: 0.0 MiB at ~skott/.cache/skott/compilers
+unsandboxed mode available: no
+doctor: all checks ok
+→ exit 0
+```
+
+**r38 (build role)** — unchanged behaviour: every row ok except
+`run floor` (kernel 5.15 < 6.18) → exit 3, `unsandboxed mode
+available: no` (sandbox healthy), bazel rows real:
+
+```
+ok    host role: build host
+ok    RAM: 125.5 GiB (need >= 32 GiB)
+ok    AVX2: AVX2 present
+ok    free disk: 76.0 GiB free at ~skott (need >= 32 GiB)
+ok    bash/coreutils: bash at /usr/bin/bash; coreutils present
+ok    bazelisk: /data/skott/toolchain/bin/bazel
+ok    rustup: /data/skott/toolchain/cargo/bin/rustup
+ok    systemd-run: /usr/bin/systemd-run
+ok    rsync: /usr/bin/rsync
+ok    flock: /usr/bin/flock
+ok    setsid: /usr/bin/setsid
+ok    prlimit: /usr/bin/prlimit
+ok    sandbox userns: unprivileged user namespaces work
+ok    sandbox AppArmor: apparmor_restrict_unprivileged_userns = absent
+ok    sandbox bwrap: bubblewrap 0.6.1 at /usr/bin/bwrap; missing flags: none
+ok    sandbox kernel: linux kernel 5.15.0-208-generic
+ok    sandbox Bazel-in-bwrap: bazel runs inside bwrap --unshare-net
+ok    sandbox run-tier (no Bazel needed): userns+bwrap run-tier argv works (run host ready)
+fail  run floor (kernel >= 6.18): kernel 5.15.0-208-generic is below the 6.18 run floor — skott run routes to the configured run host or exits 3 — hint: executed programs need kernel >= 6.18 (R02); on r38 (5.15) set [remote].runHost to r141
+ok    compiler cache size: 106.7 MiB at ~skott/.cache/skott/compilers
+unsandboxed mode available: no
+doctor: failures above (exit 3) — fix hints shown
+→ exit 3
+```

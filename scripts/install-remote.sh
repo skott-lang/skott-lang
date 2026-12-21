@@ -1,5 +1,8 @@
 #!/usr/bin/env bash
-# install-remote.sh <user@host|ssh-alias> — E03-S05 AC8.
+# install-remote.sh <user@host|ssh-alias> [--role build|run] — E03-S05 AC8.
+# --role (default build) is recorded on the host as host.role in
+# ~/.config/skott/config.toml via the installed CLI; `skott doctor`
+# is role-aware from it (run hosts: build rows n/a, unsandboxed no).
 #
 # The Linux SEA (E02-S10) does not exist yet, so this uses the AC8
 # fallback: rsync the built tree to ~skott/skott-install on the host,
@@ -14,7 +17,22 @@
 # Never root: everything runs as the ssh user (skott).
 set -euo pipefail
 
-HOST="${1:?usage: scripts/install-remote.sh <user@host|ssh-alias>}"
+HOST="${1:?usage: scripts/install-remote.sh <user@host|ssh-alias> [--role build|run]}"
+shift
+ROLE="build"
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --role)
+      [ $# -ge 2 ] || { echo "install-remote: --role needs a value (build|run)" >&2; exit 2; }
+      ROLE="$2"; shift 2 ;;
+    *)
+      echo "install-remote: unknown argument: $1 (usage: scripts/install-remote.sh <user@host|ssh-alias> [--role build|run])" >&2; exit 2 ;;
+  esac
+done
+case "$ROLE" in
+  build|run) ;;
+  *) echo "install-remote: --role must be build or run, got: $ROLE" >&2; exit 2 ;;
+esac
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
@@ -92,6 +110,12 @@ WRAP
   rm -f "$WRAPPER"
   echo "install-remote: installed on $HOST"
 fi
+
+# Record the host role on BOTH paths (install and no-change): a
+# re-run with a new --role must take effect without a reinstall.
+# Uses the installed CLI's direct config surface (no TTY gate).
+echo "install-remote: setting host.role=$ROLE on $HOST …"
+ssh_host "\$HOME/bin/skott config set host.role $ROLE"
 
 echo "install-remote: verifying as skott (\$HOME/bin/skott version --json)…"
 ssh_host '$HOME/bin/skott version --json'

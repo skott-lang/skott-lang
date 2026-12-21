@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { test } from "node:test";
 import { VersionInfoSchema } from "../../protocol/src/index.ts";
 import { defaultGateSeams, resetUnsafeConfirmationForTests, type GateSeams } from "../../policy-sandbox/src/index.ts";
-import { looksLikeSecretValue, runConfigCommand, shannonEntropy } from "../src/config.ts";
+import { looksLikeSecretValue, readHostRole, runConfigCommand, shannonEntropy } from "../src/config.ts";
 import { runDoctorCommand } from "../src/doctor.ts";
 import { EXIT_CODES, mapProgrammeExit } from "../src/exit-codes.ts";
 import { main } from "../src/index.ts";
@@ -401,6 +401,18 @@ test("config: set refuses on unreadable existing config instead of overwriting i
   assert.equal(result.exit, 3);
   assert.match(result.lines.join("\n"), /cannot read|unreadable/i);
   assert.ok(existsSync(join(home, ".config", "skott", "config.toml")), "existing entry untouched (still a directory, no fresh overwrite)");
+});
+
+test("config: host.role round-trips build|run, bogus refused, readHostRole defaults build (AC5 role-aware doctor)", () => {
+  const home = mkdtempSync(join(tmpdir(), "skott-home-role-"));
+  assert.equal(readHostRole(home), "build", "missing config defaults to build (stricter)");
+  assert.equal(runConfigCommand({ paths: ["set", "host.role", "run"], homeDir: home }).exit, 0);
+  assert.equal(readHostRole(home), "run");
+  assert.match(readFileSync(join(home, ".config", "skott", "config.toml"), "utf8"), /\[host\]\nrole = "run"/);
+  assert.equal(runConfigCommand({ paths: ["set", "host.role", "bogus"], homeDir: home }).exit, 2);
+  assert.equal(readHostRole(home), "run", "rejected set writes nothing");
+  assert.equal(runConfigCommand({ paths: ["set", "host.role", "build"], homeDir: home }).exit, 0);
+  assert.equal(readHostRole(home), "build");
 });
 
 test("config: apiKeyEnv must be an env-var NAME; unknown keys and missing config exit defined codes (AC4)", async () => {
