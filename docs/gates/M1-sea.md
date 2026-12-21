@@ -31,23 +31,30 @@ Builder: `packages/cli/scripts/build-sea.mjs`
 devDependencies (and at the root). Sentinel fuse:
 `NODE_SEA_FUSE_fce680ab2cc467b6e072b8b5df1996b2`.
 
-- **linux-x64** — built on r38 (Ubuntu 22.04.5, `/usr/local/bin/node`
-  v22.23.1, as the unprivileged `skott` user under `nice -n 15`, work
-  dir `/data/skott-run/e02s10/`). Injection:
+Both targets are built with the ONE `.nvmrc` pin, Node v22.23.4
+(`build-sea.mjs` refuses any other resolved `node --version`):
+
+- **linux-x64** — built on r38 (Ubuntu 22.04.5, glibc 2.35, as the
+  unprivileged `skott` user under `nice -n 15`, work dir
+  `/data/skott-run/e02s10/work2/`). The official
+  `node-v22.23.4-linux-x64.tar.xz` was fetched there (sha256
+  `1805bcd35e6815559bd2eb97db438d3fdb0eb3a5e6a977b7c1badca76337e9ce`
+  verified against `SHASUMS256.txt`) and passed with `--node`; r38's
+  system Node v22.23.1 was neither used nor changed. Injection:
   `postject <bin> NODE_SEA sea.blob --sentinel-fuse NODE_SEA_FUSE_…`.
-  Result (121 MB): `skott version --json` →
+  Result (126,225,600 bytes): `skott version --json` →
   `{"version":"0.1.0","schemaVersion":1}`, exit 0.
-- **darwin-arm64** — built locally on this Mac (macOS 26.7, arm64) with
-  the pinned Node v22.23.3 darwin-arm64 binary fetched into
-  `/tmp/skott-node22/` (tarball sha256
-  `23b25245dcfb9af7262f8ff142e9e2e0af025368117329e7a7458a51e5922f53`
+- **darwin-arm64** — built locally on this Mac (macOS 26.7, arm64)
+  with the same pinned Node v22.23.4 darwin-arm64 binary fetched
+  into `/tmp/skott-node-22.23.4-darwin-arm64/` (tarball sha256
+  `037650d0839f457747396f052073fb48333d31bf5abd3c98b74da20d89ebb1ad`
   verified against `SHASUMS256.txt`; system Node 26 untouched).
-  Same `.nvmrc` pin (22.23.3) as CI. Injection: signature removed,
+  Injection: signature removed,
   `postject <bin> NODE_SEA_BLOB sea.blob --macho-segment-name
 NODE_SEA --sentinel-fuse NODE_SEA_FUSE_…`, then `codesign --sign -`.
-  Result (108 MB): `skott version --json` →
-  `{"version":"0.1.0","schemaVersion":1}`, and `codesign -v` exits 0
-  (ad-hoc signature valid).
+  Result (113,359,280 bytes): `skott version --json` →
+  `{"version":"0.1.0","schemaVersion":1}`, exit 0, and
+  `codesign -v` exits 0 (ad-hoc signature valid).
 
 Two postject/Node-22.23 quirks were found empirically and are encoded
 in `build-sea.mjs`: (1) alpha.6 looks for the legacy
@@ -64,15 +71,16 @@ darwin-arm64; pinned Node via `.nvmrc`; bundle → SEA build → version
 smoke → `codesign -v` on macOS). Artefacts are CI-smoke only and are
 not uploaded to a GitHub Release.
 
-Note on the pin: CI and the darwin build use `.nvmrc` Node 22.23.3;
-the linux proof above used r38's host Node 22.23.1 (same 22.23.x
-line) because the Linux SEA must be built on Ubuntu 22.04.
-`build-sea.mjs` now ENFORCES the pin (cap E02-S10): it refuses any
-resolved `node --version` other than the `.nvmrc` pin before writing
-anything, so a rebuild on r38 must first fetch the pinned Node
-22.23.3 linux-x64 binary into a temp dir (as the darwin build did)
-and pass it with `--node`; the 22.23.1 proof above predates the
-enforcement.
+Note on the pin: ONE version for both targets — the `.nvmrc` pin
+(22.23.4 since f4ef51a). `build-sea.mjs` ENFORCES it (cap E02-S10):
+it refuses any resolved `node --version` other than the `.nvmrc`
+pin before writing anything, so each host fetches the pinned
+binary into a temp/work dir (sha256-verified, system Node untouched)
+and passes it with `--node`. The first proof (22.23.1 linux /
+22.23.3 darwin) predates the enforcement and is superseded by the
+22.23.4 rebuild above. CI cannot drift either: `sea.yml` installs
+Node via `node-version-file: .nvmrc` and builds with no `--node`
+override, so the builder's own pin check guards the job.
 
 ## AC3 — cold start under 300 ms; no typescript in the metafile
 
@@ -80,10 +88,10 @@ enforcement.
 
 | host                               | artefact                                   | median  |
 | ---------------------------------- | ------------------------------------------ | ------- |
-| this Mac (darwin-arm64)            | SEA binary                                 | 59.4 ms |
-| this Mac                           | `dist/skott.js` (ESM, via system Node 26)  | 58.3 ms |
-| this Mac                           | `dist/skott.cjs` (CJS, via system Node 26) | 49.5 ms |
-| r38 (Ubuntu 22.04.5, `nice -n 15`) | SEA binary                                 | 79.1 ms |
+| this Mac (darwin-arm64)            | SEA binary (Node v22.23.4)                 | 45 ms   |
+| this Mac                           | `dist/skott.js` (ESM, via system Node 26)  | 67 ms   |
+| this Mac                           | `dist/skott.cjs` (CJS, via system Node 26) | 51 ms   |
+| r38 (Ubuntu 22.04.5, `nice -n 15`) | SEA binary (Node v22.23.4)                 | 83.5 ms |
 
 All medians are well under 300 ms. The `version` fast path lives in
 `src/bin.ts`, which statically imports only `./argv.ts`,

@@ -63,7 +63,7 @@ function run(file, args, label) {
 }
 
 /**
- * The one Node pin (`.nvmrc` at the repo root, e.g. `22.23.3`). The
+ * The one Node pin (`.nvmrc` at the repo root, e.g. `22.23.4`). The
  * SEA is built from a copy of the resolved Node binary, so an
  * off-pin host Node would silently produce an off-pin executable:
  * refuse unless `node --version` of the resolved binary equals the
@@ -162,7 +162,7 @@ function main() {
     // section name as `__<resource-name>`, so the resource must be
     // named NODE_SEA_BLOB (with alpha.6's default NODE_SEA the
     // section is __NODE_SEA and the SEA binary segfaults in
-    // BlobDeserializer — verified empirically on Node v22.23.3).
+    // BlobDeserializer — verified empirically on Node v22.23.4).
     // `--sentinel-fuse` is also required: alpha.6 otherwise looks
     // for the legacy POSTJECT_SENTINEL_... string, while Node
     // binaries carry NODE_SEA_FUSE_fce680ab... (verified).
