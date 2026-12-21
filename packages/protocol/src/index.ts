@@ -596,3 +596,222 @@ export const GetJobInputSchema = z.strictObject({
   limit: z.number().int().positive().optional(),
 });
 export type GetJobInput = z.infer<typeof GetJobInputSchema>;
+
+/**
+ * Benchmark result/report schemas (E05-S03, AC4/AC5). Bench artifacts
+ * version independently of the frozen v1 wire schemas above:
+ * `BENCH_SCHEMA_VERSION` is bumped on ANY field add/change to
+ * {@link BenchResultSchema} or {@link BenchReportSchema}, and the
+ * golden snapshots in `test/bench-snapshot.json` pin both the JSON
+ * Schemas and this version — adding a field without bumping the
+ * version fails the snapshot test. E06 reads these schemas.
+ */
+export const BENCH_SCHEMA_VERSION = 1 as const;
+
+const sha256Hex = z.string().regex(/^[0-9a-f]{64}$/, "sha256 must be 64 lowercase hex chars");
+const gitCommitHex = z.string().regex(/^[0-9a-f]{40}$/, "must be a full 40-hex commit id");
+
+/** The four benchmark arms (PRD E05). */
+export const BenchArmSchema = z.enum(["skott", "rt", "rattle-nomcp", "verus"]);
+export type BenchArm = z.infer<typeof BenchArmSchema>;
+
+/**
+ * Pinned toolchain checksums (AC1/AC6), recorded in `bench/manifest.json`
+ * and copied into every BenchResult. `releaseZipSha256` is the official
+ * github.com/verus-lang/verus x86-linux release zip; `binarySha256` is
+ * the extracted `verus` binary; `rustcSha256` is the rustc binary of the
+ * toolchain the pinned Verus release requires (version.json /
+ * rust-toolchain.toml), and `rustcVersionOutputSha256` is the SHA-256 of
+ * that rustc's `rustc -vV` output text.
+ */
+export const ToolchainPinsSchema = z.strictObject({
+  verus: z.strictObject({
+    version: z.string().min(1),
+    releaseZipSha256: sha256Hex,
+    binarySha256: sha256Hex,
+  }),
+  rust: z.strictObject({
+    toolchain: z.string().min(1),
+    rustcSha256: sha256Hex,
+    rustcVersionOutputSha256: sha256Hex,
+  }),
+  z3: z.strictObject({
+    version: z.string().min(1),
+    sha256: sha256Hex,
+  }),
+});
+export type ToolchainPins = z.infer<typeof ToolchainPinsSchema>;
+
+/** Token buckets of the pre-registered metric (E05-S02 AC7): total = the five buckets summed. */
+const benchTokenBucketsShape = {
+  inputUncachedTokens: z.number().int().min(0),
+  cacheWriteTokens: z.number().int().min(0),
+  cacheReadTokens: z.number().int().min(0),
+  outputTokens: z.number().int().min(0),
+  reasoningTokens: z.number().int().min(0),
+  totalTokens: z.number().int().min(0),
+};
+/** Unrefined buckets for per-bucket medians (medians of parts need not sum to the median total). */
+export const BenchMedianTokenBucketsSchema = z.strictObject(benchTokenBucketsShape);
+export type BenchMedianTokenBuckets = z.infer<typeof BenchMedianTokenBucketsSchema>;
+export const BenchTokenBucketsSchema = z
+  .strictObject(benchTokenBucketsShape)
+  .superRefine((b, ctx) => {
+    const sum = b.inputUncachedTokens + b.cacheWriteTokens + b.cacheReadTokens + b.outputTokens + b.reasoningTokens;
+    if (sum !== b.totalTokens) {
+      ctx.addIssue({ code: "custom", message: `totalTokens (${b.totalTokens}) must equal the bucket sum (${sum})` });
+    }
+  });
+export type BenchTokenBuckets = z.infer<typeof BenchTokenBucketsSchema>;
+
+/** Wall time is reported as exactly two fields (E05-S02 AC7): LLM wait plus tool time. */
+export const BenchWallTimeSchema = z.strictObject({
+  llmWaitMs: z.number().int().min(0),
+  toolTimeMs: z.number().int().min(0),
+});
+export type BenchWallTime = z.infer<typeof BenchWallTimeSchema>;
+
+/** Host load sampled when a run starts (AC3). `thresholdLoad1m` is the recorded quiet-host threshold. */
+export const HostLoadSchema = z.strictObject({
+  loadAverage1m: z.number().min(0),
+  loadAverage5m: z.number().min(0),
+  loadAverage15m: z.number().min(0),
+  thresholdLoad1m: z.number().positive(),
+});
+export type HostLoad = z.infer<typeof HostLoadSchema>;
+
+/**
+ * Which timing numbers are comparable (AC3): \`wall\` only when the run
+ * host load at start was at or below the recorded threshold; otherwise
+ * the result falls back to CPU-seconds beside wall time.
+ */
+export const BenchTimingBasisSchema = z.enum(["wall", "cpu-seconds"]);
+export type BenchTimingBasis = z.infer<typeof BenchTimingBasisSchema>;
+
+export const BenchRunStatusSchema = z.enum(["succeeded", "failed", "capped"]);
+export type BenchRunStatus = z.infer<typeof BenchRunStatusSchema>;
+
+/**
+ * One recorded benchmark cell run (AC4: runHost, buildHost, toolchain
+ * versions, harnessCommit, skottVersion, compilerRev, grammarTag are
+ * required). AC3 consistency is enforced: `timingBasis: "cpu-seconds"`
+ * requires `hostLoad` above the threshold AND `cpuSeconds`; `wall`
+ * basis forbids a recorded load above the threshold.
+ */
+export const BenchResultSchema = z
+  .strictObject({
+    schemaVersion: z.literal(BENCH_SCHEMA_VERSION),
+    resultId: z.string().min(1),
+    taskId: z.string().min(1),
+    arm: BenchArmSchema,
+    modelSnapshotId: z.string().min(1),
+    /** Independent repetition index (providers have no sampling seed). */
+    seed: z.number().int().min(0),
+    status: BenchRunStatusSchema,
+    success: z.boolean(),
+    /** Failure reasons; empty exactly when the run succeeded. */
+    failureReasons: z.array(z.string().min(1)),
+    startedAt: z.string().min(1),
+    endedAt: z.string().min(1),
+    wall: BenchWallTimeSchema,
+    cpuSeconds: z.number().min(0).optional(),
+    hostLoad: HostLoadSchema.optional(),
+    timingBasis: BenchTimingBasisSchema,
+    tokens: BenchTokenBucketsSchema,
+    runHost: z.string().min(1),
+    buildHost: z.string().min(1),
+    toolchain: ToolchainPinsSchema,
+    harnessCommit: gitCommitHex,
+    skottVersion: z.string().min(1),
+    compilerRev: gitCommitHex,
+    grammarTag: z.string().min(1),
+  })
+  .superRefine((r, ctx) => {
+    if (r.success !== (r.status === "succeeded")) {
+      ctx.addIssue({ code: "custom", path: ["success"], message: "success must be true exactly when status is succeeded" });
+    }
+    if (r.success && r.failureReasons.length > 0) {
+      ctx.addIssue({ code: "custom", path: ["failureReasons"], message: "a succeeded run carries no failure reasons" });
+    }
+    if (!r.success && r.failureReasons.length === 0) {
+      ctx.addIssue({ code: "custom", path: ["failureReasons"], message: "a failed/capped run must list its failure reasons" });
+    }
+    const above = r.hostLoad !== undefined && r.hostLoad.loadAverage1m > r.hostLoad.thresholdLoad1m;
+    if (r.timingBasis === "cpu-seconds") {
+      if (r.hostLoad === undefined) ctx.addIssue({ code: "custom", path: ["hostLoad"], message: "cpu-seconds basis requires hostLoad" });
+      else if (!above) ctx.addIssue({ code: "custom", path: ["hostLoad"], message: "cpu-seconds basis requires loadAverage1m above thresholdLoad1m" });
+      if (r.cpuSeconds === undefined) ctx.addIssue({ code: "custom", path: ["cpuSeconds"], message: "cpu-seconds basis requires cpuSeconds beside wall time" });
+    } else if (above) {
+      ctx.addIssue({ code: "custom", path: ["timingBasis"], message: "wall basis forbids a loadAverage1m above the recorded threshold; use cpu-seconds basis" });
+    }
+  });
+export type BenchResult = z.infer<typeof BenchResultSchema>;
+
+/** One failed cell run in a BenchReport, with its reasons (AC5). */
+export const BenchFailureSchema = z.strictObject({
+  resultId: z.string().min(1),
+  taskId: z.string().min(1),
+  arm: BenchArmSchema,
+  modelSnapshotId: z.string().min(1),
+  seed: z.number().int().min(0),
+  status: z.enum(["failed", "capped"]),
+  reasons: z.array(z.string().min(1)).min(1),
+});
+export type BenchFailure = z.infer<typeof BenchFailureSchema>;
+
+/**
+ * Per-cell aggregate over seeds (AC5): median/min/max of total tokens,
+ * median wall split, success count. Median bucket fields are medians
+ * of each bucket (kept unrefined: medians of parts need not sum to the
+ * median of the total).
+ */
+export const BenchCellSchema = z.strictObject({
+  taskId: z.string().min(1),
+  arm: BenchArmSchema,
+  modelSnapshotId: z.string().min(1),
+  seeds: z.number().int().min(1),
+  successCount: z.number().int().min(0),
+  medianTotalTokens: z.number().int().min(0),
+  minTotalTokens: z.number().int().min(0),
+  maxTotalTokens: z.number().int().min(0),
+  medianTokens: BenchMedianTokenBucketsSchema,
+  medianWall: BenchWallTimeSchema,
+});
+export type BenchCell = z.infer<typeof BenchCellSchema>;
+
+/**
+ * The shape of `bench/results.json` (AC5): per-cell median/min-max,
+ * failures with reasons, host(s), pins, token buckets and wall time.
+ * `timingComparability` states which numbers a reader may compare:
+ * wall numbers only under `wall`; under `cpu-seconds`/`mixed` wall
+ * medians must be read beside CPU-seconds (AC3).
+ */
+export const BenchReportSchema = z
+  .strictObject({
+    schemaVersion: z.literal(BENCH_SCHEMA_VERSION),
+    tag: z.string().min(1),
+    generatedAt: z.string().min(1),
+    runHost: z.string().min(1),
+    buildHost: z.string().min(1),
+    toolchain: ToolchainPinsSchema,
+    timingComparability: z.enum(["wall", "cpu-seconds", "mixed"]),
+    cells: z.array(BenchCellSchema),
+    failures: z.array(BenchFailureSchema),
+  })
+  .superRefine((r, ctx) => {
+    r.cells.forEach((c, i) => {
+      if (c.successCount > c.seeds) ctx.addIssue({ code: "custom", path: ["cells", i, "successCount"], message: "successCount exceeds seeds" });
+      if (!(c.minTotalTokens <= c.medianTotalTokens && c.medianTotalTokens <= c.maxTotalTokens)) {
+        ctx.addIssue({ code: "custom", path: ["cells", i], message: "min <= median <= max total tokens required" });
+      }
+    });
+  });
+export type BenchReport = z.infer<typeof BenchReportSchema>;
+
+/** JSON Schemas for the bench artifacts, snapshot-pinned in `test/bench-snapshot.json`. */
+export function benchResultJsonSchema(): Record<string, unknown> {
+  return z.toJSONSchema(BenchResultSchema) as Record<string, unknown>;
+}
+export function benchReportJsonSchema(): Record<string, unknown> {
+  return z.toJSONSchema(BenchReportSchema) as Record<string, unknown>;
+}

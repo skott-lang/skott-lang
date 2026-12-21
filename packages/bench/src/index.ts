@@ -1,2 +1,200 @@
-/** Benchmark harness. Stub; see later epics. */
+import { createHash } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import { z } from "zod";
+import {
+  ToolchainPinsSchema,
+  type BenchArm,
+  type ToolchainPins,
+} from "@skott-lang/protocol";
+
+/** Benchmark harness (E05). Run/entry points land in later E05 stories. */
 export const PACKAGE_NAME = "@skott-lang/bench" as const;
+
+/**
+ * `bench/manifest.json` (E05-S03 AC1/AC6): the pinned Verus release, the
+ * Rust toolchain that release requires, z3, the install paths on the run
+ * host, the Rattle toolchain roots (a different tree, on the build host),
+ * and the recorded quiet-host load threshold. The harness refuses to
+ * start when {@link preflightToolchainPins} finds any checksum mismatch.
+ */
+export const BENCH_MANIFEST_VERSION = 1 as const;
+
+export const ToolchainPathsSchema = z.strictObject({
+  verusBinary: z.string().min(1),
+  z3Binary: z.string().min(1),
+  /** Path of the downloaded release zip on the run host (optional check). */
+  releaseZip: z.string().min(1).optional(),
+  rustcBinary: z.string().min(1),
+  verusRustupHome: z.string().min(1),
+  verusCargoHome: z.string().min(1),
+  verusToolchain: z.string().min(1),
+  rattleRustupHome: z.string().min(1),
+  rattleCargoHome: z.string().min(1),
+  rattleToolchain: z.string().min(1),
+});
+export type ToolchainPaths = z.infer<typeof ToolchainPathsSchema>;
+
+export const BenchManifestSchema = z.strictObject({
+  manifestVersion: z.literal(BENCH_MANIFEST_VERSION),
+  hosts: z.strictObject({
+    buildHost: z.string().min(1),
+    runHost: z.string().min(1),
+  }),
+  /** Run runs at a 1-minute load above this use the CPU-seconds fallback (AC3). */
+  hostLoadThresholdLoad1m: z.number().positive(),
+  pins: ToolchainPinsSchema,
+  paths: ToolchainPathsSchema,
+});
+export type BenchManifest = z.infer<typeof BenchManifestSchema>;
+
+/** Thrown by the preflight on any pin mismatch; the run must not start. */
+export class ToolchainPinRefusal extends Error {
+  readonly mismatches: readonly string[];
+  constructor(mismatches: readonly string[]) {
+    super(`toolchain pin preflight refused the run: ${mismatches.join("; ")}`);
+    this.name = "ToolchainPinRefusal";
+    this.mismatches = mismatches;
+  }
+}
+
+export interface PinCheck {
+  label: string;
+  ok: boolean;
+  detail: string;
+}
+
+export interface PreflightOptions {
+  /** Verbatim `rustc -vV` output of the pinned toolchain; hashed and checked. Required: no version-output evidence, no run. */
+  rustcVersionOutput: string;
+  /** Injectable file hasher (tests, alternate hosts); default streams the real file. */
+  sha256File?: (path: string) => Promise<string>;
+}
+
+async function defaultSha256File(path: string): Promise<string> {
+  const bytes = await readFile(path);
+  return createHash("sha256").update(bytes).digest("hex");
+}
+
+function sha256Text(text: string): string {
+  return createHash("sha256").update(text, "utf8").digest("hex");
+}
+
+/**
+ * AC1 preflight: verify every recorded checksum (release zip when its
+ * path is present, the extracted verus binary, z3, the pinned rustc
+ * binary, and the `rustc -vV` output text) plus agreement between the
+ * pinned toolchain version and the version output. Collects ALL
+ * mismatches, then throws {@link ToolchainPinRefusal} if any check
+ * failed — a missing file or a failed read is a mismatch, never a pass.
+ */
+export async function preflightToolchainPins(
+  manifest: BenchManifest,
+  options: PreflightOptions,
+): Promise<{ checks: PinCheck[] }> {
+  const sha256File = options.sha256File ?? defaultSha256File;
+  const pins = manifest.pins;
+  const paths = manifest.paths;
+  const checks: PinCheck[] = [];
+  const fileCheck = async (label: string, path: string, want: string): Promise<void> => {
+    try {
+      const got = await sha256File(path);
+      checks.push({ label, ok: got === want, detail: got === want ? `${path} sha256 ${got}` : `${path} sha256 ${got} != pinned ${want}` });
+    } catch (error) {
+      console.error(`[bench.preflightToolchainPins] cannot read ${label} at ${path}`, error);
+      checks.push({ label, ok: false, detail: `${path} unreadable (pinned ${want})` });
+    }
+  };
+
+  if (paths.releaseZip !== undefined) {
+    await fileCheck("verus-release-zip", paths.releaseZip, pins.verus.releaseZipSha256);
+  }
+  await fileCheck("verus-binary", paths.verusBinary, pins.verus.binarySha256);
+  await fileCheck("z3-binary", paths.z3Binary, pins.z3.sha256);
+  await fileCheck("rustc-binary", paths.rustcBinary, pins.rust.rustcSha256);
+
+  const outSha = sha256Text(options.rustcVersionOutput);
+  checks.push({
+    label: "rustc-version-output",
+    ok: outSha === pins.rust.rustcVersionOutputSha256,
+    detail: outSha === pins.rust.rustcVersionOutputSha256 ? `rustc -vV sha256 ${outSha}` : `rustc -vV sha256 ${outSha} != pinned ${pins.rust.rustcVersionOutputSha256}`,
+  });
+
+  const wantVersion = pins.rust.toolchain.split("-")[0] ?? "";
+  const versionAgrees = wantVersion.length > 0 && options.rustcVersionOutput.includes(`rustc ${wantVersion}`);
+  checks.push({
+    label: "rustc-version-agreement",
+    ok: versionAgrees,
+    detail: versionAgrees ? `rustc -vV reports ${wantVersion}` : `rustc -vV does not report pinned version ${wantVersion}`,
+  });
+
+  const mismatches = checks.filter((c) => !c.ok).map((c) => `${c.label}: ${c.detail}`);
+  if (mismatches.length > 0) {
+    console.error("[bench.preflightToolchainPins] refusing to start", mismatches);
+    throw new ToolchainPinRefusal(mismatches);
+  }
+  return { checks };
+}
+
+/**
+ * AC6: the environment one arm's sandbox sees. Each arm gets exactly one
+ * toolchain root pair: the verus arm sees only the pinned Verus Rust
+ * toolchain's RUSTUP_HOME/CARGO_HOME; every other arm sees only the
+ * Rattle roots. Overlapping roots are refused (fail closed) so neither
+ * arm can ever see the other's toolchain.
+ */
+export function armToolchainEnv(manifest: BenchManifest, arm: BenchArm): Record<string, string> {
+  const p = manifest.paths;
+  const overlaps = (a: string, b: string): boolean => a === b || a.startsWith(`${b}/`) || b.startsWith(`${a}/`);
+  if (
+    overlaps(p.verusRustupHome, p.rattleRustupHome) ||
+    overlaps(p.verusCargoHome, p.rattleCargoHome) ||
+    overlaps(p.verusRustupHome, p.rattleCargoHome) ||
+    overlaps(p.verusCargoHome, p.rattleRustupHome)
+  ) {
+    throw new Error("armToolchainEnv: verus and rattle toolchain roots overlap; refusing to build an arm env (fail closed)");
+  }
+  if (arm === "verus") {
+    return {
+      RUSTUP_HOME: p.verusRustupHome,
+      CARGO_HOME: p.verusCargoHome,
+      RUSTUP_TOOLCHAIN: p.verusToolchain,
+      VERUS_BIN: p.verusBinary,
+      PATH: `${p.verusCargoHome}/bin:/usr/bin:/bin`,
+    };
+  }
+  return {
+    RUSTUP_HOME: p.rattleRustupHome,
+    CARGO_HOME: p.rattleCargoHome,
+    RUSTUP_TOOLCHAIN: p.rattleToolchain,
+    PATH: `${p.rattleCargoHome}/bin:/usr/bin:/bin`,
+  };
+}
+
+/** Parse the load averages out of `uptime` output; throws on anything malformed (boundary validation). */
+export function parseUptimeLoad(uptimeText: string): { load1m: number; load5m: number; load15m: number } {
+  const m = /load averages?:\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)\s*,\s*([0-9]+(?:\.[0-9]+)?)/.exec(uptimeText);
+  if (m === null) {
+    throw new RangeError(`parseUptimeLoad: no load average in ${JSON.stringify(uptimeText.slice(0, 120))}`);
+  }
+  const load1m = Number(m[1]);
+  const load5m = Number(m[2]);
+  const load15m = Number(m[3]);
+  if (![load1m, load5m, load15m].every((n) => Number.isFinite(n) && n >= 0)) {
+    throw new RangeError("parseUptimeLoad: load averages must be finite and non-negative");
+  }
+  return { load1m, load5m, load15m };
+}
+
+/** AC3: above the recorded threshold the CPU-seconds fallback applies. */
+export function needsCpuSecondsFallback(load1m: number, thresholdLoad1m: number): boolean {
+  if (!Number.isFinite(load1m) || load1m < 0 || !Number.isFinite(thresholdLoad1m) || thresholdLoad1m <= 0) {
+    throw new RangeError(`needsCpuSecondsFallback: invalid load ${load1m} / threshold ${thresholdLoad1m}`);
+  }
+  return load1m > thresholdLoad1m;
+}
+
+export function timingBasisForLoad(load1m: number, thresholdLoad1m: number): "wall" | "cpu-seconds" {
+  return needsCpuSecondsFallback(load1m, thresholdLoad1m) ? "cpu-seconds" : "wall";
+}
+
+export type { ToolchainPins };

@@ -1,0 +1,713 @@
+{
+  "BENCH_SCHEMA_VERSION": 1,
+  "benchResultJsonSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": {
+        "type": "number",
+        "const": 1
+      },
+      "resultId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "taskId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "arm": {
+        "type": "string",
+        "enum": [
+          "skott",
+          "rt",
+          "rattle-nomcp",
+          "verus"
+        ]
+      },
+      "modelSnapshotId": {
+        "type": "string",
+        "minLength": 1
+      },
+      "seed": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 9007199254740991
+      },
+      "status": {
+        "type": "string",
+        "enum": [
+          "succeeded",
+          "failed",
+          "capped"
+        ]
+      },
+      "success": {
+        "type": "boolean"
+      },
+      "failureReasons": {
+        "type": "array",
+        "items": {
+          "type": "string",
+          "minLength": 1
+        }
+      },
+      "startedAt": {
+        "type": "string",
+        "minLength": 1
+      },
+      "endedAt": {
+        "type": "string",
+        "minLength": 1
+      },
+      "wall": {
+        "type": "object",
+        "properties": {
+          "llmWaitMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "toolTimeMs": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "llmWaitMs",
+          "toolTimeMs"
+        ],
+        "additionalProperties": false
+      },
+      "cpuSeconds": {
+        "type": "number",
+        "minimum": 0
+      },
+      "hostLoad": {
+        "type": "object",
+        "properties": {
+          "loadAverage1m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "loadAverage5m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "loadAverage15m": {
+            "type": "number",
+            "minimum": 0
+          },
+          "thresholdLoad1m": {
+            "type": "number",
+            "exclusiveMinimum": 0
+          }
+        },
+        "required": [
+          "loadAverage1m",
+          "loadAverage5m",
+          "loadAverage15m",
+          "thresholdLoad1m"
+        ],
+        "additionalProperties": false
+      },
+      "timingBasis": {
+        "type": "string",
+        "enum": [
+          "wall",
+          "cpu-seconds"
+        ]
+      },
+      "tokens": {
+        "type": "object",
+        "properties": {
+          "inputUncachedTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "cacheWriteTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "cacheReadTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "outputTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "reasoningTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "totalTokens": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "inputUncachedTokens",
+          "cacheWriteTokens",
+          "cacheReadTokens",
+          "outputTokens",
+          "reasoningTokens",
+          "totalTokens"
+        ],
+        "additionalProperties": false
+      },
+      "runHost": {
+        "type": "string",
+        "minLength": 1
+      },
+      "buildHost": {
+        "type": "string",
+        "minLength": 1
+      },
+      "toolchain": {
+        "type": "object",
+        "properties": {
+          "verus": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "releaseZipSha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "binarySha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "version",
+              "releaseZipSha256",
+              "binarySha256"
+            ],
+            "additionalProperties": false
+          },
+          "rust": {
+            "type": "object",
+            "properties": {
+              "toolchain": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rustcSha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "rustcVersionOutputSha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "toolchain",
+              "rustcSha256",
+              "rustcVersionOutputSha256"
+            ],
+            "additionalProperties": false
+          },
+          "z3": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "version",
+              "sha256"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "verus",
+          "rust",
+          "z3"
+        ],
+        "additionalProperties": false
+      },
+      "harnessCommit": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{40}$"
+      },
+      "skottVersion": {
+        "type": "string",
+        "minLength": 1
+      },
+      "compilerRev": {
+        "type": "string",
+        "pattern": "^[0-9a-f]{40}$"
+      },
+      "grammarTag": {
+        "type": "string",
+        "minLength": 1
+      }
+    },
+    "required": [
+      "schemaVersion",
+      "resultId",
+      "taskId",
+      "arm",
+      "modelSnapshotId",
+      "seed",
+      "status",
+      "success",
+      "failureReasons",
+      "startedAt",
+      "endedAt",
+      "wall",
+      "timingBasis",
+      "tokens",
+      "runHost",
+      "buildHost",
+      "toolchain",
+      "harnessCommit",
+      "skottVersion",
+      "compilerRev",
+      "grammarTag"
+    ],
+    "additionalProperties": false
+  },
+  "benchReportJsonSchema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "type": "object",
+    "properties": {
+      "schemaVersion": {
+        "type": "number",
+        "const": 1
+      },
+      "tag": {
+        "type": "string",
+        "minLength": 1
+      },
+      "generatedAt": {
+        "type": "string",
+        "minLength": 1
+      },
+      "runHost": {
+        "type": "string",
+        "minLength": 1
+      },
+      "buildHost": {
+        "type": "string",
+        "minLength": 1
+      },
+      "toolchain": {
+        "type": "object",
+        "properties": {
+          "verus": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "releaseZipSha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "binarySha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "version",
+              "releaseZipSha256",
+              "binarySha256"
+            ],
+            "additionalProperties": false
+          },
+          "rust": {
+            "type": "object",
+            "properties": {
+              "toolchain": {
+                "type": "string",
+                "minLength": 1
+              },
+              "rustcSha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "rustcVersionOutputSha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "toolchain",
+              "rustcSha256",
+              "rustcVersionOutputSha256"
+            ],
+            "additionalProperties": false
+          },
+          "z3": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string",
+                "minLength": 1
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              }
+            },
+            "required": [
+              "version",
+              "sha256"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "verus",
+          "rust",
+          "z3"
+        ],
+        "additionalProperties": false
+      },
+      "timingComparability": {
+        "type": "string",
+        "enum": [
+          "wall",
+          "cpu-seconds",
+          "mixed"
+        ]
+      },
+      "cells": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "taskId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "arm": {
+              "type": "string",
+              "enum": [
+                "skott",
+                "rt",
+                "rattle-nomcp",
+                "verus"
+              ]
+            },
+            "modelSnapshotId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "seeds": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 9007199254740991
+            },
+            "successCount": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "medianTotalTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "minTotalTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "maxTotalTokens": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "medianTokens": {
+              "type": "object",
+              "properties": {
+                "inputUncachedTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "cacheWriteTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "cacheReadTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "outputTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "reasoningTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "totalTokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "inputUncachedTokens",
+                "cacheWriteTokens",
+                "cacheReadTokens",
+                "outputTokens",
+                "reasoningTokens",
+                "totalTokens"
+              ],
+              "additionalProperties": false
+            },
+            "medianWall": {
+              "type": "object",
+              "properties": {
+                "llmWaitMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
+                "toolTimeMs": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                }
+              },
+              "required": [
+                "llmWaitMs",
+                "toolTimeMs"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "taskId",
+            "arm",
+            "modelSnapshotId",
+            "seeds",
+            "successCount",
+            "medianTotalTokens",
+            "minTotalTokens",
+            "maxTotalTokens",
+            "medianTokens",
+            "medianWall"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "failures": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "resultId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "taskId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "arm": {
+              "type": "string",
+              "enum": [
+                "skott",
+                "rt",
+                "rattle-nomcp",
+                "verus"
+              ]
+            },
+            "modelSnapshotId": {
+              "type": "string",
+              "minLength": 1
+            },
+            "seed": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 9007199254740991
+            },
+            "status": {
+              "type": "string",
+              "enum": [
+                "failed",
+                "capped"
+              ]
+            },
+            "reasons": {
+              "minItems": 1,
+              "type": "array",
+              "items": {
+                "type": "string",
+                "minLength": 1
+              }
+            }
+          },
+          "required": [
+            "resultId",
+            "taskId",
+            "arm",
+            "modelSnapshotId",
+            "seed",
+            "status",
+            "reasons"
+          ],
+          "additionalProperties": false
+        }
+      }
+    },
+    "required": [
+      "schemaVersion",
+      "tag",
+      "generatedAt",
+      "runHost",
+      "buildHost",
+      "toolchain",
+      "timingComparability",
+      "cells",
+      "failures"
+    ],
+    "additionalProperties": false
+  },
+  "exampleBenchResult": {
+    "schemaVersion": 1,
+    "resultId": "run-1",
+    "taskId": "task-a",
+    "arm": "verus",
+    "modelSnapshotId": "model-2026-01-01",
+    "seed": 0,
+    "status": "succeeded",
+    "success": true,
+    "failureReasons": [],
+    "startedAt": "2026-12-21T00:00:00.000Z",
+    "endedAt": "2026-12-21T00:01:00.000Z",
+    "wall": {
+      "llmWaitMs": 1000,
+      "toolTimeMs": 2000
+    },
+    "hostLoad": {
+      "loadAverage1m": 1.5,
+      "loadAverage5m": 1.2,
+      "loadAverage15m": 1,
+      "thresholdLoad1m": 4
+    },
+    "timingBasis": "wall",
+    "tokens": {
+      "inputUncachedTokens": 100,
+      "cacheWriteTokens": 10,
+      "cacheReadTokens": 20,
+      "outputTokens": 5,
+      "reasoningTokens": 3,
+      "totalTokens": 138
+    },
+    "runHost": "r141",
+    "buildHost": "r38",
+    "toolchain": {
+      "verus": {
+        "version": "0.2026.12.20.7c69201",
+        "releaseZipSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "binarySha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "rust": {
+        "toolchain": "1.100.1-x86_64-unknown-linux-gnu",
+        "rustcSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "rustcVersionOutputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "z3": {
+        "version": "4.16.0",
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    },
+    "harnessCommit": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "skottVersion": "0.1.0",
+    "compilerRev": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "grammarTag": "grammar-v1"
+  },
+  "exampleBenchReport": {
+    "schemaVersion": 1,
+    "tag": "bench-v1",
+    "generatedAt": "2026-12-21T00:02:00.000Z",
+    "runHost": "r141",
+    "buildHost": "r38",
+    "toolchain": {
+      "verus": {
+        "version": "0.2026.12.20.7c69201",
+        "releaseZipSha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        "binarySha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+      },
+      "rust": {
+        "toolchain": "1.100.1-x86_64-unknown-linux-gnu",
+        "rustcSha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "rustcVersionOutputSha256": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+      },
+      "z3": {
+        "version": "4.16.0",
+        "sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      }
+    },
+    "timingComparability": "wall",
+    "cells": [
+      {
+        "taskId": "task-a",
+        "arm": "verus",
+        "modelSnapshotId": "model-2026-01-01",
+        "seeds": 3,
+        "successCount": 2,
+        "medianTotalTokens": 138,
+        "minTotalTokens": 100,
+        "maxTotalTokens": 200,
+        "medianTokens": {
+          "inputUncachedTokens": 100,
+          "cacheWriteTokens": 10,
+          "cacheReadTokens": 20,
+          "outputTokens": 5,
+          "reasoningTokens": 3,
+          "totalTokens": 138
+        },
+        "medianWall": {
+          "llmWaitMs": 1000,
+          "toolTimeMs": 2000
+        }
+      }
+    ],
+    "failures": [
+      {
+        "resultId": "run-2",
+        "taskId": "task-a",
+        "arm": "verus",
+        "modelSnapshotId": "model-2026-01-01",
+        "seed": 1,
+        "status": "failed",
+        "reasons": [
+          "proof failed"
+        ]
+      }
+    ]
+  }
+}
