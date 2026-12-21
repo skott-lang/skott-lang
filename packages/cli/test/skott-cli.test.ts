@@ -8,7 +8,15 @@
 // (d) MODULE.bazel guard at the adapter chokepoint.
 // Tests never write the real ~/.config: every HOME is a temp dir.
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -34,7 +42,7 @@ import {
 } from "../../policy-sandbox/src/index.ts";
 import { transpile } from "../../transpiler/src/index.ts";
 import { coreCheck, coreSetup } from "../src/core.ts";
-import { main, readSources } from "../src/index.ts";
+import { collectProjectSources, main, readSources } from "../src/index.ts";
 import { readCompilerPin } from "../src/pin.ts";
 import { PROGRESS_INTERVAL_MS, startProgressReporter } from "../src/progress.ts";
 
@@ -598,5 +606,160 @@ test("backlog (c): coreCheck accepts a parent-shaped tree and generates the crat
   assert.ok(
     existsSync(join(parent, "rattle", "tests", "skott_e02s07", "main", "BUILD.bazel")),
     "crate generated under the resolved workspace root",
+  );
+});
+
+// ---------------------------------------------------------------------------
+// Cap round 2: fail-closed discovery (F1) + CLI progress wiring (AC5).
+// ---------------------------------------------------------------------------
+
+test("cap F1: an unreadable nested subdir fails check loudly (non-zero, ZERO spawns) instead of a false-green exit 0", async (t) => {
+  if (typeof process.getuid === "function" && process.getuid() === 0) {
+    t.skip("chmod 0o000 is ineffective as root");
+    return;
+  }
+  resetUnsafeConfirmationForTests();
+  const root = project({ "main.skott": GOOD_SKOTT, "secret/hidden.skott": GOOD_SKOTT });
+  const secret = join(root, "secret");
+  const { runner, calls } = countingRunner(() => ({ exitCode: 0, stdout: "", stderr: "" }));
+  const c = capture();
+  let code: number;
+  chmodSync(secret, 0o000);
+  try {
+    code = await main(["check", "--mode", "proved"], {
+      platform: "linux",
+      cwd: root,
+      env: { SKOTT_COMPILER_TREE: fakeTree(), PATH: "/usr/bin:/bin" },
+      gate: skillsGate(),
+      sandboxRunner: runner,
+      ...c,
+    });
+  } finally {
+    chmodSync(secret, 0o755);
+  }
+  assert.equal(code, 2);
+  assert.match(c.err.join("\n"), /cannot scan project directory.*secret/);
+  assert.equal(calls.length, 0, "no compiler spawn on an incomplete scan");
+});
+
+test("cap F1: sources past the scan depth cap fail check loudly (non-zero, ZERO spawns), never silently skipped", async () => {
+  resetUnsafeConfirmationForTests();
+  const root = project({
+    "main.skott": GOOD_SKOTT,
+    "a/b/c/d/e/f/g/h/deep.skott": GOOD_SKOTT,
+  });
+  assert.throws(
+    () => collectProjectSources(root),
+    /exceeded max depth 6/,
+    "the chokepoint throws, naming the unscanned subtree",
+  );
+  const { runner, calls } = countingRunner(() => ({ exitCode: 0, stdout: "", stderr: "" }));
+  const c = capture();
+  const code = await main(["check", "--mode", "proved", "."], {
+    platform: "linux",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: fakeTree(), PATH: "/usr/bin:/bin" },
+    gate: skillsGate(),
+    sandboxRunner: runner,
+    ...c,
+  });
+  assert.notEqual(code, 0, "deep .skott never checked yet check must not exit 0");
+  assert.equal(code, 2);
+  assert.match(c.err.join("\n"), /exceeded max depth 6/);
+  assert.equal(calls.length, 0);
+});
+
+test("cap F1/LOW: aux past the depth cap and symlinked aux entries throw instead of being silently dropped", () => {
+  const deep = project({
+    "main.skott": GOOD_SKOTT,
+    "proofs/a/b/c/d/e/f.txt": "too deep\n",
+  });
+  assert.throws(() => readSources(["main.skott"], deep), /exceeds max scan depth 4/);
+  const linked = project({ "main.skott": GOOD_SKOTT });
+  mkdirSync(join(linked, "proofs"), { recursive: true });
+  symlinkSync(join(linked, "main.skott"), join(linked, "proofs", "link.antt"));
+  assert.throws(() => readSources(["main.skott"], linked), /symlinked aux entry.*link\.antt/);
+});
+
+test("AC5 wiring: a CLI check with a pending compiler keeps emitting progress lines on stderr (fake timer seam)", async () => {
+  resetUnsafeConfirmationForTests();
+  const root = project({ "main.skott": GOOD_SKOTT });
+  const tree = fakeTree();
+  let release: (() => void) | null = null;
+  let runnerCalls = 0;
+  const pendingRunner: SandboxRunner = () => {
+    runnerCalls++;
+    return new Promise((resolve) => {
+      release = () => resolve({ exitCode: 0, stdout: "", stderr: "" });
+    });
+  };
+  let tickFn: (() => void) | null = null;
+  let intervalMs: number | null = null;
+  let nowMs = 5_000_000;
+  let cancels = 0;
+  const c = capture();
+  const pending = main(["check", "--mode", "proved", "main.skott"], {
+    platform: "linux",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: tree, PATH: "/usr/bin:/bin" },
+    gate: skillsGate(),
+    sandboxRunner: pendingRunner,
+    progressTimer: {
+      every: (ms, fn) => {
+        intervalMs = ms;
+        tickFn = fn;
+        return () => {
+          cancels++;
+        };
+      },
+      now: () => nowMs,
+    },
+    ...c,
+  });
+  try {
+    for (let i = 0; i < 200 && runnerCalls === 0; i++) await new Promise((r) => setImmediate(r));
+    assert.equal(runnerCalls, 1, "compiler spawn is pending");
+    assert.equal(intervalMs, 30_000);
+    assert.ok(tickFn !== null, "CLI wired the progress timer into the pending check");
+    nowMs += 30_000;
+    tickFn!();
+    assert.match(
+      c.err.join("\n"),
+      /progress: check --mode proved in progress \(30s elapsed\)/,
+      "tick during the pending CLI check reaches stderr",
+    );
+  } finally {
+    release?.();
+  }
+  assert.equal(await pending, 0);
+  assert.equal(cancels, 1, "reporter stopped (timer cancelled) when the check settled");
+  const lines = c.err.length;
+  tickFn!();
+  assert.equal(c.err.length, lines, "no progress lines after the check settles");
+});
+
+test("cap LOW: a later transpile failure removes earlier files' .rt/.map from .skott/out (no stale artefacts)", async () => {
+  resetUnsafeConfirmationForTests();
+  const root = project({
+    "main.skott": GOOD_SKOTT,
+    "bad.skott": "fn main(): i64 {\n  loop { break 42; }\n}",
+  });
+  const { runner, calls } = countingRunner(() => ({ exitCode: 0, stdout: "", stderr: "" }));
+  const c = capture();
+  const code = await main(["check", "main.skott", "bad.skott"], {
+    platform: "linux",
+    cwd: root,
+    env: { SKOTT_COMPILER_TREE: fakeTree(), PATH: "/usr/bin:/bin" },
+    gate: skillsGate(),
+    sandboxRunner: runner,
+    ...c,
+  });
+  assert.equal(code, 1);
+  assert.equal(calls.length, 0);
+  assert.equal(existsSync(join(root, ".skott", "out", "main.rt")), false, "stale .rt removed");
+  assert.equal(
+    existsSync(join(root, ".skott", "out", "main.rt.map.json")),
+    false,
+    "stale .rt.map.json removed",
   );
 });

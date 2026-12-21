@@ -93,8 +93,9 @@ printed in full).
 ## AC4 — transpile error skips the compiler
 
 Unit proof: `bad.skott` (`break 42`) exits 1 printing
-`bad.skott:2:10 SKOTT-T001 ...` with an adapter test double
-recording ZERO `runSandboxed` calls and no `.rt` written.
+`bad.skott:2:10 SKOTT-T001 ...` with ZERO compiler spawns (the
+adapter `SandboxRunner` test double recorded zero calls;
+`runSandboxed` itself is never reached) and no `.rt` written.
 
 ## AC5 — states
 

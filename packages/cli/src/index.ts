@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /** `skott` CLI entry point: argv -> core services (actor "cli" defaulted by the parser only). */
-import { existsSync, readFileSync, readdirSync, statSync, type Dirent } from "node:fs";
+import { existsSync, lstatSync, readFileSync, readdirSync, statSync, type Dirent } from "node:fs";
 import { release as osRelease } from "node:os";
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -170,7 +170,12 @@ function readAuxFiles(
   const sourceDir = dirname(sourceAbs);
   const aux: { path: string; content: string }[] = [];
   const walk = (dir: string, depth: number): void => {
-    if (depth > 4) return;
+    // Fail closed past the cap (cap F1 class): a silently dropped subtree
+    // could hide aux the proof needs, turning a red check green.
+    if (depth > 4)
+      throw new UsageError(
+        `aux directory ${dir} for source ${sourceDisplay} exceeds max scan depth 4; refusing to silently drop deeper aux files under it`,
+      );
     let entries: Dirent[];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
@@ -180,8 +185,16 @@ function readAuxFiles(
     }
     for (const e of entries) {
       const abs = join(dir, e.name);
+      if (e.isSymbolicLink())
+        throw new UsageError(
+          `refusing to follow symlinked aux entry ${abs} for source ${sourceDisplay}`,
+        );
       if (e.isDirectory()) walk(abs, depth + 1);
-      else if (e.isFile()) {
+      else if (!e.isFile())
+        throw new UsageError(
+          `aux entry ${abs} for source ${sourceDisplay} is neither file nor directory; refusing to silently drop it`,
+        );
+      else {
         let content: string;
         try {
           content = readFileSync(abs, "utf8");
@@ -197,7 +210,21 @@ function readAuxFiles(
   };
   for (const name of AUX_DIRS) {
     const dir = join(sourceDir, name);
-    if (existsSync(dir)) walk(dir, 0);
+    let st;
+    try {
+      st = lstatSync(dir);
+    } catch (error) {
+      if ((error as { code?: unknown }).code === "ENOENT") continue;
+      console.error(`[cli.check] stating aux dir ${dir} failed`, error);
+      throw new UsageError(`cannot read aux directory ${dir} for source ${sourceDisplay}`);
+    }
+    if (st.isSymbolicLink())
+      throw new UsageError(
+        `refusing to follow symlinked aux directory ${dir} for source ${sourceDisplay}`,
+      );
+    if (!st.isDirectory())
+      throw new UsageError(`aux path ${dir} for source ${sourceDisplay} is not a directory`);
+    walk(dir, 0);
   }
   aux.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
   return aux;
@@ -230,26 +257,41 @@ export function readSources(paths: string[], root: string): SourceInput[] {
 const SOURCE_EXTENSIONS = [".skott", ".rt", ".rs"] as const;
 const DISCOVERY_SKIP = new Set(["node_modules", ".git", ".skott", "dist"]);
 
-/** Project-relative `.skott`/`.rt`/`.rs` files under `root` (bounded walk, sorted). */
+/**
+ * Project-relative `.skott`/`.rt`/`.rs` files under `root` (bounded walk, sorted).
+ * Fail-closed chokepoint (cap F1): ANY scan failure, depth-cap hit, or
+ * symlinked entry throws — a subtree that was never scanned must never
+ * read as "no (more) sources", or `check` exits 0 on unchecked files.
+ */
 export function collectProjectSources(root: string): string[] {
   const found: string[] = [];
   const walk = (dir: string, depth: number): void => {
-    if (depth > 6) return;
+    if (depth > 6)
+      throw new UsageError(
+        `project scan exceeded max depth 6 at ${dir}; refusing to skip the unscanned subtree under it`,
+      );
     let entries: Dirent[];
     try {
       entries = readdirSync(dir, { withFileTypes: true });
     } catch (error) {
       console.error(`[cli.check] scanning ${dir} for sources failed`, error);
-      // Root scan failure (e.g. file-as-cwd) is NOT the empty state:
-      // propagate so the caller never claims "no files" on a guess.
-      if (depth === 0) throw error;
-      return;
+      throw new UsageError(`cannot scan project directory ${dir} for sources`);
     }
     for (const e of entries) {
       const abs = join(dir, e.name);
+      if (e.isSymbolicLink())
+        throw new UsageError(`refusing to follow symlinked entry ${abs} during project scan`);
       if (e.isFile() && SOURCE_EXTENSIONS.some((ext) => e.name.endsWith(ext)))
         found.push(relative(root, abs).split(sep).join("/"));
       else if (e.isDirectory() && !DISCOVERY_SKIP.has(e.name)) walk(abs, depth + 1);
+      else if (
+        !e.isFile() &&
+        !e.isDirectory() &&
+        SOURCE_EXTENSIONS.some((ext) => e.name.endsWith(ext))
+      )
+        throw new UsageError(
+          `project entry ${abs} looks like a source but is neither file nor directory; refusing to silently skip it`,
+        );
     }
   };
   walk(root, 0);
@@ -532,16 +574,29 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
   // to the sources under it (one batch `skott check <dir>`).
   let discovered: string[] = [];
   let discoveryFailed = false;
+  let discoveryError = "";
   if (parsed.paths.length === 0) {
     try {
       discovered = collectProjectSources(root);
     } catch (error) {
       console.error("[cli.check] project source discovery failed", error);
       discoveryFailed = true; // never claim the empty state on a failed scan
+      discoveryError = error instanceof Error ? error.message : "project source scan failed";
     }
   }
   const mode = modeValue as "both" | "unproved" | "proved";
-  const sourcePaths = parsed.paths.length > 0 ? expandSourcePaths(parsed.paths, root) : discovered;
+  let sourcePaths: string[];
+  try {
+    sourcePaths = parsed.paths.length > 0 ? expandSourcePaths(parsed.paths, root) : discovered;
+  } catch (error) {
+    if (error instanceof UsageError) {
+      writeErr(error.message);
+      return EXIT_CODES.usage;
+    }
+    console.error("[cli.check] expanding source paths failed", error);
+    writeErr("cannot scan source paths; see stderr log");
+    return EXIT_CODES.usage;
+  }
   // E02-S04 AC5: no sources and no explicit paths -> the
   // "empty" state: hint `skott init`, exit 0, before any
   // remote/compiler gate (there is nothing to check).
@@ -646,6 +701,12 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
       writeErr(macRemoteHint(null));
       return 3;
     }
+    // A failed local scan must never dispatch remotely as if the
+    // (possibly empty) scanned set were the whole project (cap F1).
+    if (discoveryFailed) {
+      writeErr(discoveryError);
+      return EXIT_CODES.usage;
+    }
     const sessionRunner = seams.remoteSession ?? runRemoteSession;
     return sessionRunner({
       host: remoteHost,
@@ -661,6 +722,10 @@ async function runCheckOrBuild(parsed: ParsedArgs, seams: MainSeams): Promise<nu
       writeErr,
       ...(seams.remotePollMs !== undefined ? { pollMs: seams.remotePollMs } : {}),
     });
+  }
+  if (discoveryFailed) {
+    writeErr(discoveryError);
+    return EXIT_CODES.usage;
   }
   const scope = unsafeScopeError(parsed);
   if (scope !== null) {

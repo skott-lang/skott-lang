@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { SourceInput } from "@skott-lang/compiler-adapter";
 import {
@@ -80,6 +80,7 @@ export function prepareSources(
   const compilerSources: SourceInput[] = [];
   const maps = new Map<string, PreparedEntry>();
   const diagnostics: Diagnostic[] = [];
+  const written: string[] = [];
   let failed = false;
   for (const source of sources) {
     if (!source.path.endsWith(".skott")) {
@@ -105,6 +106,7 @@ export function prepareSources(
     const outAbs = join(opts.root, outRel);
     try {
       mkdirSync(dirname(outAbs), { recursive: true });
+      written.push(outAbs, `${outAbs}.map.json`);
       writeFileSync(outAbs, result.rt, "utf8");
       writeFileSync(`${outAbs}.map.json`, `${JSON.stringify(result.map, null, 2)}\n`, "utf8");
     } catch (error) {
@@ -131,6 +133,18 @@ export function prepareSources(
       content: result.rt,
       ...(source.aux !== undefined && source.aux.length > 0 ? { aux: source.aux } : {}),
     });
+  }
+  if (failed) {
+    // No stale artefacts from this run may survive a failed preparation
+    // (cap LOW): earlier files' .rt/.map are removed so .skott/out never
+    // pairs a fresh failure verdict with a stale success-looking output.
+    for (const abs of written) {
+      try {
+        rmSync(abs, { force: true });
+      } catch (error) {
+        console.error(`[cli.transpile] removing stale output ${abs} failed`, error);
+      }
+    }
   }
   return { compilerSources, maps, diagnostics, failed };
 }
