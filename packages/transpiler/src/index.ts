@@ -1,6 +1,7 @@
-import type { Diagnostic } from "@skott-lang/protocol";
+import type { Diagnostic, SourceMapV1 } from "@skott-lang/protocol";
 import { parseSource } from "./parser.ts";
-import { emit } from "./emitter.ts";
+import { assertContractPreservation, emit } from "./emitter.ts";
+import { sha256Hex } from "./sha256.ts";
 import type { Item } from "./ast.ts";
 
 /** Skott transpiler (lexer, parser, AST, emitter). Zero runtime deps. */
@@ -11,21 +12,14 @@ export const SCHEMA_VERSION = 1 as const;
 /** The only grammar edition this transpiler accepts (E02-S03 owns the CLI exit-2 surface). */
 export const SUPPORTED_EDITION = "0.1" as const;
 
+/** SourceMap v1 (`<name>.rt.map.json`): see host `SourceMapV1` type re-exported below. */
+export type { SourceMapV1 };
+
 export interface TranspileOptions {
   /** Project-relative .skott path, recorded in the map and in error messages. */
   file: string;
   /** Grammar edition, e.g. "0.1" (distinct from the compiler rev pin). */
   edition: string;
-}
-
-/**
- * Chunk-level line map (the spike format; token-range SourceMapV1 is a
- * separate M1 story). `lines["<rt line>"] = <skott line>`, both 1-based.
- */
-export interface LineMap {
-  version: 1;
-  source: string;
-  lines: Record<string, number>;
 }
 
 /** Construct census of the parsed file, feeding the grammar-coverage table (E02-S03). */
@@ -36,7 +30,7 @@ export interface Coverage {
 
 export interface TranspileResult {
   rt: string;
-  map: LineMap;
+  map: SourceMapV1;
   diagnostics: Diagnostic[];
   coverage: Coverage;
 }
@@ -49,13 +43,20 @@ function countConstructs(items: readonly Item[], into: Record<string, number>): 
   }
 }
 
+/** `<name>.skott` -> `<name>.rt`; any other source name gains `.rt`. */
+function generatedName(source: string): string {
+  return source.endsWith(".skott") ? `${source.slice(0, -".skott".length)}.rt` : `${source}.rt`;
+}
+
 /**
  * Transpile one Skott source to Rattle `.rt` text.
  *
  * Pure (no I/O, no Node APIs). `diagnostics` is empty on success; invalid
  * input fails closed by throwing the parser's typed `ParseError`/`LexError`
- * (carrying the 1-based line) — never a partial emission. Populating
- * structured diagnostics for parse failures is E02-S05 territory.
+ * (carrying the 1-based line) — never a partial emission. A contract the
+ * emitter would drop raises `SKOTT-T900` (`ContractDroppedError`) before
+ * any `.rt` is returned. The map is validated against the protocol zod
+ * schema in tests only; the transpiler itself never imports it at runtime.
  */
 export function transpile(src: string, opts: TranspileOptions): TranspileResult {
   if (typeof src !== "string") {
@@ -77,12 +78,25 @@ export function transpile(src: string, opts: TranspileOptions): TranspileResult 
     );
   }
   const ast = parseSource(src);
-  const { code, lineMap } = emit(ast);
+  const { code, segments, contractLinks } = emit(ast, src);
+  // AC4: a dropped contract is SKOTT-T900 and no .rt leaves this function.
+  assertContractPreservation(ast, code, contractLinks);
   const constructs: Record<string, number> = {};
   countConstructs(ast.items, constructs);
+  const map: SourceMapV1 = {
+    schemaVersion: SCHEMA_VERSION,
+    version: SCHEMA_VERSION,
+    kind: "skott-rt",
+    source: opts.file,
+    generated: generatedName(opts.file),
+    sourceSha256: sha256Hex(src),
+    generatedSha256: sha256Hex(code),
+    segments,
+    contractLinks,
+  };
   return {
     rt: code,
-    map: { version: 1, source: opts.file, lines: lineMap },
+    map,
     diagnostics: [],
     coverage: { constructs },
   };

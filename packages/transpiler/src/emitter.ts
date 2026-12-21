@@ -33,9 +33,109 @@ export function fieldName(name: string): string {
   return name;
 }
 
+export interface SourceSpan {
+  startLine: number;
+  startCol: number;
+  endLine: number;
+  endCol: number;
+}
+
+/** Token-range segment (SourceMap v1 shape, mirrored locally: zero runtime deps). */
+export interface EmitSegment {
+  genLine: number;
+  genCol: number;
+  genEndLine: number;
+  genEndCol: number;
+  srcLine: number;
+  srcCol: number;
+  srcEndLine: number;
+  srcEndCol: number;
+  name?: string | undefined;
+}
+
+export interface EmitContractLink {
+  id: string;
+  kind: "requires" | "ensures" | "invariant" | "decreases";
+  srcSpan: SourceSpan;
+  genSpan: SourceSpan;
+}
+
 interface Chunk {
   text: string;
   src: number;
+  /** Set on the chunk that emits a contract clause (SourceMap v1 links). */
+  contract?:
+    | {
+        kind: "requires" | "ensures";
+        srcSpan: SourceSpan;
+      }
+    | undefined;
+}
+
+/** Raised when a source contract has no emitted link (AC4, SKOTT-T900). */
+export class ContractDroppedError extends Error {
+  readonly code = "SKOTT-T900" as const;
+  constructor(msg: string) {
+    super(`SKOTT-T900: ${msg}`);
+    this.name = "ContractDroppedError";
+  }
+}
+
+/** Count every `requires`/`ensures` clause in the AST (recursive). */
+export function countContracts(ast: FileAst): number {
+  let n = 0;
+  const visit = (items: readonly Item[]): void => {
+    for (const it of items) {
+      if (it.k === "fn") n += it.contracts.length;
+      if (it.k === "trait" || it.k === "impl") visit(it.items);
+      if (it.k === "mod" && it.items !== null) visit(it.items);
+    }
+  };
+  visit(ast.items);
+  return n;
+}
+
+function spanSlice(lines: readonly string[], span: SourceSpan): string {
+  const slice = (line: number, from: number, to: number): string =>
+    (lines[line - 1] ?? "").slice(Math.max(0, from - 1), Math.max(0, to - 1));
+  if (span.startLine === span.endLine) return slice(span.startLine, span.startCol, span.endCol);
+  const parts: string[] = [slice(span.startLine, span.startCol, Number.MAX_SAFE_INTEGER)];
+  for (let line = span.startLine + 1; line < span.endLine; line++)
+    parts.push(slice(line, 1, Number.MAX_SAFE_INTEGER));
+  parts.push(slice(span.endLine, 1, span.endCol));
+  return parts.join("\n");
+}
+
+/**
+ * Fail closed (SKOTT-T900) when the emitter dropped a contract: the
+ * number of links must equal the number of source clauses and every
+ * link's generated text must be present in the emitted `.rt`.
+ */
+export function assertContractPreservation(
+  ast: FileAst,
+  code: string,
+  links: readonly EmitContractLink[],
+): void {
+  const expected = countContracts(ast);
+  if (links.length !== expected) {
+    throw new ContractDroppedError(
+      `contract dropped by emitter: ${expected} source contract(s) but ${links.length} contract link(s) emitted; no .rt is written`,
+    );
+  }
+  const lines = code.split("\n");
+  const seen = new Set<string>();
+  for (const link of links) {
+    if (seen.has(link.id)) {
+      throw new ContractDroppedError(`duplicate contract link id ${JSON.stringify(link.id)}`);
+    }
+    seen.add(link.id);
+    const text = spanSlice(lines, link.genSpan);
+    if (text.trim() === "" || !code.includes(text)) {
+      throw new ContractDroppedError(
+        `contract link ${link.id} generated text is absent from the .rt; no .rt is written`,
+      );
+    }
+  }
 }
 
 const STD_ENUMS: Record<string, string[]> = {
@@ -710,6 +810,15 @@ class Emitter {
       out.push({
         text: `${pad}    ${c.kind}${name} { ${this.exprStr(c.expr, ind + 1, true)} }`,
         src: c.line,
+        contract: {
+          kind: c.kind,
+          srcSpan: {
+            startLine: c.line,
+            startCol: c.col ?? 1,
+            endLine: c.endLine ?? c.line,
+            endCol: c.endCol ?? pad.length + c.kind.length + 1,
+          },
+        },
       });
     }
     if (fn.body === null) {
@@ -1225,17 +1334,136 @@ export function blockLike(e: Expr): boolean {
 export interface TranspileResult {
   code: string;
   lineMap: Record<number, number>;
+  segments: EmitSegment[];
+  contractLinks: EmitContractLink[];
 }
 
-export function emit(ast: FileAst): TranspileResult {
+/**
+ * Emit the `.rt` text plus SourceMap v1 side outputs. Segments are
+ * recorded here, while chunks (each carrying its source line, and for
+ * contracts its source span) are assembled into generated lines: every
+ * generated token becomes one segment whose source line is the chunk's
+ * source line and whose source columns are located on that source line
+ * (cursor search; renamed/synthesised tokens fall back to the generated
+ * column clamped to the source line). The `.rt` bytes are exactly the
+ * chunks joined as before — the map is a side output only.
+ */
+export function emit(ast: FileAst, sourceText?: string): TranspileResult {
   const chunks = new Emitter().emitFile(ast);
+  const sourceLines = sourceText === undefined ? [] : sourceText.split("\n");
   const lines: string[] = [];
   const lineMap: Record<number, number> = {};
+  const segments: EmitSegment[] = [];
+  const contractLinks: EmitContractLink[] = [];
+  const cursorBySrcLine = new Map<number, number>();
+  let linkSeq = 0;
+  // Tolerant generated-line tokenizer: the source lexer rejects the
+  // unicode contract operators (≡ ≥ × …) the emitter itself produces,
+  // so lines containing them are scanned directly (UTF-16 columns).
+  const lexGenerated = (part: string): { v: string; col: number }[] => {
+    if (!/[≡≢×∨≤≥∧⊎∀∃→]/.test(part)) {
+      try {
+        return lex(part).filter((t) => t.t !== "eof").map((t) => ({ v: t.v, col: t.col }));
+      } catch (err) {
+        console.error("[emitter.emit] generated line did not lex; tolerant scan", err);
+      }
+    }
+    const out: { v: string; col: number }[] = [];
+    const re = /"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|[A-Za-z_][A-Za-z0-9_]*|[0-9][A-Za-z0-9_.]*|\S/g;
+    let m: RegExpExecArray | null;
+    while ((m = re.exec(part)) !== null) out.push({ v: m[0], col: m.index + 1 });
+    return out;
+  };
   for (const c of chunks) {
-    for (const part of c.text.split("\n")) {
+    const chunkSegStart = segments.length;
+    const parts = c.text.split("\n");
+    const firstGenLine = lines.length + 1;
+    for (const part of parts) {
       lines.push(part);
-      lineMap[lines.length] = c.src;
+      const genLine = lines.length;
+      lineMap[genLine] = c.src;
+      const srcContent = sourceLines[c.src - 1] ?? "";
+      let cursor = cursorBySrcLine.get(c.src) ?? 0;
+      const toks = lexGenerated(part);
+      for (const tok of toks) {
+        const genCol = tok.col;
+        const genEndCol = genCol + tok.v.length;
+        let srcCol = -1;
+        if (srcContent.length > 0) {
+          const idx = srcContent.indexOf(tok.v, cursor);
+          if (idx >= 0) {
+            srcCol = idx + 1;
+            cursor = idx + tok.v.length;
+          }
+        }
+        if (srcCol < 0) {
+          srcCol = Math.min(genCol, srcContent.length + 1);
+        }
+        const srcEndCol = srcContent.length > 0
+          ? Math.max(srcCol, Math.min(srcCol + tok.v.length, srcContent.length + 1))
+          : srcCol + tok.v.length;
+        segments.push({
+          genLine, genCol, genEndLine: genLine, genEndCol,
+          srcLine: c.src, srcCol, srcEndLine: c.src, srcEndCol,
+        });
+      }
+      cursorBySrcLine.set(c.src, cursor);
+    }
+    // Chunk-range segment (only when it strictly contains token segments,
+    // e.g. a whole contract clause): a clause-wide diagnostic span then
+    // encloses to the clause, while token spans still pick the token.
+    {
+      const chunkSegs = segments.slice(chunkSegStart);
+      const firstPart0 = parts[0] ?? "";
+      const lastPart0 = parts[parts.length - 1] ?? "";
+      const gStartCol = firstPart0.search(/\S/);
+      const genSpan0 = {
+        startLine: firstGenLine,
+        startCol: gStartCol >= 0 ? gStartCol + 1 : 1,
+        endLine: firstGenLine + parts.length - 1,
+        endCol: lastPart0.length + 1,
+      };
+      const strictlyContains = chunkSegs.some(
+        (s) =>
+          s.genLine > genSpan0.startLine ||
+          (s.genLine === genSpan0.startLine && s.genCol > genSpan0.startCol) ||
+          s.genEndLine < genSpan0.endLine ||
+          (s.genEndLine === genSpan0.endLine && s.genEndCol < genSpan0.endCol),
+      );
+      if (chunkSegs.length > 0 && strictlyContains) {
+        const srcSpan0 = c.contract
+          ? c.contract.srcSpan
+          : {
+              startLine: c.src,
+              startCol: Math.min(...chunkSegs.map((s) => s.srcCol)),
+              endLine: c.src,
+              endCol: Math.max(...chunkSegs.map((s) => s.srcEndCol)),
+            };
+        segments.splice(chunkSegStart, 0, {
+          genLine: genSpan0.startLine, genCol: genSpan0.startCol,
+          genEndLine: genSpan0.endLine, genEndCol: genSpan0.endCol,
+          srcLine: srcSpan0.startLine, srcCol: srcSpan0.startCol,
+          srcEndLine: srcSpan0.endLine, srcEndCol: srcSpan0.endCol,
+        });
+      }
+    }
+    if (c.contract) {
+      linkSeq++;
+      const firstPart = parts[0] ?? "";
+      const lastPart = parts[parts.length - 1] ?? "";
+      const firstNonWs = firstPart.search(/\S/);
+      contractLinks.push({
+        id: `contract-${linkSeq}`,
+        kind: c.contract.kind,
+        srcSpan: c.contract.srcSpan,
+        genSpan: {
+          startLine: firstGenLine,
+          startCol: firstNonWs >= 0 ? firstNonWs + 1 : 1,
+          endLine: firstGenLine + parts.length - 1,
+          endCol: lastPart.length + 1,
+        },
+      });
     }
   }
-  return { code: lines.join("\n") + "\n", lineMap };
+  return { code: lines.join("\n") + "\n", lineMap, segments, contractLinks };
 }

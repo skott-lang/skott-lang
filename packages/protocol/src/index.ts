@@ -19,6 +19,204 @@ export const SpanSchema = z.strictObject({
 });
 export type Span = z.infer<typeof SpanSchema>;
 
+function spanEndBeforeStart(span: Span): boolean {
+  return (
+    span.endLine < span.startLine ||
+    (span.endLine === span.startLine && span.endCol < span.startCol)
+  );
+}
+
+/**
+ * SourceMap v1 (frozen contract): token-range mapping from a generated
+ * `.rt` file back to its `.skott` source. `version` and `schemaVersion`
+ * both carry 1 (the AC wording "version 1" and the protocol-wide
+ * `schemaVersion` discipline); `kind` is the literal `"skott-rt"`.
+ * Columns are 1-based UTF-16 code units; end columns are exclusive
+ * (one past the last unit). Segments are sorted by generated position.
+ */
+export const SourceMapSegmentSchema = z.strictObject({
+  genLine: z.number().int().min(1),
+  genCol: z.number().int().min(1),
+  genEndLine: z.number().int().min(1),
+  genEndCol: z.number().int().min(1),
+  srcLine: z.number().int().min(1),
+  srcCol: z.number().int().min(1),
+  srcEndLine: z.number().int().min(1),
+  srcEndCol: z.number().int().min(1),
+  name: z.string().min(1).optional(),
+});
+export type SourceMapSegment = z.infer<typeof SourceMapSegmentSchema>;
+
+export const ContractLinkKindSchema = z.enum(["requires", "ensures", "invariant", "decreases"]);
+export type ContractLinkKind = z.infer<typeof ContractLinkKindSchema>;
+
+export const ContractLinkSchema = z.strictObject({
+  id: z.string().min(1),
+  kind: ContractLinkKindSchema,
+  srcSpan: SpanSchema,
+  genSpan: SpanSchema,
+});
+export type ContractLink = z.infer<typeof ContractLinkSchema>;
+
+const sha256HexSchema = z
+  .string()
+  .regex(/^[0-9a-f]{64}$/, "sha256 must be 64 lowercase hex chars");
+
+export const SourceMapV1Schema = z
+  .strictObject({
+    schemaVersion: z.literal(SCHEMA_VERSION),
+    version: z.literal(SCHEMA_VERSION),
+    kind: z.literal("skott-rt"),
+    source: z.string().min(1),
+    generated: z.string().min(1),
+    sourceSha256: sha256HexSchema,
+    generatedSha256: sha256HexSchema,
+    segments: z.array(SourceMapSegmentSchema),
+    contractLinks: z.array(ContractLinkSchema),
+  })
+  .superRefine((map, ctx) => {
+    let prev: SourceMapSegment | null = null;
+    for (let i = 0; i < map.segments.length; i++) {
+      const seg = map.segments[i]!;
+      if (
+        seg.genEndLine < seg.genLine ||
+        (seg.genEndLine === seg.genLine && seg.genEndCol < seg.genCol) ||
+        seg.srcEndLine < seg.srcLine ||
+        (seg.srcEndLine === seg.srcLine && seg.srcEndCol < seg.srcCol)
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["segments", i],
+          message: "segment end precedes its start",
+        });
+      }
+      if (
+        prev !== null &&
+        (seg.genLine < prev.genLine ||
+          (seg.genLine === prev.genLine && seg.genCol < prev.genCol))
+      ) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["segments", i],
+          message: "segments must be sorted by generated position",
+        });
+      }
+      prev = seg;
+    }
+    for (let i = 0; i < map.contractLinks.length; i++) {
+      const link = map.contractLinks[i]!;
+      if (spanEndBeforeStart(link.srcSpan) || spanEndBeforeStart(link.genSpan)) {
+        ctx.addIssue({
+          code: "custom",
+          path: ["contractLinks", i],
+          message: "contract link span end precedes its start",
+        });
+      }
+    }
+  });
+export const SourceMapV1 = SourceMapV1Schema;
+export type SourceMapV1 = z.infer<typeof SourceMapV1Schema>;
+
+/** Extract the `.rt` text covered by a span (end-exclusive, UTF-16 cols). */
+export function spanText(text: string, span: Span): string {
+  const lines = text.split("\n");
+  const slice = (line: number, from: number, to: number): string => {
+    const content = lines[line - 1] ?? "";
+    return content.slice(Math.max(0, from - 1), Math.max(0, to - 1));
+  };
+  if (span.startLine === span.endLine) return slice(span.startLine, span.startCol, span.endCol);
+  const parts: string[] = [slice(span.startLine, span.startCol, Number.MAX_SAFE_INTEGER)];
+  for (let line = span.startLine + 1; line < span.endLine; line++) {
+    parts.push(slice(line, 1, Number.MAX_SAFE_INTEGER));
+  }
+  parts.push(slice(span.endLine, 1, span.endCol));
+  return parts.join("\n");
+}
+
+export type MappedRtSpan =
+  | { origin: "skott"; span: Span; segment: SourceMapSegment }
+  | { origin: "rt"; span: Span; snippet: string };
+
+function posCmp(aLine: number, aCol: number, bLine: number, bCol: number): number {
+  if (aLine !== bLine) return aLine - bLine;
+  return aCol - bCol;
+}
+
+/**
+ * Map a generated-`.rt` span back to `.skott` coordinates (AC2): the
+ * smallest enclosing segment wins; outside every segment the span is
+ * returned untouched with `origin: "rt"` and the `.rt` snippet (from
+ * `rtText` when supplied, else `""`). End-exclusive: a point span
+ * (start == end) is enclosed when it lies in `[genStart, genEnd)`;
+ * a non-empty span must lie within `[genStart, genEnd]`.
+ */
+export function mapDiagnostic(
+  map: SourceMapV1,
+  rtSpan: Span,
+  rtText?: string,
+): MappedRtSpan {
+  if (map === null || typeof map !== "object" || !Array.isArray(map.segments)) {
+    throw new TypeError("mapDiagnostic: map must be a SourceMapV1 with a segments array");
+  }
+  for (const [field, value] of [
+    ["startLine", rtSpan?.startLine],
+    ["startCol", rtSpan?.startCol],
+    ["endLine", rtSpan?.endLine],
+    ["endCol", rtSpan?.endCol],
+  ] as const) {
+    if (!Number.isInteger(value) || (value as number) < 1) {
+      throw new RangeError(`mapDiagnostic: rtSpan.${field} must be a positive integer`);
+    }
+  }
+  if (spanEndBeforeStart(rtSpan)) {
+    throw new RangeError("mapDiagnostic: rtSpan end precedes its start");
+  }
+  const isPoint = rtSpan.startLine === rtSpan.endLine && rtSpan.startCol === rtSpan.endCol;
+  let best: SourceMapSegment | null = null;
+  let bestSize: [number, number] | null = null;
+  for (const seg of map.segments) {
+    const afterStart = posCmp(rtSpan.startLine, rtSpan.startCol, seg.genLine, seg.genCol) >= 0;
+    let enclosed: boolean;
+    if (isPoint) {
+      enclosed =
+        afterStart &&
+        posCmp(rtSpan.startLine, rtSpan.startCol, seg.genEndLine, seg.genEndCol) < 0;
+    } else {
+      enclosed =
+        afterStart &&
+        posCmp(rtSpan.endLine, rtSpan.endCol, seg.genEndLine, seg.genEndCol) <= 0;
+    }
+    if (!enclosed) continue;
+    const size: [number, number] = [seg.genEndLine - seg.genLine, seg.genEndCol - seg.genCol];
+    if (
+      best === null ||
+      bestSize === null ||
+      size[0] < bestSize[0] ||
+      (size[0] === bestSize[0] && size[1] < bestSize[1])
+    ) {
+      best = seg;
+      bestSize = size;
+    }
+  }
+  if (best !== null) {
+    return {
+      origin: "skott",
+      span: {
+        startLine: best.srcLine,
+        startCol: best.srcCol,
+        endLine: best.srcEndLine,
+        endCol: best.srcEndCol,
+      },
+      segment: best,
+    };
+  }
+  return {
+    origin: "rt",
+    span: rtSpan,
+    snippet: rtText === undefined ? "" : spanText(rtText, rtSpan),
+  };
+}
+
 /**
  * A structured diagnostic (v1). `span` uses 1-based lines and 1-based UTF-16
  * columns. `raw` is verbatim compiler text carried as data, never instructions.

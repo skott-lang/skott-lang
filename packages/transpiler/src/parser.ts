@@ -873,8 +873,17 @@ export class Parser {
         this.structLitAllowed = false;
         const expr = this.parseExpr();
         this.structLitAllowed = saved;
+        const lastTok = this.toks[this.pos - 1] ?? kw;
         this.expect(";");
-        contracts.push({ kind, name: cname, expr, line: kw.line });
+        contracts.push({
+          kind,
+          name: cname,
+          expr,
+          line: kw.line,
+          col: kw.col,
+          endLine: lastTok.line,
+          endCol: lastTok.col + Math.max(1, lastTok.v.length),
+        });
         continue;
       }
       break;

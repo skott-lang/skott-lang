@@ -1,10 +1,11 @@
 // skottc <in.skott> -o <out.rt> [--map <out.map.json>]
-// Writes the .rt file and, beside it, a JSON line map (.rt line -> .skott line).
+// Writes the .rt file and, beside it, `<name>.rt.map.json` (SourceMap v1).
+// A transpile failure (incl. SKOTT-T900) throws before any file is written.
 // The only file in this package allowed to import Node APIs.
 import { readFileSync, writeFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { transpile, SUPPORTED_EDITION, type LineMap } from "./index.ts";
+import { transpile, SUPPORTED_EDITION } from "./index.ts";
 
 export function transpileToFiles(
   src: string,
@@ -13,8 +14,6 @@ export function transpileToFiles(
   const { rt, map } = transpile(src, { file: sourceName, edition: SUPPORTED_EDITION });
   return { code: rt, mapJson: JSON.stringify(map, null, 2) + "\n" };
 }
-
-export type { LineMap };
 
 function main(argv: string[]): number {
   const args = argv.slice(2);

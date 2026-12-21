@@ -14,7 +14,7 @@ import { parseSource } from "../src/parser.ts";
 import { emit, snake, fieldName } from "../src/emitter.ts";
 import { tokensEqual } from "../src/lexer.ts";
 import { transpile, SUPPORTED_EDITION } from "../src/index.ts";
-import { DiagnosticSchema } from "../../protocol/src/index.ts";
+import { DiagnosticSchema, SourceMapV1Schema } from "../../protocol/src/index.ts";
 import { readOriginal, repoRoot } from "./originals.ts";
 
 const PROGRAMS = [
@@ -52,15 +52,20 @@ for (const name of PROGRAMS) {
     );
     const result = tokensEqual(rt, expected);
     assert.ok(result.equal, `${name}: ${result.detail}`);
-    // Line map sanity: every emitted line maps to a .skott line in range.
-    assert.equal(map.version, 1);
-    assert.equal(map.source, file);
+    // SourceMap v1 (E02-S05 AC1): schema-parsed in every golden test.
+    const parsedMap = SourceMapV1Schema.parse(map);
+    assert.equal(parsedMap.version, 1);
+    assert.equal(parsedMap.schemaVersion, 1);
+    assert.equal(parsedMap.kind, "skott-rt");
+    assert.equal(parsedMap.source, file);
     const skottLines = skott.split("\n").length;
-    const rtLines = rt.split("\n").length - 1;
-    assert.equal(Object.keys(map.lines).length, rtLines, `${name}: map must cover every .rt line`);
-    for (const v of Object.values(map.lines)) {
-      assert.ok(v >= 1 && v <= skottLines, `${name}: mapped line ${v} out of range`);
+    assert.ok(parsedMap.segments.length > 0, `${name}: map must carry segments`);
+    const coveredGenLines = new Set<number>();
+    for (const seg of parsedMap.segments) {
+      coveredGenLines.add(seg.genLine);
+      assert.ok(seg.srcLine >= 1 && seg.srcLine <= skottLines, `${name}: segment srcLine ${seg.srcLine} out of range`);
     }
+    assert.ok(coveredGenLines.size > 0);
   });
 }
 
