@@ -19,6 +19,8 @@ import {
   JeevesUnavailableError,
   NL_COMMAND_DUTY_LABEL,
   NL_COMMAND_SUGGESTIONS,
+  isPinnedNlCommandModel,
+  nlCommandDutyLabelForModel,
   runExecutionLoop,
   type NlCommandDutyLabel,
   type ConfirmFn,
@@ -217,7 +219,20 @@ export async function runAskCommand(ask: string, seams: AskSeams): Promise<numbe
     // runs preview-only (dryRun) and the caller prints a suggestion
     // list instead. Track command decisions to decide whether the
     // suggestion list (vs a plain refuse line) is what to show.
-    const dutyLabel = seams.nlCommandLabel ?? NL_COMMAND_DUTY_LABEL;
+    // AC6 runtime binding: without an explicit seam override the
+    // duty label is bound to the CONFIGURED model — a model that is
+    // not the pinned NL-command file downgrades to experimental
+    // (never presents another model's output as the pinned duty).
+    const dutyLabel = seams.nlCommandLabel ?? nlCommandDutyLabelForModel(settings.model);
+    if (
+      seams.nlCommandLabel === undefined &&
+      !isPinnedNlCommandModel(settings.model) &&
+      NL_COMMAND_DUTY_LABEL !== "experimental"
+    ) {
+      console.error(
+        `[skott ask] configured jeeves.model is not the pinned NL-command model file; duty label downgraded to experimental`,
+      );
+    }
     const experimental = dutyLabel === "experimental";
     let sawCommandDecision = false;
     const baseProvider: DecisionProvider =

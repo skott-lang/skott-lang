@@ -14,8 +14,14 @@ import { test } from "node:test";
 import {
   NL_COMMAND_DUTY,
   NL_COMMAND_MODEL_DIGEST,
+  NL_COMMAND_MODEL_FILE,
+  NlCommandModelMismatchError,
+  JeevesUnavailableError,
+  assertPinnedNlCommandModel,
   decide,
+  isPinnedNlCommandModel,
   narrowedRoutingJsonSchema,
+  nlCommandDutyLabelForModel,
   slotsToArgv,
 } from "../src/index.ts";
 
@@ -253,6 +259,57 @@ test("AC5 narrowed decide(): unplaceable slots are rejected, retried once, then 
   );
   assert.equal(decision.kind, "refuse");
   assert.equal(bodies.length, 2, "exactly one retry");
+});
+
+test("AC6 runtime binding: only the pinned model file (or its tag stem) matches", () => {
+  assert.equal(isPinnedNlCommandModel(NL_COMMAND_MODEL_FILE), true);
+  assert.equal(isPinnedNlCommandModel(NL_COMMAND_MODEL_FILE.replace(/\.gguf$/, "")), true);
+  assert.equal(isPinnedNlCommandModel("qwen2.5-0.5b-instruct-q4_k_m"), false);
+  assert.equal(isPinnedNlCommandModel("test-model"), false);
+  assert.equal(isPinnedNlCommandModel(""), false);
+  assert.equal(isPinnedNlCommandModel(undefined), false);
+  assert.equal(isPinnedNlCommandModel(42), false);
+  assert.throws(() => assertPinnedNlCommandModel("other-model"), NlCommandModelMismatchError);
+  assert.doesNotThrow(() => assertPinnedNlCommandModel(NL_COMMAND_MODEL_FILE));
+});
+
+test("AC6 runtime binding: duty label downgrades to experimental off the pinned model", () => {
+  assert.equal(nlCommandDutyLabelForModel(NL_COMMAND_MODEL_FILE), NL_COMMAND_DUTY.label);
+  assert.equal(nlCommandDutyLabelForModel("some-other-model"), "experimental");
+  assert.equal(nlCommandDutyLabelForModel(undefined), "experimental");
+});
+
+test("AC6 runtime binding: decide(requirePinned) refuses before any request on mismatch, proceeds on match", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  await assert.rejects(
+    decide(
+      "check my project in proved mode",
+      { endpoint: "http://127.0.0.1:9/v1", model: "other-model", temperature: 0 },
+      {
+        requirePinnedNlCommandModel: true,
+        fetchFn: fakeFetch({ kind: "command", argv: ["check"], rationale: "r" }, bodies),
+      },
+    ),
+    JeevesUnavailableError,
+  );
+  assert.equal(bodies.length, 0, "no request sent under a mismatched model");
+  const decision = await decide(
+    "check my project in proved mode",
+    {
+      endpoint: "http://127.0.0.1:9/v1",
+      model: NL_COMMAND_MODEL_FILE.replace(/\.gguf$/, ""),
+      temperature: 0,
+    },
+    {
+      requirePinnedNlCommandModel: true,
+      fetchFn: fakeFetch(
+        { kind: "command", argv: ["check", "src/main.skott", "--mode", "proved"], rationale: "r" },
+        bodies,
+      ),
+    },
+  );
+  assert.equal(decision.kind, "command");
+  assert.equal(bodies.length, 1);
 });
 
 test("AC6: stable-duty digest is the pinned 64-hex GGUF sha256, never a tag", () => {

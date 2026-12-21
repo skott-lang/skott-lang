@@ -17,15 +17,15 @@ instead of executing (0 spawns). No third run, no bar change.
 
 ## Configuration (recorded runtime tuple, one model)
 
-| Field | Value |
-| --- | --- |
-| Model | Qwen/Qwen2.5-1.5B-Instruct Q4_K_M (stock, prompt-only; AC6) |
-| Model digest (GGUF sha256, verified on r141) | `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e` |
-| Runtime | llama.cpp `llama-server` 1.2.0-dev b13572 on r141 (`skott@192.168.1.141`, Vulkan, RTX 2080 Super), reached over an ssh tunnel bound to 127.0.0.1 |
-| Server flags | `-ngl 99 --ctx-size 4096 --seed 42` |
-| Temperature | 0 (client config) |
-| Prompt | frozen at commit `01ac3e60bd09d6b35754727c440acfea8d9a9321` (`packages/jeeves/src/prompt.ts`, `DECIDE_SYSTEM_PROMPT_BASE`), tuned on the dev split only (28/30 dev exact-argv at freeze) BEFORE any held-out ask was sent |
-| Scorer | `jeeves/eval/score-heldout.mjs` (sibling of `score-dev.mjs`, same exact-argv comparison) |
+| Field                                        | Value                                                                                                                                                                                                                     |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Model                                        | Qwen/Qwen2.5-1.5B-Instruct Q4_K_M (stock, prompt-only; AC6)                                                                                                                                                               |
+| Model digest (GGUF sha256, verified on r141) | `6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e`                                                                                                                                                        |
+| Runtime                                      | llama.cpp `llama-server` 1.2.0-dev b13572 on r141 (`skott@192.168.1.141`, Vulkan, RTX 2080 Super), reached over an ssh tunnel bound to 127.0.0.1                                                                          |
+| Server flags                                 | `-ngl 99 --ctx-size 4096 --seed 42`                                                                                                                                                                                       |
+| Temperature                                  | 0 (client config)                                                                                                                                                                                                         |
+| Prompt                                       | frozen at commit `01ac3e60bd09d6b35754727c440acfea8d9a9321` (`packages/jeeves/src/prompt.ts`, `DECIDE_SYSTEM_PROMPT_BASE`), tuned on the dev split only (28/30 dev exact-argv at freeze) BEFORE any held-out ask was sent |
+| Scorer                                       | `jeeves/eval/score-heldout.mjs` (sibling of `score-dev.mjs`, same exact-argv comparison)                                                                                                                                  |
 
 No fine-tuned artifact exists or was present; the duty consumes
 the stock GGUF by digest (`NL_COMMAND_MODEL_DIGEST`), prompt only.
@@ -66,13 +66,16 @@ executor is intercepted for command decisions in
 - **AC1 (bar) — NOT MET.** 15/20 free / 8/20 narrowed vs >= 18/20
   required; free run also has 1 allow-list violation. Run files
   above carry every argv.
-- **AC2 (out-of-scope -> refuse, CLI prints) — MET.** All 4
-  held-out refuse asks refused in both runs (the 5th out-of-scope
-  class is covered by the dev refuse rows, 4/4 at freeze). Live
+- **AC2 (out-of-scope -> refuse, CLI prints) — MET.** Evidence
+  set, named exactly: the 4 held-out refuse asks (held-17..20)
+  refused in BOTH held-out runs, plus the 4 dev refuse rows
+  (4/4 at freeze). The frozen `asks.jsonl` contains no 5th
+  held-out refuse row (PRD Verify wording says 5; the frozen set
+  is authoritative — cap round-2 LOW). Live
   CLI probe (`skott "Book me the cheapest flight to Taipei next
-  Friday"`, Mac, endpoint = r141 tunnel): printed
+Friday"`, Mac, endpoint = r141 tunnel): printed
   `refused: This is a request for a destructive shell command
-  outside skott's commands.`, exit 0. Unit-pinned in
+outside skott's commands.`, exit 0. Unit-pinned in
   `packages/cli/test/ask-duty.test.ts`.
 - **AC3 (end-to-end proved check) — WIRING MET, EXECUTION
   REPLACED BY AC5b.** Live probe on a corpus program
@@ -92,22 +95,50 @@ executor is intercepted for command decisions in
   recorded for comparison; equality with the NL path is
   superseded by PREREG AC5b (experimental = execute nothing),
   not by a matching check result.
-- **AC4 (determinism) — MET.** Same dev ask
-  (`check my project in proved mode`), temperature 0, server
-  `--seed 42`, pinned quant: 5 consecutive `decide()` calls
-  returned the identical argv
-  `["check","my project","--mode","proved"]` every time
-  (recorded 2026-12-21 in this session; probe script shape:
-  5× `decide(ask, {temperature: 0})` against the r141 tunnel).
+- **AC4 (determinism) — MET, raw artifact committed (cap
+  round 2).** `jeeves/eval/runs/determinism-qwen2.5-1.5b-instruct.json`:
+  5 runs of the dev ask `check my project in proved mode` at
+  temperature 0 against the pinned GGUF (sha256 re-verified on
+  r141 this round), server `--seed 42` recorded as the number
+  `42`, prompt provenance as derived `promptSha256` — all 5
+  runs returned the identical argv
+  `["check","my project","--mode","proved"]`. Reproduce with
+  `node jeeves/eval/check-determinism.mjs <endpoint> <outPath> --seed 42`
+  (failure branches pinned by `check-determinism.test.mjs`).
+  Note the reproduced argv is the model's (wrong-path) token
+  sequence — AC4 claims only that it is identical across runs.
 - **AC5 (fallback) — MET as specified.** Narrowed once, re-ran
   once (8/20), then labelled `experimental` with suggestion list
   and 0 spawns; `--help` carries the label. No third run.
-- **AC6 (stock model, pinned digest, prompt-only) — MET.**
-  Both run files record `modelDigest`
-  `6a1a2eb6…e9407e` (sha256 verified on r141 against the GGUF
-  file); the stable/experimental duty code references only that
-  digest (`NL_COMMAND_MODEL_DIGEST`); no fine-tuned weights were
-  present on either host.
+- **AC6 (stock model, pinned digest, prompt-only) — MET,
+  digest now runtime-bound (cap round 2).** Both run files
+  record `modelDigest` `6a1a2eb6…e9407e` (sha256 re-verified on
+  r141 this round against the GGUF file); no fine-tuned weights
+  were present on either host. Binding sites:
+  `nlCommandDutyLabelForModel` in `packages/jeeves/src/duty.ts`
+  returns the pinned verdict label ONLY for the pinned model
+  file (`isPinnedNlCommandModel`), downgrading any other
+  configured model to `experimental`; `packages/cli/src/ask.ts`
+  resolves its duty label through it; `decide()`'s
+  `requirePinnedNlCommandModel` option refuses BEFORE any
+  request on tag mismatch (used by both scorers). Scorer
+  provenance is derived, not asserted: `score-heldout.mjs`
+  imports digest/file/prompt from the built dist, fails on
+  model-tag mismatch, and records `promptSha256` of
+  `DECIDE_SYSTEM_PROMPT_BASE` (the two historical run files are
+  unchanged raw evidence and keep their round-1
+  `promptCommitSha` field).
+
+## Cap round-2 status (AC1/AC3)
+
+AC1 and AC3 remain **NOT MET** exactly as recorded above
+(cap recount: free 15/20 + 1 violation, narrowed 8/20). Round 2
+made no third held-out run and did not tune on held-out data.
+Closure of AC1/AC3 is a MAIN decision, parked here explicitly:
+record an accept-experimental override, or commission a new
+pre-registered configuration cycle (one held-out run, >= 18/20,
+0 violations, then live AC3 re-verification incl. exit equality
+on failing programs before any stable promotion).
 
 ## What would change the verdict
 

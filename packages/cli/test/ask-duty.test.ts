@@ -114,6 +114,28 @@ test("stable duty: the same command decision executes", async () => {
   assert.ok(!c.out.join("\n").includes("duty: experimental"), "no experimental label when stable");
 });
 
+test("AC6 binding: without a label seam the duty label is bound to the configured model", async () => {
+  // Non-pinned configured model (home() uses test-model): the label
+  // must downgrade to experimental even though no seam override is
+  // passed — another model's output never carries the pinned duty.
+  let executed = 0;
+  const c1 = capture();
+  const code1 = await main(["check my project in proved mode", "--yes"], {
+    env: { HOME: home() },
+    cwd: mkdtempSync(join(tmpdir(), "skott-proj-duty-")),
+    jeevesExecute: async () => {
+      executed++;
+      return 0;
+    },
+    jeevesNextDecision: scripted(cmd(["check", "src/main.skott", "--mode", "proved"])),
+    gate: gate(),
+    ...c1,
+  });
+  assert.equal(code1, 0);
+  assert.equal(executed, 0, "non-pinned model must not execute under the duty label");
+  assert.ok(c1.out.join("\n").includes("jeeves nl-command duty: experimental"));
+});
+
 test("AC2: a refuse decision prints its rationale through the CLI", async () => {
   const c = capture();
   const code = await main(["Book me the cheapest flight to Taipei"], {

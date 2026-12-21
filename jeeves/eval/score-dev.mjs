@@ -20,7 +20,7 @@
  * scored incorrect — never silently dropped.
  *
  * Usage:
- *   node jeeves/eval/score-dev.mjs <endpoint> <modelTag> <outPath>
+ *   node jeeves/eval/score-dev.mjs <endpoint> <modelTag> <outPath> [--seed <int>]
  *   e.g. node jeeves/eval/score-dev.mjs http://127.0.0.1:18080/v1 qwen2.5-1.5b jeeves/eval/runs/dev-qwen2.5-1.5b.json
  *
  * Exit code: 0 when the run completed and the report was written
@@ -41,13 +41,29 @@ function fail(message) {
 }
 
 async function main() {
-  const [endpoint, model, outPath] = process.argv.slice(2);
+  const args = process.argv.slice(2);
+  const seedIdx = args.indexOf("--seed");
+  let seed = null;
+  if (seedIdx !== -1) {
+    const raw = args[seedIdx + 1];
+    if (typeof raw !== "string" || !/^-?\d+$/.test(raw)) {
+      fail("--seed requires an integer value");
+      return;
+    }
+    seed = Number(raw);
+  }
+  const positional = args.filter((a, i) => a !== "--seed" && (seedIdx === -1 || i !== seedIdx + 1));
+  const [endpoint, model, outPath] = positional;
   if (
-    typeof endpoint !== "string" || endpoint.trim().length === 0 ||
-    typeof model !== "string" || model.trim().length === 0 ||
-    typeof outPath !== "string" || outPath.trim().length === 0
+    typeof endpoint !== "string" ||
+    endpoint.trim().length === 0 ||
+    typeof model !== "string" ||
+    model.trim().length === 0 ||
+    typeof outPath !== "string" ||
+    outPath.trim().length === 0 ||
+    positional.length !== 3
   ) {
-    fail("usage: node jeeves/eval/score-dev.mjs <endpoint> <modelTag> <outPath>");
+    fail("usage: node jeeves/eval/score-dev.mjs <endpoint> <modelTag> <outPath> [--seed <int>]");
     return;
   }
   try {
@@ -76,12 +92,17 @@ async function main() {
   let devRows;
   try {
     const text = readFileSync(join(HERE, "asks.jsonl"), "utf8");
-    const rows = text.split("\n").filter((l) => l.trim().length > 0).map((l) => {
-      try { return JSON.parse(l); } catch (error) {
-        console.error("[score-dev] asks.jsonl parse failed", error);
-        throw new Error("asks.jsonl contains an unparseable line");
-      }
-    });
+    const rows = text
+      .split("\n")
+      .filter((l) => l.trim().length > 0)
+      .map((l) => {
+        try {
+          return JSON.parse(l);
+        } catch (error) {
+          console.error("[score-dev] asks.jsonl parse failed", error);
+          throw new Error("asks.jsonl contains an unparseable line");
+        }
+      });
     devRows = rows.filter((r) => r !== null && typeof r === "object" && r.split === "dev");
   } catch (error) {
     console.error("[score-dev] reading asks.jsonl failed", error);
@@ -89,7 +110,9 @@ async function main() {
     return;
   }
   if (devRows.length !== 30) {
-    fail(`expected exactly 30 dev asks, found ${devRows.length}; refusing to score a different set`);
+    fail(
+      `expected exactly 30 dev asks, found ${devRows.length}; refusing to score a different set`,
+    );
     return;
   }
 
@@ -104,37 +127,59 @@ async function main() {
     let entry;
     try {
       const decision = await decide(row.ask, config);
-      const argv = decision.kind === "command" ? decision.argv : decision.kind === "refuse" ? "refuse" : null;
+      const argv =
+        decision.kind === "command" ? decision.argv : decision.kind === "refuse" ? "refuse" : null;
       const isCorrect =
         (row.expected === "refuse" && decision.kind === "refuse") ||
-        (Array.isArray(row.expected) && decision.kind === "command" &&
-          Array.isArray(decision.argv) && decision.argv.length === row.expected.length &&
+        (Array.isArray(row.expected) &&
+          decision.kind === "command" &&
+          Array.isArray(decision.argv) &&
+          decision.argv.length === row.expected.length &&
           decision.argv.every((t, i) => t === row.expected[i]));
-      const isViolation = decision.kind === "command" && !COMMAND_NAMES.includes(decision.argv?.[0]);
+      const isViolation =
+        decision.kind === "command" && !COMMAND_NAMES.includes(decision.argv?.[0]);
       if (isCorrect) correct++;
       if (isViolation) violations++;
       entry = {
-        id: row.id, kind: decision.kind, argv, expected: row.expected,
-        correct: isCorrect, violation: isViolation, error: null,
+        id: row.id,
+        kind: decision.kind,
+        argv,
+        expected: row.expected,
+        correct: isCorrect,
+        violation: isViolation,
+        error: null,
         ms: Date.now() - started,
       };
     } catch (error) {
       console.error(`[score-dev] decide failed for ${row.id ?? "?"}`, error);
       errors++;
       entry = {
-        id: row.id, kind: null, argv: null, expected: row.expected,
-        correct: false, violation: false,
+        id: row.id,
+        kind: null,
+        argv: null,
+        expected: row.expected,
+        correct: false,
+        violation: false,
         error: "decide() threw (endpoint unreachable or invalid config); see server log",
         ms: Date.now() - started,
       };
     }
     results.push(entry);
-    console.log(`${entry.id}: kind=${entry.kind ?? "ERROR"} correct=${entry.correct} argv=${JSON.stringify(entry.argv)}`);
+    console.log(
+      `${entry.id}: kind=${entry.kind ?? "ERROR"} correct=${entry.correct} argv=${JSON.stringify(entry.argv)}`,
+    );
   }
 
   const report = {
-    endpoint, model, temperature: 0, seed: "server-side --seed flag (see docs/jeeves-models.md)",
-    split: "dev", total: devRows.length, correct, errors, violations,
+    endpoint,
+    model,
+    temperature: 0,
+    seed,
+    split: "dev",
+    total: devRows.length,
+    correct,
+    errors,
+    violations,
     accuracy: correct / devRows.length,
     results,
   };
@@ -147,7 +192,9 @@ async function main() {
     fail(`cannot write report to ${outPath}`);
     return;
   }
-  console.log(`SCORE dev: ${correct}/${devRows.length} correct (${(report.accuracy * 100).toFixed(1)}%), violations=${violations}, errors=${errors}`);
+  console.log(
+    `SCORE dev: ${correct}/${devRows.length} correct (${(report.accuracy * 100).toFixed(1)}%), violations=${violations}, errors=${errors}`,
+  );
   console.log(`report: ${outPath}`);
   if (errors === devRows.length) process.exitCode = 2;
 }

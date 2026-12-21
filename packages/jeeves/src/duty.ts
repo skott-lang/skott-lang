@@ -18,6 +18,54 @@ export const NL_COMMAND_MODEL_DIGEST =
 /** Pinned model file name for the digest above (never tag-only). */
 export const NL_COMMAND_MODEL_FILE = "qwen2.5-1.5b-instruct-q4_k_m.gguf" as const;
 
+/**
+ * Runtime binding of the pinned digest (E04-S05 AC6, cap round 2):
+ * the digest above is a claim about ONE served model file, so every
+ * consumer that presents the NL-command duty must compare the
+ * configured/served model tag against {@link NL_COMMAND_MODEL_FILE}
+ * before using the pinned label or digest. The tag form served by
+ * the recorded runtime is the file name without `.gguf` (as
+ * recorded in the held-out run files); both forms are accepted,
+ * nothing else.
+ */
+function pinnedTagForm(model: unknown): string | null {
+  if (typeof model !== "string") return null;
+  const trimmed = model.trim();
+  if (trimmed.length === 0) return null;
+  return trimmed.endsWith(".gguf") ? trimmed.slice(0, -5) : trimmed;
+}
+
+/** True iff `model` names the pinned NL-command model file (with or without `.gguf`). */
+export function isPinnedNlCommandModel(model: unknown): boolean {
+  return pinnedTagForm(model) === NL_COMMAND_MODEL_FILE.slice(0, -5);
+}
+
+/** Thrown when a caller requires the pinned model but names a different one. */
+export class NlCommandModelMismatchError extends Error {
+  constructor(model: unknown) {
+    super(
+      `jeeves model ${typeof model === "string" && model.length > 0 ? JSON.stringify(model) : "(unset)"} is not the pinned NL-command model file ${NL_COMMAND_MODEL_FILE} (sha256 ${NL_COMMAND_MODEL_DIGEST}); refusing to bind the pinned digest to a different model`,
+    );
+    this.name = "NlCommandModelMismatchError";
+  }
+}
+
+/** Fail closed unless `model` is the pinned NL-command model. */
+export function assertPinnedNlCommandModel(model: unknown): void {
+  if (!isPinnedNlCommandModel(model)) throw new NlCommandModelMismatchError(model);
+}
+
+/**
+ * Duty label as bound to a concrete configured model: the pinned
+ * verdict label applies ONLY on the pinned model; any other model
+ * downgrades to `experimental` (never upgraded). A future stable
+ * promotion therefore cannot silently label another model's output
+ * with the stable duty.
+ */
+export function nlCommandDutyLabelForModel(model: unknown): NlCommandDutyLabel {
+  return isPinnedNlCommandModel(model) ? NL_COMMAND_DUTY.label : "experimental";
+}
+
 export type NlCommandDutyLabel = "stable" | "experimental";
 
 export interface NlCommandDutyVerdict {

@@ -25,6 +25,7 @@ import {
   slotsToArgv,
   type RoutingSlots,
 } from "./routing.ts";
+import { assertPinnedNlCommandModel } from "./duty.ts";
 import {
   validateDecision,
   decisionFlatJsonSchema,
@@ -70,6 +71,10 @@ export {
   NL_COMMAND_MODEL_DIGEST,
   NL_COMMAND_MODEL_FILE,
   NL_COMMAND_SUGGESTIONS,
+  NlCommandModelMismatchError,
+  assertPinnedNlCommandModel,
+  isPinnedNlCommandModel,
+  nlCommandDutyLabelForModel,
   type NlCommandDutyLabel,
   type NlCommandDutyVerdict,
 } from "./duty.ts";
@@ -137,6 +142,16 @@ export interface DecideOptions {
    * assembled into argv by routing.ts — never by the model.
    */
   routing?: "free" | "narrowed";
+  /**
+   * Require the pinned NL-command model file (E04-S05 AC6 runtime
+   * binding): when true, `decide` throws JeevesUnavailableError
+   * BEFORE any request unless `config.model` names
+   * NL_COMMAND_MODEL_FILE. The held-out/determinism scorers set
+   * this; general ask routing does not (any configured model may
+   * answer, but `nlCommandDutyLabelForModel` downgrades its duty
+   * label to experimental off the pinned model).
+   */
+  requirePinnedNlCommandModel?: boolean;
 }
 
 /** Endpoint unreachable / misconfigured: callers print setup help and exit 3. */
@@ -319,6 +334,16 @@ export async function decide(
   const temperature = config.temperature ?? 0;
   if (!Number.isFinite(temperature) || temperature < 0 || temperature > 2) {
     throw new JeevesUnavailableError("jeeves temperature must be a finite number in [0, 2]");
+  }
+  if (opts.requirePinnedNlCommandModel === true) {
+    try {
+      assertPinnedNlCommandModel(config.model);
+    } catch (error) {
+      console.error("[jeeves.decide] pinned NL-command model mismatch", error);
+      throw new JeevesUnavailableError(
+        "jeeves model is not the pinned NL-command model file; refusing to proceed under the pinned digest",
+      );
+    }
   }
   const timeoutMs = config.timeoutMs ?? 15000;
   if (!Number.isFinite(timeoutMs) || timeoutMs <= 0) {
