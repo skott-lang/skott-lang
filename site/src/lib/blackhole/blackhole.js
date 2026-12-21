@@ -1,3 +1,4 @@
+/*! black_hole_shader — Copyright (c) 2020 Eric Bruneton. BSD-3-Clause. Full notice: vendor/black_hole_shader/LICENSE.txt */
 // blackhole.js — fork of Eric Bruneton's black_hole_shader demo (BSD-3-Clause,
 // see vendor/black_hole_shader/LICENSE). Forked by concept 10 builder:
 //  - CameraView/Model render path kept (beam tracing, disc, Doppler, bloom);

@@ -11,10 +11,11 @@ export interface Credit {
 
 export const credits: Credit[] = [
   { name: 'black_hole_shader', role: 'by Eric Bruneton', licence: 'BSD-3-Clause (full notice below)', mock: true },
-  { name: 'Sky map', role: 'ESA/Gaia/DPAC', licence: 'CC BY-SA 3.0 IGO. Stills derived from the Gaia sky map are shared under CC BY-SA 3.0 IGO.', mock: true },
+  { name: 'Sky map:', role: 'ESA/Gaia/DPAC', licence: 'CC BY-SA 3.0 IGO. Stills derived from the Gaia sky map are shared under CC BY-SA 3.0 IGO.', mock: true },
   { name: 'Syncopate', role: '', licence: 'Apache-2.0', mock: true },
   { name: 'Geist and Geist Mono', role: '', licence: 'SIL OFL-1.1', mock: true },
   { name: 'Lucide icons', role: '', licence: 'ISC', mock: true },
+  { name: 'Pagefind', role: '', licence: 'MIT', mock: true },
   { name: 'Rattle', role: '', licence: 'Apache-2.0', mock: true },
 ];
 

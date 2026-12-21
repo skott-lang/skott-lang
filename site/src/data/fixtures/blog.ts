@@ -50,7 +50,7 @@ export const changelog: ChangelogEntry[] = [
   {
     version: 'v0.1.0',
     date: '2026-12-20',
-    githubUrl: 'https://github.com/skott-lang/skott/releases/tag/v0.1.0',
+    githubUrl: 'https://github.com/skott-lang/skott-lang/releases/tag/v0.1.0',
     mock: true,
     bullets: [
       'Skott syntax subset lowered to .rt; see the grammar coverage table.',
