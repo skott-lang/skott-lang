@@ -1,0 +1,462 @@
+{
+  "description": "Read a job by id: state and progress entries after sinceSeq, filterable by severity and limit.",
+  "execution": {
+    "taskSupport": "forbidden"
+  },
+  "inputSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "jobId": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "limit": {
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "type": "integer"
+      },
+      "severity": {
+        "enum": [
+          "info",
+          "error",
+          "warning",
+          "note"
+        ],
+        "type": "string"
+      },
+      "sinceSeq": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "type": "integer"
+      }
+    },
+    "required": [
+      "jobId"
+    ],
+    "type": "object"
+  },
+  "name": "skott_get_job",
+  "outputSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "createdAt": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "endedAt": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "entries": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "lastLine": {
+              "type": "string"
+            },
+            "pct": {
+              "maximum": 100,
+              "minimum": 0,
+              "type": "number"
+            },
+            "phase": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "seq": {
+              "maximum": 9007199254740991,
+              "minimum": 1,
+              "type": "integer"
+            },
+            "severity": {
+              "enum": [
+                "info",
+                "error",
+                "warning",
+                "note"
+              ],
+              "type": "string"
+            },
+            "ts": {
+              "minLength": 1,
+              "type": "string"
+            }
+          },
+          "required": [
+            "seq",
+            "ts",
+            "phase",
+            "lastLine",
+            "severity"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "error": {
+        "additionalProperties": false,
+        "properties": {
+          "code": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "retryable": {
+            "type": "boolean"
+          },
+          "tier": {
+            "enum": [
+              "read",
+              "code-execution",
+              "ask-first"
+            ],
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message",
+          "retryable"
+        ],
+        "type": "object"
+      },
+      "hasMore": {
+        "type": "boolean"
+      },
+      "host": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "id": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "kind": {
+        "enum": [
+          "check",
+          "build",
+          "bake",
+          "bench",
+          "setup"
+        ],
+        "type": "string"
+      },
+      "logPath": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "nextSinceSeq": {
+        "maximum": 9007199254740991,
+        "minimum": 0,
+        "type": "integer"
+      },
+      "pid": {
+        "exclusiveMinimum": 0,
+        "maximum": 9007199254740991,
+        "type": "integer"
+      },
+      "pidStartedAt": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "progress": {
+        "additionalProperties": false,
+        "properties": {
+          "lastLine": {
+            "type": "string"
+          },
+          "pct": {
+            "maximum": 100,
+            "minimum": 0,
+            "type": "number"
+          },
+          "phase": {
+            "minLength": 1,
+            "type": "string"
+          },
+          "seq": {
+            "maximum": 9007199254740991,
+            "minimum": 0,
+            "type": "integer"
+          }
+        },
+        "required": [
+          "seq",
+          "phase",
+          "lastLine"
+        ],
+        "type": "object"
+      },
+      "result": {
+        "additionalProperties": false,
+        "properties": {
+          "artifacts": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "diagnostics": {
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "code": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "compiler": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "repo": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "rev": {
+                      "minLength": 1,
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "repo",
+                    "rev"
+                  ],
+                  "type": "object"
+                },
+                "file": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "goal": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "hypotheses": {
+                      "items": {
+                        "type": "string"
+                      },
+                      "type": "array"
+                    },
+                    "text": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "text"
+                  ],
+                  "type": "object"
+                },
+                "hint": {
+                  "type": "string"
+                },
+                "id": {
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "origin": {
+                  "enum": [
+                    "skott",
+                    "rt"
+                  ],
+                  "type": "string"
+                },
+                "phase": {
+                  "enum": [
+                    "transpile",
+                    "parse",
+                    "type",
+                    "proof",
+                    "build",
+                    "policy",
+                    "env"
+                  ],
+                  "type": "string"
+                },
+                "raw": {
+                  "type": "string"
+                },
+                "rt": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "file": {
+                      "minLength": 1,
+                      "type": "string"
+                    },
+                    "snippet": {
+                      "type": "string"
+                    },
+                    "span": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "endCol": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "endLine": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "startCol": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        },
+                        "startLine": {
+                          "maximum": 9007199254740991,
+                          "minimum": 1,
+                          "type": "integer"
+                        }
+                      },
+                      "required": [
+                        "startLine",
+                        "startCol",
+                        "endLine",
+                        "endCol"
+                      ],
+                      "type": "object"
+                    }
+                  },
+                  "required": [
+                    "file",
+                    "span",
+                    "snippet"
+                  ],
+                  "type": "object"
+                },
+                "schemaVersion": {
+                  "const": 1,
+                  "type": "number"
+                },
+                "severity": {
+                  "enum": [
+                    "error",
+                    "warning",
+                    "note"
+                  ],
+                  "type": "string"
+                },
+                "span": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "endCol": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "endLine": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "startCol": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    },
+                    "startLine": {
+                      "maximum": 9007199254740991,
+                      "minimum": 1,
+                      "type": "integer"
+                    }
+                  },
+                  "required": [
+                    "startLine",
+                    "startCol",
+                    "endLine",
+                    "endCol"
+                  ],
+                  "type": "object"
+                }
+              },
+              "required": [
+                "schemaVersion",
+                "id",
+                "severity",
+                "phase",
+                "code",
+                "message",
+                "file",
+                "span",
+                "origin",
+                "raw",
+                "compiler"
+              ],
+              "type": "object"
+            },
+            "type": "array"
+          },
+          "exit": {
+            "anyOf": [
+              {
+                "const": 0,
+                "type": "number"
+              },
+              {
+                "const": 1,
+                "type": "number"
+              },
+              {
+                "const": 2,
+                "type": "number"
+              },
+              {
+                "const": 3,
+                "type": "number"
+              },
+              {
+                "const": 4,
+                "type": "number"
+              }
+            ]
+          }
+        },
+        "required": [
+          "exit",
+          "diagnostics",
+          "artifacts"
+        ],
+        "type": "object"
+      },
+      "schemaVersion": {
+        "const": 1,
+        "type": "number"
+      },
+      "startedAt": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "state": {
+        "enum": [
+          "queued",
+          "running",
+          "succeeded",
+          "failed",
+          "cancelled",
+          "lost"
+        ],
+        "type": "string"
+      }
+    },
+    "required": [
+      "schemaVersion",
+      "id",
+      "kind",
+      "state",
+      "createdAt",
+      "host",
+      "progress",
+      "logPath",
+      "entries",
+      "nextSinceSeq",
+      "hasMore"
+    ],
+    "type": "object"
+  }
+}

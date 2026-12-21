@@ -1,0 +1,21 @@
+{
+  "createdAt": "2026-01-01T00:00:00.000Z",
+  "endedAt": "2026-01-01T00:00:02.000Z",
+  "host": "r38",
+  "id": "job-example-1",
+  "kind": "check",
+  "logPath": ".skott/jobs/job-example-1/log.ndjson",
+  "progress": {
+    "lastLine": "exit 0",
+    "phase": "done",
+    "seq": 1
+  },
+  "result": {
+    "artifacts": [],
+    "diagnostics": [],
+    "exit": 0
+  },
+  "schemaVersion": 1,
+  "startedAt": "2026-01-01T00:00:01.000Z",
+  "state": "succeeded"
+}

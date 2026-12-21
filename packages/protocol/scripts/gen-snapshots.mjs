@@ -15,12 +15,23 @@ import { writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  AuditRecordSchema,
   CliEventSchema,
   CliResultSchema,
+  CommandNameSchema,
   DiagnosticSchema,
+  ErrorObjectSchema,
+  JobSchema,
+  JobSpecSchema,
+  McpHandshakeSchema,
+  PolicyDecisionSchema,
+  RemoteEventSchema,
   SCHEMA_VERSION,
   SkottTomlSchema,
   SourceMapV1Schema,
+  TOOL_DESCRIPTIONS,
+  TOOL_SCHEMAS,
+  UnsupportedConstructSchema,
   z,
 } from "../dist/index.js";
 
@@ -44,6 +55,17 @@ export const FROZEN_SCHEMAS = [
   ["SkottToml", SkottTomlSchema],
   ["CliEvent", CliEventSchema],
   ["CliResult", CliResultSchema],
+  // E03-S08 AC5 freeze (first freeze of these schemas at v1; the
+  // five above are unchanged).
+  ["Job", JobSchema],
+  ["JobSpec", JobSpecSchema],
+  ["RemoteEvent", RemoteEventSchema],
+  ["PolicyDecision", PolicyDecisionSchema],
+  ["AuditRecord", AuditRecordSchema],
+  ["CommandName", CommandNameSchema],
+  ["ErrorObject", ErrorObjectSchema],
+  ["McpHandshake", McpHandshakeSchema],
+  ["UnsupportedConstruct", UnsupportedConstructSchema],
 ];
 
 export const EXAMPLES = {
@@ -148,6 +170,76 @@ export const EXAMPLES = {
     ok: false,
     meaning: "proof failed",
   },
+  Job: {
+    schemaVersion: 1,
+    id: "job-example-1",
+    kind: "check",
+    state: "succeeded",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    startedAt: "2026-01-01T00:00:01.000Z",
+    endedAt: "2026-01-01T00:00:02.000Z",
+    host: "r38",
+    progress: { seq: 1, phase: "done", lastLine: "exit 0" },
+    result: { exit: 0, diagnostics: [], artifacts: [] },
+    logPath: ".skott/jobs/job-example-1/log.ndjson",
+  },
+  JobSpec: {
+    command: "check",
+    args: ["main.skott"],
+    jobId: "job-example-1",
+    sessionId: "session-example-1",
+    mode: "both",
+  },
+  RemoteEvent: {
+    seq: 1,
+    ts: "2026-01-01T00:00:01.000Z",
+    kind: "progress",
+    jobId: "job-example-1",
+    sessionId: "session-example-1",
+    phase: "running",
+    lastLine: "compiling",
+  },
+  PolicyDecision: {
+    allow: true,
+    exit: 0,
+    tier: "read",
+    command: "check",
+  },
+  AuditRecord: {
+    schemaVersion: 1,
+    ts: "2026-01-01T00:00:00.000Z",
+    actor: "mcp",
+    command: "check",
+    argvHash: "a".repeat(64),
+    tier: "code-execution",
+    decision: "allow",
+    userConfirmed: false,
+    host: "r38",
+  },
+  CommandName: "check",
+  ErrorObject: {
+    code: "POLICY_DENIED",
+    message: "policy refused",
+    retryable: false,
+    tier: "code-execution",
+  },
+  McpHandshake: {
+    skottVersion: "0.1.0",
+    schemaVersion: 1,
+    compilerRev: "3237c1496bb7566637d2bacf51c67d8c984d4e56",
+    edition: "0.1",
+    capabilities: { tools: { listChanged: true } },
+  },
+  UnsupportedConstruct: {
+    file: "src/input.ts",
+    line: 3,
+    col: 5,
+    endLine: 3,
+    endCol: 12,
+    construct: "enum",
+    reason: "TS enum has no skott equivalent",
+    code: "TR-UNSUPPORTED",
+  },
 };
 
 function slug(name) {
@@ -156,7 +248,7 @@ function slug(name) {
 
 export function main() {
   const dir = join(dirname(fileURLToPath(import.meta.url)), "..", "snapshots");
-  const manifest = { schemaVersion: SCHEMA_VERSION, schemas: {} };
+  const manifest = { schemaVersion: SCHEMA_VERSION, schemas: {}, tools: {} };
   for (const [name, schema] of FROZEN_SCHEMAS) {
     const base = slug(name);
     const schemaText = canonicalJson(z.toJSONSchema(schema));
@@ -167,6 +259,30 @@ export function main() {
       schema: `${base}.schema.json`,
       example: `${base}.example.json`,
       sha256: createHash("sha256").update(schemaText).digest("hex"),
+    };
+  }
+  // E03-S08 AC5: freeze all 9 MCP tool schemas under tools/. The
+  // wire shape mirrors tools/list entries ({name, description,
+  // inputSchema, outputSchema}); schemas are the SDK's draft-07
+  // rendering of the protocol zod schemas. skott_translate is
+  // frozen here but stays unlisted on the server until E08.
+  for (const name of Object.keys(TOOL_SCHEMAS).sort()) {
+    const entry = TOOL_SCHEMAS[name];
+    const tool = {
+      name,
+      description: TOOL_DESCRIPTIONS[name],
+      inputSchema: z.toJSONSchema(entry.input, { target: "draft-07" }),
+      outputSchema: z.toJSONSchema(entry.output, { target: "draft-07" }),
+      // SDK tools/list decoration (verified against the live
+      // server in the mcp package tests): frozen so the snapshot
+      // equals what clients see.
+      execution: { taskSupport: "forbidden" },
+    };
+    const toolText = canonicalJson(tool);
+    writeFileSync(join(dir, "tools", `${name}.json`), toolText);
+    manifest.tools[name] = {
+      file: `tools/${name}.json`,
+      sha256: createHash("sha256").update(toolText).digest("hex"),
     };
   }
   writeFileSync(join(dir, "manifest.json"), canonicalJson(manifest));

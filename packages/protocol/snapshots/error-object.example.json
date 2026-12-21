@@ -1,0 +1,6 @@
+{
+  "code": "POLICY_DENIED",
+  "message": "policy refused",
+  "retryable": false,
+  "tier": "code-execution"
+}

@@ -1,5 +1,41 @@
 # Changelog
 
+## protocol-v1 additive: JobSpec `outputRoot` (E03-S08 SPK6)
+
+- `JobSpec` gains the optional `outputRoot` field (additive at v1;
+  snapshot + manifest hash regenerated): a per-invocation remote
+  Bazel output root the remote runner exports as
+  `SKOTT_OUTPUT_USER_ROOT` for that job only, instead of the host
+  wrapper's shared default. Set from skott.toml
+  `[remote].outputRoot`; absent = host default (unchanged). Old
+  remotes refuse the unknown key (strict object, fail closed).
+
+## protocol-v1 freeze additions (E03-S08)
+
+- Frozen at v1 (first freeze; the five E02-S11 schemas above are
+  byte-unchanged): `Job` (states
+  `queued|running|succeeded|failed|cancelled|lost`, `progress.seq`,
+  `result.exit` 0-4; `run` is synchronous, not a `Job.kind`),
+  `JobSpec`, `RemoteEvent`, `PolicyDecision`, `AuditRecord` (with
+  the `allow-unsafe` decision), `CommandName`, `ErrorObject`
+  `{code, message, retryable, tier?}`, the MCP handshake
+  `McpHandshake` `{skottVersion, schemaVersion, compilerRev,
+  edition, capabilities}`, and `UnsupportedConstruct` `{file,
+  line, col, endLine, endCol, construct, reason, code}`. Golden
+  snapshots live in `packages/protocol/snapshots/` with
+  `manifest.json` hashes; any diff to a frozen schema here fails
+  `pnpm --filter protocol test` until the snapshot is regenerated
+  and `SCHEMA_VERSION` bumped.
+- Frozen MCP tool schemas for all 9 tools under
+  `packages/protocol/snapshots/tools/`: `skott_check`,
+  `skott_build`, `skott_get_job`, `skott_lookup_contract`,
+  `skott_lookup_lemma`, `skott_pending_proofs`, `skott_translate`
+  (schema frozen, tool unlisted until E08; output carries
+  `unsupported[]` of `UnsupportedConstruct`), `skott_audit_proof`
+  (including the E03-S06 `baseline` input) and
+  `skott_explain_syntax`. `skott_pending_proofs` output includes
+  the E03-S06 `state` addition.
+
 ## protocol-v1 (E02-S11)
 
 - Frozen protocol v1 schemas with golden snapshots under

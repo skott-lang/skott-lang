@@ -1063,6 +1063,7 @@ test("pin reader: missing skott.toml logs one plain line (no stack), config defa
       runHost: null,
       dir: "/data/skott-run",
       cpuset: null,
+      outputRoot: null,
     });
     assert.equal(readRemoteCpuset(root), null);
   } finally {
@@ -1075,6 +1076,24 @@ test("pin reader: missing skott.toml logs one plain line (no stack), config defa
       `no stack in: ${line}`,
     );
     assert.match(line, /no readable skott\.toml/);
+  }
+});
+
+test("pin reader: [remote].outputRoot parsed + normalized; unsafe values throw (SPK6)", async () => {
+  const { readRemoteConfig } = await import("../src/pin.ts");
+  const root = mkdtempSync(join(tmpdir(), "skott-outroot-"));
+  writeFileSync(
+    join(root, "skott.toml"),
+    '[remote]\nhost = "skott@192.168.1.40"\noutputRoot = "/data/skott-run/spk6-claude-root/"\n',
+  );
+  assert.equal(
+    readRemoteConfig(root).outputRoot,
+    "/data/skott-run/spk6-claude-root",
+    "trailing slash stripped",
+  );
+  for (const bad of ["relative/path", "/data/../etc", "/data/x;rm"]) {
+    writeFileSync(join(root, "skott.toml"), `[remote]\noutputRoot = "${bad}"\n`);
+    assert.throws(() => readRemoteConfig(root), /outputRoot/, `refused: ${bad}`);
   }
 });
 

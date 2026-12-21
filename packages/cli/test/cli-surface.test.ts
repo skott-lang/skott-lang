@@ -18,7 +18,7 @@ import {
 import { runDoctorCommand } from "../src/doctor.ts";
 import { EXIT_CODES, mapProgrammeExit } from "../src/exit-codes.ts";
 import { main } from "../src/index.ts";
-import { runRemoteSession, type RemoteRunResult } from "../src/remote.ts";
+import { runRemoteSession, type RemoteMcpBackend, type RemoteRunResult } from "../src/remote.ts";
 
 const REV = "3237c1496bb7566637d2bacf51c67d8c984d4e56";
 const LOCAL_VERSION = VersionInfoSchema.parse({ version: "0.1.0", schemaVersion: 1 });
@@ -326,18 +326,50 @@ async function tableRows(): Promise<TableRow[]> {
       mcpStdio: async () => 3,
     });
   });
-  add("mcp", 3, "env missing: --remote lands in E03-S08", async () => {
-    const root = project();
-    const c = capture();
-    const code = await main(["mcp", "--remote", "skott@192.168.1.40"], {
-      cwd: root,
-      gate: fakeGate(),
-      ...c,
-      mcpStdio: async () => 0,
-    });
-    assert.match(c.err.join("\n"), /E03-S08/);
-    return code;
-  });
+  add(
+    "mcp",
+    0,
+    "success: --remote wires the remote backend into the local stdio server (E03-S08)",
+    async () => {
+      const root = project();
+      const c = capture();
+      const started: unknown[] = [];
+      const fakeBackend: RemoteMcpBackend = {
+        start: async (command, relPaths, mode) => {
+          started.push({ command, relPaths, mode });
+          return {
+            jobId: "job-remote-1",
+            progress: { seq: 0, phase: "started", lastLine: "remote" },
+          };
+        },
+        getJob: async (input) => {
+          throw new RangeError(`job not found: ${input.jobId}`);
+        },
+        runSync: async () => ({ exit: 0, diagnostics: [], artifacts: [] }),
+      };
+      let sawGetJob = false;
+      const code = await main(["mcp", "--remote", "skott@192.168.1.40"], {
+        cwd: root,
+        gate: fakeGate(),
+        ...c,
+        remoteMcpBackend: (() => fakeBackend) as never,
+        mcpStdio: async (deps) => {
+          sawGetJob = deps.getJob !== undefined;
+          const out = await deps.check!({
+            paths: ["main.rt"],
+            mode: "proved",
+            wait: false,
+            projectRoot: root,
+          });
+          assert.equal((out as { jobId?: string }).jobId, "job-remote-1");
+          return 0;
+        },
+      });
+      assert.ok(sawGetJob, "remote get_job backend injected");
+      assert.deepEqual(started, [{ command: "check", relPaths: ["main.rt"], mode: "proved" }]);
+      return code;
+    },
+  );
   add("mcp", 4, "policy refused: --unsafe-no-sandbox never covers mcp", async () => {
     const root = project();
     const c = capture();

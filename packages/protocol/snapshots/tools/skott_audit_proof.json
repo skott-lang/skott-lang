@@ -1,0 +1,113 @@
+{
+  "description": "Audit sources for assume, axioms, proved=False, weakened contracts and trusted boundaries.",
+  "execution": {
+    "taskSupport": "forbidden"
+  },
+  "inputSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "baseline": {
+        "minLength": 1,
+        "type": "string"
+      },
+      "paths": {
+        "items": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "type": "object"
+  },
+  "name": "skott_audit_proof",
+  "outputSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "clean": {
+        "type": "boolean"
+      },
+      "findings": {
+        "items": {
+          "additionalProperties": false,
+          "properties": {
+            "file": {
+              "minLength": 1,
+              "type": "string"
+            },
+            "kind": {
+              "enum": [
+                "assume",
+                "axiom",
+                "proved=false",
+                "weakened-contract",
+                "trusted-boundary"
+              ],
+              "type": "string"
+            },
+            "span": {
+              "additionalProperties": false,
+              "properties": {
+                "endCol": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "endLine": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "startCol": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                "startLine": {
+                  "maximum": 9007199254740991,
+                  "minimum": 1,
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "startLine",
+                "startCol",
+                "endLine",
+                "endCol"
+              ],
+              "type": "object"
+            }
+          },
+          "required": [
+            "kind",
+            "file",
+            "span"
+          ],
+          "type": "object"
+        },
+        "type": "array"
+      },
+      "unchecked": {
+        "items": {
+          "enum": [
+            "assume",
+            "axiom",
+            "proved=false",
+            "weakened-contract",
+            "trusted-boundary"
+          ],
+          "type": "string"
+        },
+        "type": "array"
+      }
+    },
+    "required": [
+      "findings",
+      "clean",
+      "unchecked"
+    ],
+    "type": "object"
+  }
+}
