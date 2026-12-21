@@ -136,3 +136,15 @@ runs and removed afterwards (corpus/contracts back to the 13 above).
    failure; fixed to first-failing-step-wins and re-verified
    (step=transpile with prove also failing). scripts/r38-gate.test.sh
    section 11 greps are static pins; this live run is the branch evidence.
+
+### E02-S06 round 3 (diagnostic-code collision, 2026-12-21)
+
+On merge to main, the contract-subset codes collided with E02-S04's
+T001-T004 (break value / unterminated rt{} / namespace / rt{} position).
+One code must mean one thing: the four contract rejections moved to
+their own range — row 6 quantifiers SKOTT-T010, row 2 self.field
+SKOTT-T011, row 4 ∧ SKOTT-T012, row 3 bare Bool SKOTT-T013 — in the
+single registry `packages/transpiler/src/diagnostics.ts` (both features
+import it; `test/diagnostics.test.ts` pins uniqueness). The round-2
+evidence above cites the then-current bare-Bool code SKOTT-T004; read
+SKOTT-T013 today. No behaviour change beyond the code strings.

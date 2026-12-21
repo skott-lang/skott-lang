@@ -15,6 +15,9 @@ export const SUPPORTED_EDITION = "0.1" as const;
 /** SourceMap v1 (`<name>.rt.map.json`): see host `SourceMapV1` type re-exported below. */
 export type { SourceMapV1 };
 
+/** Every SKOTT-Txxx code, defined once (src/diagnostics.ts); one code = one meaning. */
+export { DIAGNOSTIC_CODES, type DiagnosticCode } from "./diagnostics.ts";
+
 export interface TranspileOptions {
   /** Project-relative .skott path, recorded in the map and in error messages. */
   file: string;

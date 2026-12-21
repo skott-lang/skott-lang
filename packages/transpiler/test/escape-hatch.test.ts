@@ -1,6 +1,7 @@
 // Escape hatch + out-of-subset diagnostics (E02-S04):
 // AC1 one case per `rejected` row of docs/grammar-coverage.md (10 alias
-// rows from E02-S03 plus the `break <value>` row added here = 11 cases;
+// rows from E02-S03 plus the `break <value>` row, plus the 4 contract-
+// subset rows from E02-S06 (SKOTT-T010-T013) = 15 cases;
 // each asserts code, file and 1-based span, and that transpile returns a
 // diagnostic instead of crashing), AC2 verbatim `rt { ... }` + one map
 // segment + `.rt` import, AC3 file-scoped namespace wrapper, AC4 macro
@@ -56,6 +57,28 @@ test("AC1: every rejected grammar row yields a coded diagnostic with file+span, 
       src: "fn main(): i64 { loop { break 42; } }",
       code: "SKOTT-T001",
       line: 1,
+    },
+    // E02-S06 contract-subset rows (merged): own range T010-T013 so codes
+    // never collide with the E02-S04 meanings above (T001-T004).
+    "contract-rejected:quantifier": {
+      src: "fn F(n: u32): u32\n  ensures result == 3 && ((j : u32) → j < result);\n{ 3 }",
+      code: "SKOTT-T010",
+      line: 2,
+    },
+    "contract-rejected:self-field-model": {
+      src: "record Score { Points: u32 }\nimpl Model for Score { }\nfn main(): u32 { 1 }",
+      code: "SKOTT-T011",
+      line: 2,
+    },
+    "contract-rejected:and-spelling": {
+      src: "fn F(x: u32, y: u32): u32\n  requires x <= 10 ∧ y <= 10;\n{ x + y }",
+      code: "SKOTT-T012",
+      line: 2,
+    },
+    "contract-rejected:bare-bool": {
+      src: "fn F(x: u32): bool\n  ensures (result);\n{ x != 0 }",
+      code: "SKOTT-T013",
+      line: 2,
     },
   };
   const rejected = PRODUCTIONS.filter((p) => p.status === "rejected");

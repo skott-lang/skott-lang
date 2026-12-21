@@ -6,6 +6,7 @@ import {
   type RtBlockSpan,
   type Token,
 } from "./lexer.ts";
+import { DIAGNOSTIC_CODES } from "./diagnostics.ts";
 import type {
   Contract,
   Expr,
@@ -360,7 +361,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "rejected",
     syntax: "contract clause with a quantifier: ∀ x … / ∃ x … / (j : ℕ) → …",
     notes:
-      "SKOTT-T001 with span (docs/contract-subset.md row 6, Quantifiers). The frozen subset has no quantifier surface syntax.",
+      "SKOTT-T010 with span (docs/contract-subset.md row 6, Quantifiers). The frozen subset has no quantifier surface syntax.",
   },
   {
     name: "contract-rejected:self-field-model",
@@ -368,7 +369,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "rejected",
     syntax: "impl Model for T { … } / ensures … self.… (model meaning)",
     notes:
-      "SKOTT-T002 with span (docs/contract-subset.md row 2, self.field model meaning). No impl Model/ghost surface; write the plain field this.Field.",
+      "SKOTT-T011 with span (docs/contract-subset.md row 2, self.field model meaning). No impl Model/ghost surface; write the plain field this.Field.",
   },
   {
     name: "contract-rejected:and-spelling",
@@ -376,7 +377,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "rejected",
     syntax: "contract clause using ∧",
     notes:
-      "SKOTT-T003 with span (docs/contract-subset.md row 4, × vs ∧). Write &&, which lowers to ×.",
+      "SKOTT-T012 with span (docs/contract-subset.md row 4, × vs ∧). Write &&, which lowers to ×.",
   },
   {
     name: "contract-rejected:bare-bool",
@@ -384,7 +385,7 @@ export const PRODUCTIONS: readonly Production[] = [
     status: "rejected",
     syntax: "requires/ensures <bare Bool identifier or true/false>;",
     notes:
-      "SKOTT-T004 with span (docs/contract-subset.md row 3, Bool vs ≡ true). Bare Bool is not a proposition; write result == true.",
+      "SKOTT-T013 with span (docs/contract-subset.md row 3, Bool vs ≡ true). Bare Bool is not a proposition; write result == true.",
   },
   {
     name: "alias:receiver-in-this",
@@ -585,7 +586,11 @@ export class Parser {
     return new ParseError(
       "`rt { ... }` escape block is only supported at item, statement or expression level; it cannot appear here — move it to statement/item position",
       tok.line,
-      { code: "SKOTT-T004", col: tok.col, endCol: tok.col + Math.max(1, tok.v.length) },
+      {
+        code: DIAGNOSTIC_CODES.RT_POSITION,
+        col: tok.col,
+        endCol: tok.col + Math.max(1, tok.v.length),
+      },
     );
   }
 
@@ -610,7 +615,7 @@ export class Parser {
         throw new ParseError(
           "`rt { ... }` escape block is only supported at item, statement or expression level; it cannot appear here — move it to statement/item position",
           span.line,
-          { code: "SKOTT-T004", col: span.col, endCol: span.col + 1 },
+          { code: DIAGNOSTIC_CODES.RT_POSITION, col: span.col, endCol: span.col + 1 },
         );
       }
     }
@@ -661,7 +666,7 @@ export class Parser {
     const closeIdx = findRtBlockClose(this.src, bodyStart);
     if (closeIdx === -1) {
       throw new ParseError("unterminated rt { ... } escape block", open.line, {
-        code: "SKOTT-T002",
+        code: DIAGNOSTIC_CODES.RT_UNTERMINATED,
         col: open.col,
         endCol: open.col + 1,
       });
@@ -744,7 +749,7 @@ export class Parser {
             "file-scoped `namespace X;` is only allowed as the first top-level item of a file; use `namespace X { ... }` for a nested module",
             nsTok.line,
             {
-              code: "SKOTT-T003",
+              code: DIAGNOSTIC_CODES.NAMESPACE_SCOPE,
               col: nsTok.col,
               endCol: nsTok.col + Math.max(1, nsTok.v.length),
             },
@@ -778,7 +783,7 @@ export class Parser {
     }
     if (this.isKw("use")) {
       throw aliasError(
-        "SKOTT-T106",
+        DIAGNOSTIC_CODES.USE_KEYWORD,
         this.peek(),
         "Rust spelling 'use' is a rejected alias; write 'using' instead",
       );
@@ -797,7 +802,7 @@ export class Parser {
     }
     if (this.isKw("struct")) {
       throw aliasError(
-        "SKOTT-T105",
+        DIAGNOSTIC_CODES.STRUCT_KEYWORD,
         this.peek(),
         "Rust spelling 'struct' is a rejected alias; write 'record' instead",
       );
@@ -1042,7 +1047,7 @@ export class Parser {
     const headIsModel = head.k === "named" && head.path[head.path.length - 1] === "Model";
     if (headIsModel) {
       throw aliasError(
-        "SKOTT-T002",
+        DIAGNOSTIC_CODES.CONTRACT_SELF_FIELD,
         headTok,
         "'impl Model' (self.field model meaning) is rejected by the frozen contract subset (docs/contract-subset.md row 2); there is no Model/ghost surface syntax — write the plain field this.<field>",
       );
@@ -1066,10 +1071,10 @@ export class Parser {
   /**
    * Reject the token-level rejected constructs of docs/contract-subset.md
    * in the upcoming contract clause (up to its terminating `;` at depth 0),
-   * naming the construct with a SKOTT-T0xx code and the token's span:
-   * quantifiers (∀/∃/→, SKOTT-T001, row 6), the self.field model meaning
-   * (a literal `self` in a clause, SKOTT-T002, row 2) and the ∧ spelling
-   * (SKOTT-T003, row 4). The bare-Bool row (SKOTT-T004) is checked on the
+   * naming the construct with a contract-subset SKOTT-T01x code (see diagnostics.ts) and the token's span:
+   * quantifiers (∀/∃/→, SKOTT-T010, row 6), the self.field model meaning
+   * (a literal `self` in a clause, SKOTT-T011, row 2) and the ∧ spelling
+   * (SKOTT-T012, row 4). The bare-Bool row (SKOTT-T013) is checked on the
    * parsed expression in tryParseFn, where the clause shape is known.
    */
   rejectContractConstructs(): void {
@@ -1082,21 +1087,21 @@ export class Parser {
       else if (t.v === ")" || t.v === "]" || t.v === "}") depth--;
       if (t.v === "∀" || t.v === "∃" || t.v === "→" || t.v === "->") {
         throw aliasError(
-          "SKOTT-T001",
+          DIAGNOSTIC_CODES.CONTRACT_QUANTIFIER,
           t,
           "quantifier in a contract clause is rejected by the frozen contract subset (docs/contract-subset.md row 6, Quantifiers); the subset has no quantifier surface syntax",
         );
       }
       if (t.v === "∧") {
         throw aliasError(
-          "SKOTT-T003",
+          DIAGNOSTIC_CODES.CONTRACT_AND_SPELLING,
           t,
           "the '∧' conjunction spelling is rejected by the frozen contract subset (docs/contract-subset.md row 4, × vs ∧); write '&&', which lowers to ×",
         );
       }
       if (t.t === "id" && t.v === "self") {
         throw aliasError(
-          "SKOTT-T002",
+          DIAGNOSTIC_CODES.CONTRACT_SELF_FIELD,
           t,
           "'self' with the model meaning (self.field) in a contract clause is rejected by the frozen contract subset (docs/contract-subset.md row 2); write the plain field this.<field> instead",
         );
@@ -1173,7 +1178,7 @@ export class Parser {
     let ret: TypeNode | null = null;
     if (this.is("->")) {
       throw aliasError(
-        "SKOTT-T104",
+        DIAGNOSTIC_CODES.ARROW_RETURN,
         this.peek(),
         "Rust arrow '->' return is a rejected alias; write '): Type' instead",
       );
@@ -1209,7 +1214,7 @@ export class Parser {
           (bareBool.k === "lit" && (bareBool.v === "true" || bareBool.v === "false"))
         ) {
           throw aliasError(
-            "SKOTT-T004",
+            DIAGNOSTIC_CODES.CONTRACT_BARE_BOOL,
             kw,
             "bare Bool as a proposition is rejected by the frozen contract subset (docs/contract-subset.md row 3, Bool vs ≡ true); write 'result == true' instead of a bare Bool",
           );
@@ -1243,7 +1248,7 @@ export class Parser {
       const p = params[pi]!;
       if (!p.isReceiver) continue;
       throw aliasError(
-        "SKOTT-T110",
+        DIAGNOSTIC_CODES.RECEIVER_BARE_THIS,
         p.col !== undefined ? { t: "id", v: "this", line: p.line, col: p.col } : start,
         "a receiver parameter ('this') is only valid as the first parameter of 'own fn Name(this, ...)' inside an impl/trait",
       );
@@ -1253,21 +1258,21 @@ export class Parser {
     // `fn f(self)`, so reject instead of accepting it.
     if (sawOwn && !inMethodCtx) {
       throw aliasError(
-        "SKOTT-T111",
+        DIAGNOSTIC_CODES.OWN_RECEIVER,
         start,
         "'own fn Name(this, ...)' is only valid inside an impl or trait (a free fn has no owned self)",
       );
     }
     if (modReceiver === "mut" && !inMethodCtx) {
       throw aliasError(
-        "SKOTT-T114",
+        DIAGNOSTIC_CODES.RECEIVER_MUT_STATIC_THIS,
         start,
         "'mut fn' (&mut self) is only valid inside an impl or trait; a free fn has no receiver",
       );
     }
     if (firstParam?.isReceiver && !inMethodCtx && !sawOwn) {
       throw aliasError(
-        "SKOTT-T110",
+        DIAGNOSTIC_CODES.RECEIVER_BARE_THIS,
         firstParam.col !== undefined
           ? { t: "id", v: "this", line: firstParam.line, col: firstParam.col }
           : start,
@@ -1276,21 +1281,21 @@ export class Parser {
     }
     if (sawOwn && !(firstParam?.isReceiver && firstParam.receiverSpelling === "plain-this")) {
       throw aliasError(
-        "SKOTT-T111",
+        DIAGNOSTIC_CODES.OWN_RECEIVER,
         start,
         "'own fn' requires an explicit '(this, ...)' receiver parameter (the one owned-receiver spelling)",
       );
     }
     if ((modReceiver === "mut" || modReceiver === "none") && firstParam?.isReceiver) {
       throw aliasError(
-        "SKOTT-T114",
+        DIAGNOSTIC_CODES.RECEIVER_MUT_STATIC_THIS,
         start,
         "'mut fn'/'static fn' take no receiver parameter; drop the '(this)' parameter",
       );
     }
     if (!sawOwn && firstParam?.isReceiver && firstParam.receiverSpelling === "plain-this") {
       throw aliasError(
-        "SKOTT-T110",
+        DIAGNOSTIC_CODES.RECEIVER_BARE_THIS,
         firstParam.col !== undefined
           ? { t: "id", v: "this", line: firstParam.line, col: firstParam.col }
           : start,
@@ -1360,7 +1365,7 @@ export class Parser {
     const nameTok = this.expectIdent("parameter name");
     if (nameTok.v === "self") {
       throw aliasError(
-        "SKOTT-T112",
+        DIAGNOSTIC_CODES.RECEIVER_RUST_SELF,
         nameTok,
         "Rust receiver spelling 'self' is rejected; Skott receivers are implicit or 'own fn Name(this, ...)'",
       );
@@ -1368,21 +1373,21 @@ export class Parser {
     if (nameTok.v === "this") {
       if (mutable) {
         throw aliasError(
-          "SKOTT-T112",
+          DIAGNOSTIC_CODES.RECEIVER_RUST_SELF,
           nameTok,
           "Rust receiver spelling 'mut self' is rejected; write 'own fn Name(this, ...)' or 'mut fn Name(...)'",
         );
       }
       if (borrowKind === "amp") {
         throw aliasError(
-          "SKOTT-T112",
+          DIAGNOSTIC_CODES.RECEIVER_RUST_SELF,
           nameTok,
           "Rust receiver spelling '&self' is rejected; Skott receivers are implicit or 'own fn Name(this, ...)'",
         );
       }
       if (borrowKind === "ref") {
         throw aliasError(
-          "SKOTT-T113",
+          DIAGNOSTIC_CODES.RECEIVER_REF_THIS,
           nameTok,
           "receiver spelling 'ref this' is rejected; write 'mut fn Name(...)' for &mut self",
         );
@@ -1402,7 +1407,7 @@ export class Parser {
     }
     if (borrowKind === "amp") {
       throw aliasError(
-        "SKOTT-T103",
+        DIAGNOSTIC_CODES.AMP_TYPE,
         start,
         "Rust type spelling '&T' is a rejected alias; write 'in T' (shared) or 'ref T' (mutable) instead",
       );
@@ -1436,7 +1441,7 @@ export class Parser {
       borrow = { mut: true, lifetime: null };
     } else if (this.is("&")) {
       throw aliasError(
-        "SKOTT-T103",
+        DIAGNOSTIC_CODES.AMP_TYPE,
         this.peek(),
         "Rust type spelling '&T' is a rejected alias; write 'in T' (shared) or 'ref T' (mutable) instead",
       );
@@ -1566,7 +1571,7 @@ export class Parser {
       if (!this.is(";")) {
         // break/continue with a value expression is outside the subset.
         throw aliasError(
-          "SKOTT-T001",
+          DIAGNOSTIC_CODES.BREAK_VALUE,
           kw,
           "'break <value>' is outside the Skott spike subset; use a let binding and 'break;' instead",
         );
@@ -1887,7 +1892,7 @@ export class Parser {
     if (this.is("{")) return { k: "block", stmts: this.parseBlock(), line: t.line };
     if (this.is("|")) {
       throw aliasError(
-        "SKOTT-T102",
+        DIAGNOSTIC_CODES.PIPE_CLOSURE,
         t,
         "Rust closure spelling '|a| body' is a rejected alias; write '(a) => body' instead",
       );

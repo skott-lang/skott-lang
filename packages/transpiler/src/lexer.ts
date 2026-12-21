@@ -1,5 +1,6 @@
 // Hand-written lexer for the Skott spike subset (and, by design, plain Rust .rt
 // files, which the golden tests tokenise with the same lexer).
+import { DIAGNOSTIC_CODES } from "./diagnostics.ts";
 export interface Token {
   t: "id" | "num" | "str" | "char" | "life" | "punct" | "eof";
   v: string;
@@ -198,7 +199,7 @@ function maskRtEscapeBlocks(src: string, spans?: RtBlockSpan[]): string {
           if (close === -1) {
             const p = posOf(k);
             throw new LexError("unterminated rt { ... } escape block", p.line, {
-              code: "SKOTT-T002",
+              code: DIAGNOSTIC_CODES.RT_UNTERMINATED,
               col: p.col,
               endCol: p.col + 1,
             });

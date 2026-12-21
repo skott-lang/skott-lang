@@ -1,6 +1,6 @@
 // Contract lowering for the frozen subset (E02-S06, docs/contract-subset.md):
 // AC2 weakened-twin golden diff, AC3 one test per `rejected` row naming the
-// construct in a SKOTT-T0xx diagnostic, AC4 old(e)/result goldens against the
+// construct in a SKOTT-T01x diagnostic, AC4 old(e)/result goldens against the
 // mapping table in docs/contract-subset.md, AC5 property test over every
 // corpus/contracts/ program, plus the local token-equal corollary of AC1
 // (the r38 proved/unproved run itself is scripts/r38-gate.sh contracts).
@@ -114,7 +114,7 @@ const REJECTED: {
 }[] = [
   {
     row: "row 6 Quantifiers",
-    code: "SKOTT-T001",
+    code: "SKOTT-T010",
     names: /quantifier/i,
     cases: [
       {
@@ -125,7 +125,7 @@ const REJECTED: {
   },
   {
     row: "row 2 self.field model meaning",
-    code: "SKOTT-T002",
+    code: "SKOTT-T011",
     names: /model meaning|impl Model/i,
     cases: [
       {
@@ -140,7 +140,7 @@ const REJECTED: {
   },
   {
     row: "row 4 × vs ∧ (the ∧ spelling)",
-    code: "SKOTT-T003",
+    code: "SKOTT-T012",
     names: /∧/,
     cases: [
       {
@@ -151,7 +151,7 @@ const REJECTED: {
   },
   {
     row: "row 3 Bool vs ≡ true (bare Bool proposition)",
-    code: "SKOTT-T004",
+    code: "SKOTT-T013",
     names: /bare Bool/i,
     cases: [
       { src: "fn F(x: u32): bool\n  ensures result;\n{ x != 0 }", line: 2 },
@@ -178,11 +178,16 @@ for (const { row, code, names, cases } of REJECTED) {
         err.col >= 1 && err.endCol > err.col,
         `span for ${code}: ${err.col}..${err.endCol}`,
       );
-      // The public entry point fails closed the same way (no partial .rt).
-      assert.throws(
-        () => transpile(src, OPTS("rejected.skott")),
-        (e: unknown) => e instanceof ParseError && e.code === code,
-      );
+      // The public entry point fails closed the same way (merged
+      // E02-S04 API: a classified rejection returns one diagnostic,
+      // empty rt, no partial emission — it does not throw).
+      const out = transpile(src, OPTS("rejected.skott"));
+      assert.equal(out.rt, "", `${code}: no partial .rt`);
+      assert.equal(out.diagnostics.length, 1, `${code}: exactly one diagnostic`);
+      assert.equal(out.diagnostics[0]?.code, code);
+      assert.equal(out.diagnostics[0]?.severity, "error");
+      assert.match(out.diagnostics[0]?.message ?? "", names);
+      assert.equal(out.diagnostics[0]?.span.startLine, line);
     }
   });
 }

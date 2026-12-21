@@ -18,11 +18,11 @@ after the signature. Operator lowering in clauses: `==`→`≡`, `!=`→`≢`,
 | # | Gap row | Status | Example (`.skott` → `.rt`) | Programs |
 |---|---|---|---|---|
 | 1 | `.now`/`.old`/`.new` views; `old`/`result` | supported | `ensures result == now(x) + now(x);` → `ensures { result ≡ x.now + x.now }`; `old(n)`/`new(n)` → `n.old`/`n.new`; bare `x.old` field spelling also lowers | c01_now_twice, c02_volume_up, c09_mut_add, c12_len_view |
-| 2 | `self.field` model meaning | rejected | No `impl Model`/ghost surface syntax; `ensures { result ≡ self.now }` (model value) cannot be written — twin reads the plain field `this.Points` | c11_model_score |
-| 3 | `Bool` vs `≡ true` | supported | Bool results compare by equality: `ensures result == true;` → `ensures { result ≡ true }`. Bare `Bool` as a proposition is rejected | c03_bool_true |
-| 4 | `×` vs `∧` | supported | `&&` lowers to AnTT `×`: `requires x <= 10 && y <= 10;` → `requires { x ≤ 10 × y ≤ 10 }`. The `∧` spelling is rejected | c04_and_times |
+| 2 | `self.field` model meaning | rejected | No `impl Model`/ghost surface syntax; `ensures { result ≡ self.now }` (model value) cannot be written — twin reads the plain field `this.Points` (SKOTT-T011) | c11_model_score |
+| 3 | `Bool` vs `≡ true` | supported | Bool results compare by equality: `ensures result == true;` → `ensures { result ≡ true }`. Bare `Bool` as a proposition is rejected (SKOTT-T013) | c03_bool_true |
+| 4 | `×` vs `∧` | supported | `&&` lowers to AnTT `×`: `requires x <= 10 && y <= 10;` → `requires { x ≤ 10 × y ≤ 10 }`. The `∧` spelling is rejected (SKOTT-T012) | c04_and_times |
 | 5 | `types.X`/`specs.X` references | supported | `ensures result == specs.Inc(x);` → `ensures { result ≡ specs.inc x }` (definition in `specs/Lib.antt`); `ensures result == types.LIMIT;` → `ensures { result ≡ types.LIMIT }` (constant `LIMIT` in the program) | c05_specs_inc, c13_types_limit |
-| 6 | Quantifiers | rejected | No quantifier surface syntax; `((j : ℕ) → j < result → j ≤ 2)` exists only in the hand-written `.rt` | c06_quantifier |
+| 6 | Quantifiers | rejected | No quantifier surface syntax; `((j : ℕ) → j < result → j ≤ 2)` exists only in the hand-written `.rt` (SKOTT-T010) | c06_quantifier |
 | 7 | Loop invariants/measures | passthrough | No `.skott` surface syntax; the invariant + measure live in `proofs/Invariants.antt`: `loop-k = λ now. now.k ≤ now.n; loop-k-measure = λ now. now.k;` | c07_loop_down |
 | 8 | Named `ensures` usable from `requires`/callers | supported | `ensures sum: result.0 + result.1 == n;` → `ensures sum { result.0 + result.1 ≡ n }`; callers get `.ensures.sum` facts | c08_named_split |
 | 9 | `&mut` views | supported | `ensures new(x) == result;` / `requires old(x) + d < 256;` → `ensures { x.new ≡ result }`, `requires { x.old + d < 256 }` | c02_volume_up, c09_mut_add |
@@ -38,6 +38,11 @@ Notes:
   of `main.rt`); E02-S02+ may later grow surface syntax for it.
 - Row 5 both arms proved: `specs.inc` (c05) and `types.LIMIT` (c13, added in
   v1.1). `types.X` is clause-only syntax; code writes the constant directly.
+- Rejection codes (one code = one meaning, registry
+  `packages/transpiler/src/diagnostics.ts`): row 6 quantifiers SKOTT-T010,
+  row 2 self.field SKOTT-T011, row 4 `∧` SKOTT-T012, row 3 bare Bool
+  SKOTT-T013. The T001-T004 range belongs to E02-S04 (break value,
+  unterminated/unsupported `rt{}`, file-scoped namespace).
 
 ## Changelog
 

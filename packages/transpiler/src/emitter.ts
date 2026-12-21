@@ -3,6 +3,7 @@
 import type { Expr, FileAst, FnDecl, Item, Param, Pattern, Stmt, TypeNode } from "./ast.ts";
 import { joinRaw } from "./parser.ts";
 import { lex } from "./lexer.ts";
+import { DIAGNOSTIC_CODES } from "./diagnostics.ts";
 
 export function snake(name: string): string {
   let out = "";
@@ -85,9 +86,9 @@ export interface EmitWarning {
 
 /** Raised when a source contract has no emitted link (AC4, SKOTT-T900). */
 export class ContractDroppedError extends Error {
-  readonly code = "SKOTT-T900" as const;
+  readonly code = DIAGNOSTIC_CODES.CONTRACT_DROPPED;
   constructor(msg: string) {
-    super(`SKOTT-T900: ${msg}`);
+    super(`${DIAGNOSTIC_CODES.CONTRACT_DROPPED}: ${msg}`);
     this.name = "ContractDroppedError";
   }
 }
@@ -1113,7 +1114,7 @@ class Emitter {
         if (capitalised(name) && !isAllCaps(name)) {
           const startCol = tok.col + (m.index ?? 0);
           this.warnings.push({
-            code: "SKOTT-T201",
+            code: DIAGNOSTIC_CODES.MACRO_CAPTURED_NAME,
             message: `macro format string captures capitalised binding '${name}'; the name is not rewritten inside the string — use a lowercase binding or a positional argument`,
             line: tok.line,
             col: startCol,
