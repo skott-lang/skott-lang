@@ -267,3 +267,6 @@ export function timingBasisForLoad(
 }
 
 export type { ToolchainPins };
+
+/** `bench/results.json` reader (E06-S07): fail-closed parse via the protocol BenchReport schema. */
+export { BenchResultsSchema, parseBenchResults, type BenchResults } from "./results.ts";
