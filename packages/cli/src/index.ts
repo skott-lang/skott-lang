@@ -56,10 +56,12 @@ import { startProgressReporter, type ProgressTimerSeams } from "./progress.ts";
 import { mapAdapterDiagnostic, prepareSources } from "./transpile.ts";
 import { runConfigCommand, resolveHome } from "./config.ts";
 import {
+  McpToolError,
   mcpToolError,
   runSkottMcpStdio,
   type BuildRunner,
   type CheckRunner,
+  type GetJobRunner,
   type SkottMcpDeps,
 } from "@skott-lang/mcp";
 import { coreBuild, coreCheck, coreGetJob, coreSetup, coreStartJob } from "./core.ts";
@@ -78,6 +80,7 @@ import {
 import {
   assertSafeRemotePath,
   buildRemoteRunSshArgs,
+  createRemoteMcpBackend,
   encodeJobSpec,
   handleDoctorCleanDelete,
   handleDoctorCleanList,
@@ -91,6 +94,7 @@ import {
   runRemoteTailProxy,
   runRoutedRun,
   runSsh,
+  type RemoteMcpBackend,
   type RemoteSessionOptions,
   type RemoteTransportSeams,
 } from "./remote.ts";
@@ -136,6 +140,8 @@ export interface MainSeams {
   sandboxRunner?: SandboxRunner;
   /** MCP stdio runner override (E03-S07; tests inject a fake so `skott mcp` never blocks on stdin). */
   mcpStdio?: (deps: SkottMcpDeps) => Promise<number>;
+  /** Remote MCP backend factory override (E03-S08; tests inject fakes, never real ssh). */
+  remoteMcpBackend?: typeof createRemoteMcpBackend;
   /** `skott run` source-build override (tests inject a failing build); default is coreBuild. */
   runBuild?: typeof coreBuild;
   /** Progress heartbeat interval override (tests use a fake timer, never a real 30 s wait). */
@@ -747,6 +753,7 @@ async function runCheckOrBuild(
       host: remoteHost,
       remoteDirBase: remoteCfg.dir,
       cpuset: remoteCfg.cpuset,
+      ...(remoteCfg.outputRoot !== null ? { outputRoot: remoteCfg.outputRoot } : {}),
       projectRoot: root,
       command: parsed.command,
       args: sourcePaths,
@@ -1221,6 +1228,83 @@ function makeMcpBuildRunner(ctx: McpRunContext): BuildRunner {
   };
 }
 
+/**
+ * E03-S08 remote proxy runners: same server, remote backend.
+ * Source paths are shipped project-relative (the remote session is
+ * a copy of the project root); a path outside the root is refused
+ * INVALID_INPUT — never silently re-rooted onto the remote host.
+ */
+function mcpRemoteRelPaths(ctx: McpRunContext, paths: readonly string[] | undefined): string[] {
+  const sourcePaths = mcpSourcePaths(ctx, paths);
+  return sourcePaths.map((p) => {
+    const abs = resolve(ctx.root, p);
+    const rel = relative(ctx.root, abs);
+    if (rel === "" || rel.startsWith(`..${sep}`) || rel === ".." || isAbsolute(rel)) {
+      throw mcpToolError(
+        "INVALID_INPUT",
+        `source path ${JSON.stringify(p)} is outside the project root and cannot be shipped remotely`,
+        false,
+        "code-execution",
+      );
+    }
+    return rel.split(sep).join("/");
+  });
+}
+
+function makeRemoteMcpRunner(
+  ctx: McpRunContext,
+  backend: RemoteMcpBackend,
+  command: "check" | "build",
+): CheckRunner | BuildRunner {
+  const run = async (args: {
+    paths: readonly string[] | undefined;
+    mode: "unproved" | "proved" | "both";
+    wait: boolean;
+  }) => {
+    const relPaths = mcpRemoteRelPaths(ctx, args.paths);
+    if (relPaths.length === 0) {
+      return command === "check"
+        ? { diagnostics: [], artifacts: [], accepted: true, exit: 0, state: "empty" }
+        : { diagnostics: [], artifacts: [], ok: true, exit: 0, state: "empty" };
+    }
+    try {
+      if (!args.wait) {
+        const { jobId, progress } = await backend.start(command, relPaths, args.mode);
+        return command === "check"
+          ? { diagnostics: [], artifacts: [], jobId, progress }
+          : { diagnostics: [], artifacts: [], ok: false, jobId, progress };
+      }
+      const result = await backend.runSync(command, relPaths, args.mode);
+      const exit = result.exit as 0 | 1 | 2 | 3 | 4;
+      return command === "check"
+        ? {
+            diagnostics: result.diagnostics,
+            artifacts: result.artifacts,
+            accepted: exit === 0,
+            exit,
+            rows: [],
+          }
+        : {
+            diagnostics: result.diagnostics,
+            artifacts: result.artifacts,
+            ok: exit === 0,
+            exit,
+            targets: result.artifacts,
+          };
+    } catch (error) {
+      if (error instanceof McpToolError || error instanceof UsageError) throw error;
+      console.error(`[cli.mcp-remote ${command}] remote job failed`, error);
+      throw mcpToolError(
+        "ENV_MISSING",
+        "remote job failed; see server stderr log",
+        true,
+        "code-execution",
+      );
+    }
+  };
+  return run as CheckRunner;
+}
+
 async function runMcpCommand(parsed: ParsedArgs, seams: MainSeams): Promise<number> {
   const writeErr = seams.writeErr ?? ((t: string) => process.stderr.write(`${t}\n`));
   const root = seams.cwd ?? process.cwd();
@@ -1240,9 +1324,29 @@ async function runMcpCommand(parsed: ParsedArgs, seams: MainSeams): Promise<numb
     writeErr("--unsafe-no-sandbox covers only check and build, never mcp (INTERIM-UNSAFE scope)");
     return EXIT_CODES.policyRefused;
   }
+  // E03-S08 AC1: `skott mcp --remote <alias>` is a LOCAL stdio
+  // server whose check/build/get_job run through the remote job
+  // protocol — no long-lived ssh stdio tunnel.
+  let remoteBackend: RemoteMcpBackend | undefined;
   if (parsed.remote !== null) {
-    writeErr("skott mcp --remote lands in E03-S08 (remote MCP proxy); local stdio server only");
-    return EXIT_CODES.envMissing;
+    let remoteCfg: ReturnType<typeof readRemoteConfig>;
+    try {
+      remoteCfg = readRemoteConfig(root);
+    } catch (error) {
+      console.error("[cli.mcp-remote] [remote] config read failed", error);
+      writeErr(error instanceof Error ? error.message : "invalid [remote] config");
+      return EXIT_CODES.usage;
+    }
+    const factory = seams.remoteMcpBackend ?? createRemoteMcpBackend;
+    remoteBackend = factory({
+      host: parsed.remote,
+      remoteDirBase: remoteCfg.dir,
+      projectRoot: root,
+      cpuset: remoteCfg.cpuset,
+      ...(remoteCfg.outputRoot !== null ? { outputRoot: remoteCfg.outputRoot } : {}),
+      localVersion: { version: SKOTT_VERSION, schemaVersion: SCHEMA_VERSION },
+      ...(seams.remotePollMs !== undefined ? { pollMs: seams.remotePollMs } : {}),
+    });
   }
   let compilerRev = "unknown";
   try {
@@ -1283,13 +1387,38 @@ async function runMcpCommand(parsed: ParsedArgs, seams: MainSeams): Promise<numb
       return lemmaIndex.search(query, limit);
     },
   };
+  const remoteGetJob =
+    (backend: RemoteMcpBackend): GetJobRunner =>
+    async (input) => {
+      try {
+        return await backend.getJob(input);
+      } catch (error) {
+        if (error instanceof RangeError) throw error; // server maps job-not-found (AC2)
+        console.error("[cli.mcp-remote get_job] remote tail failed", error);
+        throw mcpToolError(
+          "ENV_MISSING",
+          "remote job lookup failed; see server stderr log",
+          true,
+          "read",
+        );
+      }
+    };
   const deps: SkottMcpDeps = {
     projectRoot: root,
     info: { skottVersion: SKOTT_VERSION, schemaVersion: SCHEMA_VERSION, compilerRev, edition },
-    check: makeMcpCheckRunner(ctx),
-    build: makeMcpBuildRunner(ctx),
+    check:
+      remoteBackend !== undefined
+        ? makeRemoteMcpRunner(ctx, remoteBackend, "check")
+        : makeMcpCheckRunner(ctx),
+    build:
+      remoteBackend !== undefined
+        ? (makeRemoteMcpRunner(ctx, remoteBackend, "build") as BuildRunner)
+        : makeMcpBuildRunner(ctx),
     gateSeams: gate,
-    ...(env.SKOTT_COMPILER_TREE !== undefined ? { lemmaSearcher } : {}),
+    ...(remoteBackend !== undefined ? { getJob: remoteGetJob(remoteBackend) } : {}),
+    ...(env.SKOTT_COMPILER_TREE !== undefined && remoteBackend === undefined
+      ? { lemmaSearcher }
+      : {}),
   };
   const runStdio = seams.mcpStdio ?? runSkottMcpStdio;
   return runStdio(deps);

@@ -1,11 +1,26 @@
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomBytes } from "node:crypto";
-import { existsSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  openSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+  unlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { basename, dirname, join } from "node:path";
 import {
+  JobViewSchema,
   RemoteEventSchema,
   SCHEMA_VERSION,
   VersionInfoSchema,
+  type JobProgress,
+  type JobResult,
   type JobSpec,
   type JobView,
   type RemoteEvent,
@@ -61,6 +76,18 @@ export function assertSafeRemotePath(path: string, what: string): void {
       `remote wrapper: ${what} ${JSON.stringify(path)} must be a safe absolute path (no shell metachars, no ..)`,
     );
   }
+}
+
+/**
+ * Per-invocation remote output root (`[remote].outputRoot`, v2):
+ * validate + normalize (strip trailing slashes). Null/absent stays
+ * null (host wrapper default). Throws TypeError on unsafe values —
+ * callers at the transport boundary must never send it unchecked.
+ */
+export function normalizeRemoteOutputRoot(value: string | null | undefined): string | null {
+  if (value === null || value === undefined) return null;
+  assertSafeRemotePath(value, "outputRoot");
+  return value.replace(/\/+$/, "") || "/";
 }
 
 export function assertSafeJobToken(jobId: string, what = "jobId"): void {
@@ -492,6 +519,13 @@ export function buildInnerRunSpec(jobSpec: JobSpec, sessionDir: string): RunSpec
   // allow-list inside buildSandboxArgv.
   const env: Record<string, string> = {};
   for (const [k, v] of Object.entries(process.env)) if (typeof v === "string") env[k] = v;
+  // E03-S08 SPK6 per-invocation output root (JobSpec.outputRoot): wins
+  // over the host wrapper's shared SKOTT_OUTPUT_USER_ROOT default for
+  // THIS job only; the wrapper itself is never mutated. The zod
+  // JobSpec parse already validated the shape; re-normalize cheaply.
+  if (jobSpec.outputRoot !== undefined) {
+    env.SKOTT_OUTPUT_USER_ROOT = normalizeRemoteOutputRoot(jobSpec.outputRoot) ?? "/";
+  }
   // The outer sandbox binds / read-only; a nested check/build writes
   // its audit log + generated crate + Bazel outputs, so those host
   // paths are RW-bound at the outer layer (the inner sandbox then
@@ -811,6 +845,8 @@ export interface RemoteSessionOptions {
   host: string;
   remoteDirBase: string;
   cpuset?: string | null;
+  /** Per-invocation remote output root (JobSpec.outputRoot); null = host default. */
+  outputRoot?: string | null;
   projectRoot: string;
   command: string;
   args: readonly string[];
@@ -913,12 +949,21 @@ export async function runRemoteSession(opts: RemoteSessionOptions): Promise<numb
   }
   const mode =
     opts.mode === "unproved" || opts.mode === "proved" || opts.mode === "both" ? opts.mode : "both";
+  let outputRoot: string | null;
+  try {
+    outputRoot = normalizeRemoteOutputRoot(opts.outputRoot);
+  } catch (error) {
+    console.error("[cli.remote session] unsafe outputRoot refused", error);
+    writeErr("remote session refused: unsafe outputRoot (see stderr log)");
+    return 2;
+  }
   const jobSpec: JobSpec = {
     command: opts.command as JobSpec["command"],
     args: [...opts.args],
     jobId,
     sessionId,
     mode,
+    ...(outputRoot !== null ? { outputRoot } : {}),
   };
   const limits = jobLimits(opts.cpuset);
   if (opts.dryRun === true) {
@@ -1738,4 +1783,425 @@ export async function runRoutedRun(opts: RoutedRunOptions): Promise<number> {
   // no result → 3) so a raw programme exit (e.g. 7) is never the CLI
   // exit (HIGH-1).
   return mapProgrammeExit(resultExit);
+}
+
+// ---------------------------------------------------------------------------
+// E03-S08: remote MCP proxy backend. `skott mcp --remote <alias>`
+// runs as a LOCAL stdio server (one server, two backends): check/
+// build start a detached remote job through the E03-S05 protocol
+// (version handshake -> rsync -> typed-JobSpec remote-run) and
+// return immediately; `skott_get_job` tails the remote job over
+// short-lived ssh calls. No long-lived `ssh host skott mcp` tunnel
+// exists during a build (AC1): every ssh here is one-shot.
+// Job -> session mapping persists under `<project>/.skott/` so a
+// restarted proxy server can still poll its jobs.
+// ---------------------------------------------------------------------------
+
+export interface RemoteMcpJobRecord {
+  jobId: string;
+  sessionId: string;
+  sessionDir: string;
+  host: string;
+  command: "check" | "build";
+  mode: "unproved" | "proved" | "both";
+  createdAt: string;
+}
+
+export interface RemoteMcpBackendOptions {
+  host: string;
+  remoteDirBase: string;
+  projectRoot: string;
+  cpuset?: string | null;
+  /** Per-invocation remote output root (JobSpec.outputRoot); null/absent = host default. */
+  outputRoot?: string | null;
+  localVersion: VersionInfo;
+  seams?: RemoteTransportSeams;
+  pollMs?: number;
+  /** Mapping file override (default `<projectRoot>/.skott/remote-mcp-jobs.json`). */
+  jobsFile?: string;
+}
+
+export interface RemoteMcpBackend {
+  start: (
+    command: "check" | "build",
+    relPaths: readonly string[],
+    mode: "unproved" | "proved" | "both",
+  ) => Promise<{ jobId: string; progress: JobProgress }>;
+  getJob: (input: {
+    jobId: string;
+    sinceSeq?: number;
+    severity?: "info" | "error" | "warning" | "note";
+    limit?: number;
+  }) => Promise<JobView>;
+  runSync: (
+    command: "check" | "build",
+    relPaths: readonly string[],
+    mode: "unproved" | "proved" | "both",
+  ) => Promise<JobResult>;
+}
+
+function loadRemoteMcpJobs(file: string): Map<string, RemoteMcpJobRecord> {
+  if (!existsSync(file)) return new Map();
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
+  } catch (error) {
+    console.error(`[cli.remote-mcp] jobs file ${file} is unreadable`, error);
+    throw new Error("remote MCP job mapping file is corrupt; refusing to guess job locations");
+  }
+  if (parsed === null || typeof parsed !== "object" || Array.isArray(parsed)) {
+    throw new Error("remote MCP job mapping file is corrupt; refusing to guess job locations");
+  }
+  const out = new Map<string, RemoteMcpJobRecord>();
+  for (const [jobId, value] of Object.entries(parsed as Record<string, unknown>)) {
+    const r = value as Partial<RemoteMcpJobRecord>;
+    if (
+      typeof r?.sessionId !== "string" ||
+      typeof r?.sessionDir !== "string" ||
+      typeof r?.host !== "string" ||
+      (r.command !== "check" && r.command !== "build")
+    ) {
+      throw new Error("remote MCP job mapping file is corrupt; refusing to guess job locations");
+    }
+    out.set(jobId, {
+      jobId,
+      sessionId: r.sessionId,
+      sessionDir: r.sessionDir,
+      host: r.host,
+      command: r.command,
+      mode: r.mode === "unproved" || r.mode === "proved" ? r.mode : "both",
+      createdAt: typeof r.createdAt === "string" ? r.createdAt : new Date(0).toISOString(),
+    });
+  }
+  return out;
+}
+
+/**
+ * Cross-process lock for the jobs mapping: two proxies sharing a
+ * project root must not lose each other's records in a
+ * load-modify-write race. Exclusive-create lockfile (`<file>.lock`)
+ * held only for the synchronous save; a lock older than 30 s is
+ * stale (a crashed holder) and taken over. Bounded wait (10 s),
+ * then fail closed rather than writing unlocked.
+ */
+function acquireJobsLock(file: string): { release: () => void } {
+  mkdirSync(dirname(file), { recursive: true });
+  const lock = `${file}.lock`;
+  const token = `${String(process.pid)}:${String(Date.now())}:${randomBytes(6).toString("hex")}`;
+  const deadline = Date.now() + 10_000;
+  const sleeper = new Int32Array(new SharedArrayBuffer(4));
+  for (;;) {
+    try {
+      const fd = openSync(lock, "wx");
+      writeFileSync(fd, token);
+      return {
+        release: () => {
+          closeSync(fd);
+          try {
+            if (readFileSync(lock, "utf8") === token) unlinkSync(lock);
+          } catch {
+            // Lock already taken over/removed; nothing to release.
+          }
+        },
+      };
+    } catch (error) {
+      const code = (error as { code?: unknown }).code;
+      if (code !== "EEXIST") throw error;
+      try {
+        if (Date.now() - statSync(lock).mtimeMs > 30_000) {
+          unlinkSync(lock);
+          continue;
+        }
+      } catch {
+        continue; // holder released between EEXIST and stat; retry now
+      }
+      if (Date.now() >= deadline) {
+        throw new Error("remote MCP job mapping lock timed out; refusing unlocked write");
+      }
+      Atomics.wait(sleeper, 0, 0, 5);
+    }
+  }
+}
+
+function saveRemoteMcpJob(file: string, record: RemoteMcpJobRecord): void {
+  const { release } = acquireJobsLock(file);
+  try {
+    const all = loadRemoteMcpJobs(file);
+    all.set(record.jobId, record);
+    const tmp = `${file}.${String(process.pid)}.tmp`;
+    writeFileSync(tmp, `${JSON.stringify(Object.fromEntries(all), null, 2)}\n`);
+    renameSync(tmp, file);
+  } finally {
+    release();
+  }
+}
+
+/** Convert one remote-tail batch into the frozen JobView delta (AC2 polling shape). */
+export function remoteEventsToJobView(
+  record: RemoteMcpJobRecord,
+  events: readonly RemoteEvent[],
+  input: { sinceSeq?: number; severity?: "info" | "error" | "warning" | "note"; limit?: number },
+): JobView {
+  const since = input.sinceSeq ?? 0;
+  const isEntry = (e: RemoteEvent): boolean =>
+    (e.kind === "progress" || e.kind === "error") &&
+    e.error?.code !== "JOB_LOST" &&
+    !isTerminalTailError(e) &&
+    e.seq >= 1;
+  let entries = events
+    .filter((e) => isEntry(e) && e.seq > since)
+    .map((e) => ({
+      seq: e.seq,
+      ts: e.ts,
+      phase: e.phase ?? e.kind,
+      ...(e.pct !== undefined ? { pct: e.pct } : {}),
+      lastLine: e.lastLine ?? "",
+      severity: e.severity ?? (e.kind === "error" ? ("error" as const) : ("info" as const)),
+    }));
+  if (input.severity !== undefined) entries = entries.filter((e) => e.severity === input.severity);
+  const total = entries.length;
+  if (input.limit !== undefined) entries = entries.slice(0, input.limit);
+  const resultEvent = [...events].reverse().find((e) => e.kind === "result");
+  const lostEvent = events.find(
+    (e) => e.error?.code === "JOB_LOST" || e.error?.code === "JOB_NOT_FOUND",
+  );
+  const corruptEvent = events.find((e) => e.error?.code === "JOB_CORRUPT");
+  const last = events.length > 0 ? events[events.length - 1]! : undefined;
+  const progress: JobProgress =
+    last !== undefined
+      ? {
+          seq: last.seq,
+          phase: last.phase ?? last.kind,
+          ...(last.pct !== undefined ? { pct: last.pct } : {}),
+          lastLine: last.lastLine ?? "",
+        }
+      : { seq: since, phase: "queued", lastLine: "" };
+  const state: JobView["state"] =
+    resultEvent?.result !== undefined
+      ? resultEvent.result.exit === 0
+        ? "succeeded"
+        : "failed"
+      : lostEvent !== undefined
+        ? "lost"
+        : corruptEvent !== undefined
+          ? "failed"
+          : events.length === 0
+            ? "queued"
+            : "running";
+  const view: Record<string, unknown> = {
+    schemaVersion: SCHEMA_VERSION,
+    id: record.jobId,
+    kind: record.command,
+    state,
+    createdAt: record.createdAt,
+    startedAt: record.createdAt,
+    host: record.host,
+    progress,
+    logPath: `${record.sessionDir}/.skott/jobs/${record.jobId}/log.ndjson`,
+    entries,
+    nextSinceSeq: entries.length > 0 ? entries[entries.length - 1]!.seq : since,
+    hasMore: total > entries.length,
+  };
+  if (resultEvent?.result !== undefined) view.result = resultEvent.result;
+  if (state === "lost") {
+    view.error = {
+      code: "JOB_LOST",
+      message: "job lost: remote pid and result are both absent",
+      retryable: false,
+    };
+  } else if (corruptEvent?.error !== undefined) {
+    view.error = corruptEvent.error;
+  }
+  return JobViewSchema.parse(view);
+}
+
+export function createRemoteMcpBackend(opts: RemoteMcpBackendOptions): RemoteMcpBackend {
+  const sshRun = opts.seams?.sshRun ?? runSsh;
+  const rsyncRun = opts.seams?.rsyncRun ?? runRsync;
+  const pollMs = opts.pollMs ?? 1500;
+  const jobsFile = opts.jobsFile ?? join(opts.projectRoot, ".skott", "remote-mcp-jobs.json");
+  const remoteDirBase = opts.remoteDirBase.replace(/\/+$/, "");
+
+  const tailRaw = async (record: RemoteMcpJobRecord, since: number) => {
+    const res = await sshRun(
+      record.host,
+      [
+        SKOTT_REMOTE_BIN,
+        "remote-tail",
+        "--since",
+        String(since),
+        "--session-dir",
+        record.sessionDir,
+        "--job",
+        record.jobId,
+      ],
+      TRANSPORT_LIMITS,
+    );
+    const detailed = parseRemoteEventsDetailed(res.stdout);
+    return { res, ...detailed };
+  };
+
+  const start: RemoteMcpBackend["start"] = async (command, relPaths, mode) => {
+    try {
+      assertSafeRemotePath(remoteDirBase || "/", "remoteDir");
+    } catch (error) {
+      console.error("[cli.remote-mcp] unsafe remote dir refused", error);
+      throw new Error("remote MCP refused: unsafe remote base dir (see stderr log)");
+    }
+    const sessionId = newSessionId();
+    const jobId = newSessionId();
+    const sessionDir = `${remoteDirBase}/${sessionId}`;
+    let outputRoot: string | null;
+    try {
+      outputRoot = normalizeRemoteOutputRoot(opts.outputRoot);
+    } catch (error) {
+      console.error("[cli.remote-mcp] unsafe outputRoot refused", error);
+      throw new Error("remote MCP refused: unsafe outputRoot (see stderr log)");
+    }
+    const jobSpec: JobSpec = {
+      command,
+      args: [...relPaths],
+      jobId,
+      sessionId,
+      mode,
+      ...(outputRoot !== null ? { outputRoot } : {}),
+    };
+    let versionRes: RemoteRunResult;
+    try {
+      versionRes = await sshRun(
+        opts.host,
+        [SKOTT_REMOTE_BIN, "version", "--json"],
+        TRANSPORT_LIMITS,
+      );
+    } catch (error) {
+      console.error("[cli.remote-mcp version]", error);
+      throw new Error(
+        `remote version handshake failed for ${opts.host}; install with: ${installCommandFor(opts.host)}`,
+      );
+    }
+    if (
+      versionRes.exitCode !== 0 ||
+      !versionsCompatible(opts.localVersion, parseVersionJson(versionRes.stdout))
+    ) {
+      throw new Error(
+        `remote skott version mismatch for ${opts.host}; install with: ${installCommandFor(opts.host)}`,
+      );
+    }
+    let rsyncRes: RemoteRunResult;
+    try {
+      rsyncRes = await rsyncRun([`${opts.projectRoot}/`], opts.host, sessionDir);
+    } catch (error) {
+      console.error("[cli.remote-mcp rsync]", error);
+      throw new Error("remote rsync failed; see stderr log");
+    }
+    if (rsyncRes.exitCode !== 0) {
+      throw new Error(
+        `remote rsync failed (exit ${rsyncRes.exitCode})${rsyncRes.stderr ? `: ${rsyncRes.stderr.trim().slice(0, 300)}` : ""}`,
+      );
+    }
+    let runRes: RemoteRunResult;
+    try {
+      runRes = await sshRun(
+        opts.host,
+        [SKOTT_REMOTE_BIN, "remote-run", encodeJobSpec(jobSpec), sessionDir],
+        jobLimits(opts.cpuset),
+      );
+    } catch (error) {
+      console.error("[cli.remote-mcp remote-run]", error);
+      throw new Error("remote-run launch failed; see stderr log");
+    }
+    if (runRes.exitCode === 4) {
+      throw new Error(
+        runRes.stderr.trim().slice(0, 500) || "remote-run refused by policy (exit 4)",
+      );
+    }
+    if (runRes.exitCode !== 0) {
+      throw new Error(
+        `remote-run launch failed (exit ${runRes.exitCode})${runRes.stderr ? `: ${runRes.stderr.trim().slice(0, 300)}` : ""}`,
+      );
+    }
+    const record: RemoteMcpJobRecord = {
+      jobId,
+      sessionId,
+      sessionDir,
+      host: opts.host,
+      command,
+      mode,
+      createdAt: new Date().toISOString(),
+    };
+    saveRemoteMcpJob(jobsFile, record);
+    return {
+      jobId,
+      progress: {
+        seq: 0,
+        phase: "started",
+        lastLine: `remote job ${jobId} started on ${opts.host}`,
+      },
+    };
+  };
+
+  const getJob: RemoteMcpBackend["getJob"] = async (input) => {
+    assertSafeJobToken(input.jobId, "jobId");
+    const record = loadRemoteMcpJobs(jobsFile).get(input.jobId);
+    if (record === undefined) throw new RangeError(`job not found: ${input.jobId}`);
+    let batch: Awaited<ReturnType<typeof tailRaw>>;
+    try {
+      // Tail from 0, filter locally: a poll issued AFTER the
+      // terminal seq must still see the terminal result/state,
+      // not an empty (queued-looking) view. Progress history is
+      // bounded by the remote tail's own limit.
+      batch = await tailRaw(record, 0);
+    } catch (error) {
+      console.error("[cli.remote-mcp remote-tail]", error);
+      throw new Error("remote-tail over ssh failed; see stderr log");
+    }
+    if (batch.res.exitCode !== 0 && batch.events.length === 0) {
+      throw new Error(
+        `remote-tail failed (exit ${batch.res.exitCode})${batch.res.stderr ? `: ${batch.res.stderr.trim().slice(0, 300)}` : ""}`,
+      );
+    }
+    return remoteEventsToJobView(record, batch.events, input);
+  };
+
+  const runSync: RemoteMcpBackend["runSync"] = async (command, relPaths, mode) => {
+    const { jobId } = await start(command, relPaths, mode);
+    const record = loadRemoteMcpJobs(jobsFile).get(jobId)!;
+    let seq = 0;
+    let failures = 0;
+    for (;;) {
+      let batch: Awaited<ReturnType<typeof tailRaw>>;
+      try {
+        batch = await tailRaw(record, seq);
+      } catch (error) {
+        console.error("[cli.remote-mcp poll]", error);
+        if (++failures > 30)
+          throw new Error("remote-tail: ssh keeps failing; giving up (job continues remotely)");
+        await sleep(pollMs);
+        continue;
+      }
+      const healthy =
+        batch.res.exitCode === 0 &&
+        batch.malformed === 0 &&
+        !batch.events.some(isTerminalTailError);
+      for (const event of batch.events) {
+        if (event.seq > seq) seq = event.seq;
+        if (event.kind === "result" && event.result !== undefined) return event.result;
+        if (
+          event.kind === "error" &&
+          (event.error?.code === "JOB_LOST" || event.error?.code === "JOB_NOT_FOUND")
+        ) {
+          throw new Error("remote job lost (remote pid and result are both absent)");
+        }
+      }
+      if (healthy) failures = 0;
+      else if (++failures > 30) {
+        throw new Error(
+          "remote-tail keeps failing; giving up (job state on the remote host is absent or corrupt; job continues remotely)",
+        );
+      }
+      await sleep(pollMs);
+    }
+  };
+
+  return { start, getJob, runSync };
 }

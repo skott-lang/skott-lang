@@ -1,0 +1,9 @@
+{
+  "jobId": "job-example-1",
+  "kind": "progress",
+  "lastLine": "compiling",
+  "phase": "running",
+  "seq": 1,
+  "sessionId": "session-example-1",
+  "ts": "2026-01-01T00:00:01.000Z"
+}

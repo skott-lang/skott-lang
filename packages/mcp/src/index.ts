@@ -36,6 +36,7 @@ export {
   runSkottMcpStdio,
   type BuildRunner,
   type CheckRunner,
+  type GetJobRunner,
   type McpServerInfo,
   type SkottMcpDeps,
 } from "./server.ts";

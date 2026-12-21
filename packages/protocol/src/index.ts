@@ -820,6 +820,20 @@ export const JobSpecSchema = z.strictObject({
   jobId: z.string().min(1),
   sessionId: z.string().min(1),
   mode: z.enum(["unproved", "proved", "both"]),
+  /**
+   * Per-invocation remote Bazel output root (E03-S08 SPK6, additive
+   * optional field at v1): an
+   * absolute, metachar-free path the remote runner exports as
+   * `SKOTT_OUTPUT_USER_ROOT` for this job only, instead of the host
+   * wrapper's shared default. Absent = host default (unchanged).
+   */
+  outputRoot: z
+    .string()
+    .regex(/^[A-Za-z0-9._/-]+$/, "outputRoot must be a safe absolute path")
+    .refine((v) => v.startsWith("/") && !v.split("/").includes(".."), {
+      message: "outputRoot must be a safe absolute path",
+    })
+    .optional(),
 });
 export type JobSpec = z.infer<typeof JobSpecSchema>;
 
@@ -1808,3 +1822,69 @@ export const ExplainSyntaxOutputSchema = z.strictObject({
   examples: z.array(z.string()),
 });
 export type ExplainSyntaxOutput = z.infer<typeof ExplainSyntaxOutputSchema>;
+
+/**
+ * `skott_translate` (E03-S08 freeze; tool unlisted until E08).
+ * Input `{file, from: "ts"}` per architecture-base MCP table;
+ * output `{rs, unsupported[], diagnostics[]}` where each
+ * unsupported entry is an {@link UnsupportedConstruct} (AC5:
+ * `{file, line, col, endLine, endCol, construct, reason, code}`,
+ * 1-based lines/cols, carried inside the translate snapshot).
+ */
+export const UnsupportedConstructSchema = z.strictObject({
+  file: z.string().min(1),
+  line: z.number().int().min(1),
+  col: z.number().int().min(1),
+  endLine: z.number().int().min(1),
+  endCol: z.number().int().min(1),
+  construct: z.string().min(1),
+  reason: z.string(),
+  code: z.string().min(1),
+});
+export type UnsupportedConstruct = z.infer<typeof UnsupportedConstructSchema>;
+
+export const TranslateInputSchema = z.strictObject({
+  file: z.string().min(1),
+  from: z.literal("ts"),
+});
+export type TranslateInput = z.infer<typeof TranslateInputSchema>;
+
+export const TranslateOutputSchema = z.strictObject({
+  rs: z.string(),
+  unsupported: z.array(UnsupportedConstructSchema),
+  diagnostics: z.array(DiagnosticSchema),
+});
+export type TranslateOutput = z.infer<typeof TranslateOutputSchema>;
+
+/**
+ * Frozen input/output schema pair per tool (E03-S08 AC5). The
+ * snapshots under `snapshots/tools/<name>.json` are generated from
+ * this registry (and, for the 8 listed tools, verified against the
+ * live server `tools/list` output in the mcp package tests).
+ * `skott_translate` is frozen here but stays unlisted until E08.
+ */
+export interface ToolSchemaEntry {
+  input: z.ZodType;
+  output: z.ZodType;
+}
+
+export const TOOL_SCHEMAS: Readonly<Record<SkottToolName, ToolSchemaEntry>> = {
+  skott_check: { input: CheckInputSchema, output: CheckOutputSchema },
+  skott_build: { input: BuildInputSchema, output: BuildOutputSchema },
+  skott_get_job: { input: GetJobInputSchema, output: JobViewSchema },
+  skott_lookup_contract: {
+    input: LookupContractInputSchema,
+    output: LookupContractOutputSchema,
+  },
+  skott_lookup_lemma: { input: LookupLemmaInputSchema, output: LookupLemmaOutputSchema },
+  skott_pending_proofs: {
+    input: PendingProofsInputSchema,
+    output: PendingProofsOutputSchema,
+  },
+  skott_translate: { input: TranslateInputSchema, output: TranslateOutputSchema },
+  skott_audit_proof: { input: AuditProofInputSchema, output: AuditProofOutputSchema },
+  skott_explain_syntax: {
+    input: ExplainSyntaxInputSchema,
+    output: ExplainSyntaxOutputSchema,
+  },
+};

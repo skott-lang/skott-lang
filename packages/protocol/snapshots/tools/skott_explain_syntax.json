@@ -1,0 +1,42 @@
+{
+  "description": "Explain a grammar topic from the generated grammar-coverage table, with examples.",
+  "execution": {
+    "taskSupport": "forbidden"
+  },
+  "inputSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "topic": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "topic"
+    ],
+    "type": "object"
+  },
+  "name": "skott_explain_syntax",
+  "outputSchema": {
+    "$schema": "http://json-schema.org/draft-07/schema#",
+    "additionalProperties": false,
+    "properties": {
+      "examples": {
+        "items": {
+          "type": "string"
+        },
+        "type": "array"
+      },
+      "text": {
+        "minLength": 1,
+        "type": "string"
+      }
+    },
+    "required": [
+      "text",
+      "examples"
+    ],
+    "type": "object"
+  }
+}

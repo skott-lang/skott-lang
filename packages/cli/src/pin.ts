@@ -119,6 +119,11 @@ export interface RemoteConfig {
   dir: string;
   /** `[remote].cpuset` (E03-S05: nice/taskset limits on r38). */
   cpuset: string | null;
+  /**
+   * `[remote].outputRoot` (E03-S08 SPK6): per-invocation remote Bazel
+   * output root, carried in the JobSpec; null = host wrapper default.
+   */
+  outputRoot: string | null;
 }
 
 export const DEFAULT_REMOTE_DIR = "/data/skott-run" as const;
@@ -183,7 +188,21 @@ export function readRemoteConfig(projectRoot: string): RemoteConfig {
     }
     cpuset = rawCpuset;
   }
-  return { host, runHost, dir: dir.replace(/\/+$/, "") || "/", cpuset };
+  let outputRoot: string | null = null;
+  const rawOutputRoot = section?.get("outputRoot") ?? null;
+  if (rawOutputRoot !== null) {
+    if (
+      !rawOutputRoot.startsWith("/") ||
+      rawOutputRoot.split("/").includes("..") ||
+      !/^[A-Za-z0-9._/-]+$/.test(rawOutputRoot)
+    ) {
+      throw new Error(
+        `skott.toml [remote].outputRoot ${JSON.stringify(rawOutputRoot)} must be a safe absolute path`,
+      );
+    }
+    outputRoot = rawOutputRoot.replace(/\/+$/, "") || "/";
+  }
+  return { host, runHost, dir: dir.replace(/\/+$/, "") || "/", cpuset, outputRoot };
 }
 
 /**

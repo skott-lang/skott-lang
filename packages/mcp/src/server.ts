@@ -69,6 +69,18 @@ export type BuildRunner = (args: {
   wait: boolean;
   projectRoot: string;
 }) => Promise<BuildOutput>;
+/**
+ * `skott_get_job` backend (E03-S08): the local server reads the
+ * local jobs root; the remote proxy (`skott mcp --remote`) injects
+ * a backend that tails the remote job over ssh instead. Throwing
+ * `RangeError("job not found: …")` maps to JOB_NOT_FOUND (AC2).
+ */
+export type GetJobRunner = (input: {
+  jobId: string;
+  sinceSeq?: number;
+  severity?: "info" | "error" | "warning" | "note";
+  limit?: number;
+}) => Promise<import("@skott-lang/protocol").JobView> | import("@skott-lang/protocol").JobView;
 
 export interface SkottMcpDeps {
   projectRoot: string;
@@ -77,6 +89,8 @@ export interface SkottMcpDeps {
   capabilities?: Record<string, unknown>;
   check?: CheckRunner;
   build?: BuildRunner;
+  /** Remote `skott_get_job` backend; defaults to the local jobs root. */
+  getJob?: GetJobRunner;
   lemmaSearcher?: LemmaSearcher;
   /** Jobs root override (default `<projectRoot>/.skott/jobs`). */
   jobsRoot?: string;
@@ -291,20 +305,23 @@ export function createSkottMcpServer(deps: SkottMcpDeps): McpServer {
     {
       name: "skott_get_job",
       tier: "read",
-      run: (input: {
+      run: async (input: {
         jobId: string;
         sinceSeq?: number;
         severity?: "info" | "error" | "warning" | "note";
         limit?: number;
       }) => {
         try {
-          const view = getJob(input.jobId, {
-            jobsRoot,
-            projectRoot: deps.projectRoot,
-            ...(input.sinceSeq !== undefined ? { sinceSeq: input.sinceSeq } : {}),
-            ...(input.severity !== undefined ? { severity: input.severity } : {}),
-            ...(input.limit !== undefined ? { limit: input.limit } : {}),
-          });
+          const view =
+            deps.getJob !== undefined
+              ? await deps.getJob(input)
+              : getJob(input.jobId, {
+                  jobsRoot,
+                  projectRoot: deps.projectRoot,
+                  ...(input.sinceSeq !== undefined ? { sinceSeq: input.sinceSeq } : {}),
+                  ...(input.severity !== undefined ? { severity: input.severity } : {}),
+                  ...(input.limit !== undefined ? { limit: input.limit } : {}),
+                });
           return JobViewSchema.parse(view);
         } catch (error) {
           if (error instanceof RangeError && /job not found/.test(error.message)) {

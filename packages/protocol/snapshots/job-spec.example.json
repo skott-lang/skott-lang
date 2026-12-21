@@ -1,0 +1,9 @@
+{
+  "args": [
+    "main.skott"
+  ],
+  "command": "check",
+  "jobId": "job-example-1",
+  "mode": "both",
+  "sessionId": "session-example-1"
+}

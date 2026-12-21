@@ -1,0 +1,10 @@
+{
+  "code": "TR-UNSUPPORTED",
+  "col": 5,
+  "construct": "enum",
+  "endCol": 12,
+  "endLine": 3,
+  "file": "src/input.ts",
+  "line": 3,
+  "reason": "TS enum has no skott equivalent"
+}

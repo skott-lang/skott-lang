@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { test } from "node:test";
-import { VersionInfoSchema } from "../../protocol/src/index.ts";
+import { JobSpecSchema, VersionInfoSchema } from "../../protocol/src/index.ts";
 import {
   defaultGateSeams,
   kernelAtLeastRunFloor,
@@ -355,6 +355,58 @@ test("buildInnerRunSpec: run jobs carry the run host role (no Bazel probe on r14
     "/data/skott-run/S1",
   );
   assert.equal(check.hostRole, undefined, "check/build keep the build role");
+});
+
+test("JobSpec.outputRoot (SPK6): per-job SKOTT_OUTPUT_USER_ROOT override, schema-validated (AC2)", () => {
+  const parsed = JobSpecSchema.parse({
+    command: "build",
+    args: ["todo.skott"],
+    jobId: "J1",
+    sessionId: "S1",
+    mode: "proved",
+    outputRoot: "/data/skott-run/spk6-claude-root",
+  });
+  assert.equal(parsed.outputRoot, "/data/skott-run/spk6-claude-root");
+  for (const bad of ["relative/path", "/data/../etc", "/data/x;rm -rf /", "/data/x y"]) {
+    assert.equal(
+      JobSpecSchema.safeParse({
+        command: "build",
+        args: ["todo.skott"],
+        jobId: "J1",
+        sessionId: "S1",
+        mode: "proved",
+        outputRoot: bad,
+      }).success,
+      false,
+      `unsafe outputRoot refused: ${bad}`,
+    );
+  }
+  const prev = process.env.SKOTT_OUTPUT_USER_ROOT;
+  process.env.SKOTT_OUTPUT_USER_ROOT = "/data/skott-run/shared-default";
+  try {
+    const spec = buildInnerRunSpec(parsed, "/data/skott-run/S1");
+    assert.equal(
+      spec.env.SKOTT_OUTPUT_USER_ROOT,
+      "/data/skott-run/spk6-claude-root",
+      "JobSpec knob wins over the host-passed default for this job only",
+    );
+    assert.ok(
+      spec.readWriteBinds.includes("/data/skott-run/spk6-claude-root"),
+      "knob root is RW-bound for the inner build",
+    );
+    const plain = buildInnerRunSpec(
+      { command: "build", args: ["todo.skott"], jobId: "J1", sessionId: "S1", mode: "proved" },
+      "/data/skott-run/S1",
+    );
+    assert.equal(
+      plain.env.SKOTT_OUTPUT_USER_ROOT,
+      "/data/skott-run/shared-default",
+      "absent knob keeps the host-passed default (unchanged behavior)",
+    );
+  } finally {
+    if (prev === undefined) delete process.env.SKOTT_OUTPUT_USER_ROOT;
+    else process.env.SKOTT_OUTPUT_USER_ROOT = prev;
+  }
 });
 
 test("rsync pull argv: fixed safe ssh options ride the wrapper (AC3)", () => {

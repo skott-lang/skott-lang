@@ -1,0 +1,6 @@
+{
+  "allow": true,
+  "command": "check",
+  "exit": 0,
+  "tier": "read"
+}

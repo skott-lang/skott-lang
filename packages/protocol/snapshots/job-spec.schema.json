@@ -1,0 +1,66 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "additionalProperties": false,
+  "properties": {
+    "args": {
+      "items": {
+        "type": "string"
+      },
+      "type": "array"
+    },
+    "command": {
+      "enum": [
+        "check",
+        "build",
+        "run",
+        "translate",
+        "lookup",
+        "lookup-contract",
+        "lookup-lemma",
+        "pending",
+        "audit",
+        "explain",
+        "doctor",
+        "config-get",
+        "config-set",
+        "version",
+        "init",
+        "setup",
+        "remote-run",
+        "remote-tail",
+        "bake",
+        "bench",
+        "mcp"
+      ],
+      "type": "string"
+    },
+    "jobId": {
+      "minLength": 1,
+      "type": "string"
+    },
+    "mode": {
+      "enum": [
+        "unproved",
+        "proved",
+        "both"
+      ],
+      "type": "string"
+    },
+    "outputRoot": {
+      "pattern": "^[A-Za-z0-9._/-]+$",
+      "type": "string"
+    },
+    "sessionId": {
+      "minLength": 1,
+      "type": "string"
+    }
+  },
+  "required": [
+    "command",
+    "args",
+    "jobId",
+    "sessionId",
+    "mode"
+  ],
+  "type": "object"
+}
