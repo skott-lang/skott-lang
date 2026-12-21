@@ -20,7 +20,12 @@
 # (the `<id>` target). Headline pass = both steps on the hand-written .rt;
 # the .skott twin's token-equality is reported in the tok column only.
 #
-# Usage: scripts/r38-gate.sh corpus-dev|corpus-heldout|contracts
+# `so-build` (E07-S01/SPK9 step 0) runs scripts/build-so.sh on r38
+# (sandboxed via policy-sandbox runSandboxed; recipe details there),
+# then dlopens the .so with a C loader on the run host r141 (and,
+# informationally/non-gating, on r38 kernel 5.15). Own block below.
+#
+# Usage: scripts/r38-gate.sh corpus-dev|corpus-heldout|contracts|so-build
 # Env: SKOTT_R38_HOST (default 192.168.1.40), SKOTT_GATE_ONLY=<name> to run
 # a single program (smoke/debug).
 #
@@ -34,7 +39,8 @@ case "$SET" in
   corpus-heldout) DIR=held-out; BAR=13 ;;
   contracts) DIR=contracts; BAR=10 ;;
   stdnet) DIR=stdnet; BAR=0 ;;  # E09-S01 SPK-STDNET probes (own block below)
-  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet" >&2; exit 2 ;;
+  so-build) DIR=so-build; BAR=0 ;;  # E07-S01 SPK9 step 0 (own block below)
+  *) echo "usage: $0 corpus-dev|corpus-heldout|contracts|stdnet|so-build" >&2; exit 2 ;;
 esac
 
 # Fork-PR guard: never run on CI for a fork PR.
@@ -56,6 +62,61 @@ GATE_DIR="/data/skott-run/skott-gate"
 
 echo "=== r38 gate $SET (host $HOST, user skott) ==="
 $SSH id || { echo "r38-gate: ssh skott@$HOST failed" >&2; exit 3; }
+
+# --- so-build set (E07-S01/SPK9 step 0):
+# scripted .so recipe on r38 + dlopen run on r141. Exit 0 iff the
+# sandboxed recipe (incl. proved core check) passes AND the r141
+# loader run passes. The r38 (kernel 5.15) dlopen run is recorded in
+# the output as informational and never gates.
+if [ "$DIR" = so-build ]; then
+  RUN_HOST="${SKOTT_R141_HOST:-192.168.1.141}"
+  SSH141="ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR skott@$RUN_HOST"
+  SCP141="scp -q -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR"
+  SO_DIR="/data/skott-run/e07s01"
+  SO_OUT="/data/skott-run/e02s07/e07s01-project/.skott/out/libskott_probe.so"
+  host_facts() { # $1=ssh prefix string $2=label; fixed remote probe, no eval
+    local label="$2" out
+    out="$($1 "hostname; id -un; uname -r; grep -m1 -oE 'avx2|bmi2|fma' /proc/cpuinfo | sort -u; ldd --version 2>/dev/null | head -1" 2>/dev/null)" || return 1
+    printf 'FACTS %s\n' "$label"
+    printf '%s\n' "$out" | sed 's/^/FACTS /'
+  }
+  echo "--- so-build host facts"
+  host_facts "$SSH" r38 || echo "FACTS r38 unavailable"
+  host_facts "$SSH141" r141 || echo "FACTS r141 unavailable"
+  $SSH "mkdir -p $SO_DIR" || { echo "r38-gate: cannot create $SO_DIR on r38" >&2; exit 3; }
+  rsync -a -e "ssh -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR" "$ROOT/scripts/build-so.sh" "skott@$HOST:$SO_DIR/build-so.sh" || { echo "r38-gate: rsync build-so.sh failed" >&2; exit 3; }
+  echo "--- so-build: detached sandboxed recipe on r38 (log $SO_DIR/build.log)"
+  $SSH "chmod +x $SO_DIR/build-so.sh; rm -f $SO_DIR/build.log $SO_DIR/build.rc; setsid bash -c 'nice -n 15 taskset -c 0-23 $SO_DIR/build-so.sh > $SO_DIR/build.log 2>&1; echo \$? > $SO_DIR/build.rc' < /dev/null > /dev/null 2>&1 & echo started" || { echo "r38-gate: cannot start build-so on r38" >&2; exit 3; }
+  rc=""; tries=0
+  while [ -z "$rc" ] && [ "$tries" -lt 160 ]; do
+    sleep 15; tries=$((tries+1))
+    rc="$($SSH "cat $SO_DIR/build.rc 2>/dev/null" 2>/dev/null || true)"
+  done
+  $SSH "tail -n 30 $SO_DIR/build.log" || true
+  if [ -z "$rc" ]; then printf 'RESULT\tso-build\tFAIL\ttimeout waiting for r38 recipe (log %s)\n' "$SO_DIR/build.log"; exit 1; fi
+  if [ "$rc" != "0" ]; then printf 'RESULT\tso-build\tFAIL\trecipe exit=%s (log %s)\n' "$rc" "$SO_DIR/build.log"; exit 1; fi
+  printf 'RESULT\tso-build\tPASS\trecipe exit=0\n'
+  TMPD="$(mktemp -d)"
+  scp -q -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR "skott@$HOST:$SO_OUT" "$TMPD/libskott_probe.so" || { echo "r38-gate: cannot fetch .so from r38" >&2; exit 3; }
+  scp -q -o BatchMode=yes -o ConnectTimeout=10 -o LogLevel=ERROR "skott@$HOST:$(dirname "$SO_OUT")/probe_loader.c" "$TMPD/probe_loader.c" || { echo "r38-gate: cannot fetch loader.c from r38" >&2; exit 3; }
+  file "$TMPD/libskott_probe.so" | sed 's/^/FILE /'
+  $SSH141 "mkdir -p $SO_DIR" || { echo "r38-gate: cannot create $SO_DIR on r141" >&2; exit 3; }
+  $SCP141 "$TMPD/libskott_probe.so" "$TMPD/probe_loader.c" "skott@$RUN_HOST:$SO_DIR/" || { echo "r38-gate: push to r141 failed" >&2; exit 3; }
+  echo "--- so-build: dlopen run on r141 (gating)"
+  out141="$($SSH141 "cd $SO_DIR && gcc -O2 -o probe_loader probe_loader.c -ldl && file libskott_probe.so && ./probe_loader \$PWD/libskott_probe.so" 2>&1)"; rc141=$?
+  printf '%s\n' "$out141" | sed 's/^/R141 /'
+  echo "--- so-build: dlopen run on r38 kernel 5.15 (informational, non-gating)"
+  out38="$($SSH "gcc -O2 -o $SO_DIR/probe_loader $(dirname "$SO_OUT")/probe_loader.c -ldl 2>/dev/null && $SO_DIR/probe_loader $SO_OUT" 2>&1)"; rc38=$?
+  printf '%s\n' "$out38" | sed 's/^/R38INFO /'
+  rm -rf "$TMPD"
+  if [ "$rc141" = "0" ] && printf '%s' "$out141" | grep -q PROBE_LOADER_OK; then
+    printf 'RESULT\tdlopen-r141\tPASS\n'
+    echo "SUMMARY so-build pass r141_rc=$rc141 r38_info_rc=$rc38 (non-gating)"
+    echo "GATE PASS"; exit 0
+  fi
+  printf 'RESULT\tdlopen-r141\tFAIL\trc=%s\n' "$rc141"
+  echo "GATE FAIL"; exit 1
+fi
 
 echo "--- rsync corpus to r38 (as skott)"
 $SSH "mkdir -p $GATE_DIR/corpus-sync" || { echo "r38-gate: cannot create remote gate dir" >&2; exit 3; }

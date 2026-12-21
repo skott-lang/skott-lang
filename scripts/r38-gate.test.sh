@@ -60,6 +60,32 @@ check "old non-gating token-equal definition gone" 1 $?
 grep -q 'Headline pass = all four steps' "$ROOT/docs/gates/M0-spk3.md"
 check "gate doc headline=all four steps" 0 $?
 
+# 7. E07-S01 so-build mode: recipe spawns ONLY via policy-sandbox
+#    runSandboxed (never a bare bazel/rattle invocation in shell),
+#    and refuses root / non-Linux fail-closed.
+grep -q 'runSandboxed' "$ROOT/scripts/build-so.sh"
+check "build-so.sh uses runSandboxed" 0 $?
+grep -q 'so-build) DIR=so-build' "$ROOT/scripts/r38-gate.sh"
+check "r38-gate.sh has so-build mode" 0 $?
+if grep -nE '^[^#]*\b(bazel|rattle)( |$)' "$ROOT/scripts/build-so.sh" | grep -qv 'runSandboxed'; then
+  # argv data lines ([bazelPath,...]) are fine; a shell-level bare
+  # `bazel build` invocation is not.
+  if grep -qE '^[[:space:]]*(nice .* )?(bazel|rattle) (build|check)' "$ROOT/scripts/build-so.sh"; then
+    check "build-so.sh has no bare bazel/rattle shell invocation" 1 0
+  else
+    check "build-so.sh has no bare bazel/rattle shell invocation" 0 0
+  fi
+else
+  check "build-so.sh has no bare bazel/rattle shell invocation" 0 0
+fi
+"$ROOT/scripts/build-so.sh" >/dev/null 2>&1; rc=$?
+if [ "$rc" != 0 ]; then ok=0; else ok=1; fi
+check "build-so.sh fails closed off the Linux build host (rc=$rc)" 0 $ok
+head -1 "$ROOT/docs/gates/M5-ffi-inventory.md" | grep -qE '^(PASS|FALLBACK)'
+check "M5 gate doc line 1 is PASS or FALLBACK" 0 $?
+[ "$(grep -cE '^\| [0-9]+ \|' "$ROOT/docs/gates/M5-ffi-inventory.md")" = "52" ]
+check "M5 inventory has exactly 52 rows" 0 $?
+
 rm -rf "$TMP"
 [ "$fails" = 0 ] && echo "r38-gate.test: PASS" || echo "r38-gate.test: FAIL ($fails)"
 exit "$fails"
