@@ -1,7 +1,7 @@
 ---
 import { createHighlighter } from 'shiki';
-import { synTheme } from '../../lib/syn-theme';
-import { skottGrammar } from '../../lib/skott-grammar';
+import { synTheme } from '../../lib/syn-theme.mjs';
+import skottGrammar from '../../../../packages/transpiler/grammar/skott.tmLanguage.json';
 import ProofTick from './ProofTick.astro';
 import CopyButton from '../ui/CopyButton.astro';
 /** Hero proof surface: glass-code, rows grid [code|tick gutter]. ticks: line index -> statement. failedLines: indices rendered failed. */

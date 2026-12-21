@@ -24,18 +24,13 @@ const links = getNavItems();
     <div class="mt-2"><Button variant="primary" href={`${withBase('/')}#install`} class="w-full">Install</Button></div>
   </nav>
 </div>
-{
-  !isStatic && (
-    <script is:inline>
-      (() => {
-        const sheet = document.querySelector('[data-mobile-sheet]');
-        const burger = document.querySelector('[aria-controls="mobile-sheet"]');
-        if (!sheet || !burger) return;
-        const set = (v) => { sheet.hidden = !v; burger.setAttribute('aria-expanded', String(v)); if (v) sheet.querySelector('a')?.focus(); };
-        burger.addEventListener('click', () => set(sheet.hidden));
-        document.addEventListener('keydown', (e) => { if (e.key === 'Escape' && !sheet.hidden) { set(false); burger.focus(); } });
-        sheet.addEventListener('click', (e) => { if (e.target.closest('a')) set(false); });
-      })();
-    </script>
-  )
-}
+<style>
+  /* Exit counterpart to --animate-sheet-in: 120ms fade-up (island adds the
+     class, then restores hidden). Reduced motion keeps a short opacity fade. */
+  .sheet-exit { animation: sheet-out 120ms var(--ease-in-out, ease-out) both; }
+  @keyframes sheet-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(-8px); } }
+  @media (prefers-reduced-motion: reduce) {
+    .sheet-exit { animation-name: sheet-out-fade; }
+    @keyframes sheet-out-fade { from { opacity: 1; } to { opacity: 0; } }
+  }
+</style>

@@ -14,8 +14,6 @@ import { posts as postsFixture, changelog as changelogFixture, type Post, type C
 import { tools as toolsFixture, type Tool } from './fixtures/tools';
 import { duties as dutiesFixture, type Duty } from './fixtures/duties';
 import { benchResults as benchFixture, benchArms, type BenchResults } from './fixtures/bench';
-import { docs as docsFixture, type DocPage, type Block } from './fixtures/docs';
-import { grammarRows as grammarFixture, type GrammarRow } from './fixtures/grammar';
 import {
   bakedProofs as proofsFixture,
   proofSamples as samplesFixture,
@@ -26,7 +24,9 @@ import {
 } from './fixtures/proofs';
 import { credits as creditsFixture, type Credit } from './fixtures/about';
 
-export type { NavItem, FooterLink, Tool, Duty, BenchResults, DocPage, Block, GrammarRow, BakedProof, ProofSample, Post, ChangelogEntry, Credit };
+export type { NavItem, FooterLink, Tool, Duty, BenchResults, BakedProof, ProofSample, Post, ChangelogEntry, Credit };
+// Docs pages no longer pass through this seam: they render from the `docs`
+// content collection (src/content.config.ts, E06-S02 AC1).
 export { install, benchArms, proofFieldStatements, depositStatement };
 
 /** Prefix a logical path with the Astro base ('' at the default root base). External URLs pass through. */
@@ -67,30 +67,6 @@ export function getDuties(): Duty[] {
 export function getBenchResults(): BenchResults | null {
   // MOCK: E05 replaces this import (bench/results.json)
   return benchFixture;
-}
-
-export function getDocs(): DocPage[] {
-  // MOCK: E06-S06 replaces this import (docs collection)
-  // Fixture prose links are written root-relative; rebase them under SITE_BASE here (the seam).
-  return [...docsFixture]
-    .sort((a, b) => a.order - b.order)
-    .map((d) => ({
-      ...d,
-      blocks: d.blocks.map((b) =>
-        'html' in b && typeof b.html === 'string'
-          ? { ...b, html: b.html.replace(/href="\//g, `href="${base}/`) }
-          : b,
-      ),
-    }));
-}
-
-export function getDoc(slug: string): DocPage | undefined {
-  return getDocs().find((d) => d.slug === slug);
-}
-
-export function getGrammarRows(): GrammarRow[] {
-  // MOCK: E06-S06 replaces this import (grammar coverage table)
-  return grammarFixture;
 }
 
 export function getProofSample(id: string): ProofSample {

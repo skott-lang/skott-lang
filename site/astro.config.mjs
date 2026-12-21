@@ -1,9 +1,77 @@
 // @ts-check
 import { defineConfig } from 'astro/config';
+import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import svelte from '@astrojs/svelte';
 import tailwindcss from '@tailwindcss/vite';
+import { synTheme } from './src/lib/syn-theme.mjs';
+import { unified } from '@astrojs/markdown-remark';
+
+const here = fileURLToPath(new URL('.', import.meta.url));
+const skottGrammar = JSON.parse(readFileSync(join(here, '../packages/transpiler/grammar/skott.tmLanguage.json'), 'utf8'));
+
+/** Shiki transformer (E06-S02 AC2): reads fence meta (e.g. `title=`, `bake=<id>`) and stamps it on the <pre> so article CSS/scripts can act without re-parsing. */
+function fenceMetaTransformer() {
+  return {
+    name: 'skott-fence-meta',
+    pre(node) {
+      const meta = this.options.meta?.__raw?.trim();
+      if (meta) node.properties.dataFenceMeta = meta;
+      return node;
+    },
+  };
+}
+
+/** Rehype: give every markdown fence the CodeBlock header row (label + copy
+ * button) so collection code blocks match component code blocks (D3: copy on
+ * every block). The copy behaviour lives in ArticleSurface's script, which
+ * reads the sibling <pre> text; the fence meta title comes from the Shiki
+ * transformer above. */
+function rehypeCodeHeaders() {
+  const el = (tagName, className, children, extra = {}) => ({ type: 'element', tagName, properties: { className, ...extra }, children });
+  const walk = (node) => {
+    if (!node || !Array.isArray(node.children)) return;
+    for (const child of [...node.children]) {
+      if (child.tagName === 'pre' && !child.properties?.dataCopyHeader) {
+        child.properties = { ...child.properties, dataCopyHeader: true };
+        delete child.properties.dataCopyHeader; // marker is in-memory only; strip before render
+        // Reused-tree guard: a previous pass already inserted this header.
+        const prev = node.children[node.children.indexOf(child) - 1];
+        if (prev?.tagName === 'div' && (prev.properties?.className ?? []).includes('border-b')) { walk(child); continue; }
+        const meta = String(child.properties?.dataFenceMeta ?? child.properties?.dataMeta ?? '');
+        const label = meta.match(/title="([^"]*)"/)?.[1] ?? 'code';
+        // py-2 (not the specimen's py-1): the h-11 copy button must sit >=8px
+        // from the host's top edge (EDGE-INSET floor); specimen header is h-13
+        // with no py, which centres the same button at 4px.
+        const header = el('div', ['flex', 'min-h-13', 'items-center', 'justify-between', 'gap-3', 'border-b', 'border-line', 'pl-5', 'pr-3', 'py-2'], [
+          el('span', ['min-w-0', 'flex-1', 'font-mono', 'text-caption', 'text-ink-300'], [{ type: 'text', value: label }]),
+          el('button', ['relative', 'inline-flex', 'h-11', 'min-w-[9rem]', 'items-center', 'justify-center', 'gap-1.5', 'whitespace-nowrap', 'rounded-xs', 'border', 'border-line-strong', 'bg-fill-rest', 'px-3', 'font-sans', 'text-small', 'font-semibold', 'text-ink-100', 'transition-colors', 'duration-150', 'hover:bg-fill-hover', 'active:bg-fill-active', 'focus-visible:outline-2', 'focus-visible:outline-offset-2', 'focus-visible:outline-focus'], [{ type: 'text', value: 'Copy' }], { type: 'button', dataCopyCode: true, ariaLabel: `Copy code: ${label}` }),
+        ]);
+        // Mirror CodeBlock.astro: the scrolling <pre> wrapper carries
+        // data-bleed (the <code> inside the padded <pre> does not), so the
+        // host surface reads like the frozen figure: border + header + bleed.
+        const scroller = el('div', ['astro-code-scroll', 'mr-3', 'overflow-x-auto', 'pb-1'], [child], { dataBleed: true });
+        const host = el('div', ['astro-code-host'], [header, scroller]);
+        node.children.splice(node.children.indexOf(child), 1, host);
+      }
+      walk(child);
+    }
+  };
+  return (tree) => walk(tree);
+}
+
+/** Pagefind index (E06-S02 AC3): built after pages render, never in critical JS.
+ * Index dist as-is at every SITE_BASE: stored result URLs stay site-relative
+ * ("docs/..."), Pagefind prefixes its own served base in the browser, and
+ * Search.astro normalises to exactly one prefix. (Staging a copy nested
+ * under the base double-prefixed results: stored path already carried
+ * "skott-lang/" and Pagefind prepended its script-dir base again.) */
+function buildPagefind(distPath) {
+  const bin = join(here, 'node_modules/.bin/pagefind');
+  execFileSync(bin, ['--site', distPath], { cwd: here, stdio: 'inherit' });
+}
 
 /** F-2 build guard: mock fixture values and gallery-only sample numbers must never reach dist. */
 function mockGuard(dirPath) {
@@ -52,10 +120,21 @@ export default defineConfig({
             throw new Error(`dev-only route leaked into dist: ${target}`);
           }
           mockGuard(dir.pathname);
+          buildPagefind(dir.pathname);
         },
       },
     },
   ],
+  markdown: {
+    processor: unified({ rehypePlugins: [rehypeCodeHeaders] }),
+    syntaxHighlight: 'shiki',
+    shikiConfig: {
+      theme: synTheme,
+      langs: [skottGrammar],
+      transformers: [fenceMetaTransformer()],
+      wrap: false,
+    },
+  },
   vite: { plugins: [tailwindcss()] },
   server: { host: '0.0.0.0', port: 4321 },
 });
